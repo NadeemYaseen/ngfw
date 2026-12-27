@@ -11,6 +11,7 @@ package privd
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,8 +20,10 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -53,6 +56,16 @@ const (
 	OpTunnels       = "tunnels.sync"
 	OpXFRMList      = "xfrm.list"
 	OpPPPoESessions = "pppoe.sessions"
+	// OpExec runs a command that matches a compiled-in template (B3, commands.go).
+	OpExec = "exec"
+)
+
+// MaxOutput bounds a command's output returned to the agent. A command runs for at most
+// MaxExecTimeout (an OS update writes a whole slot), DefaultExecTimeout when the call gives none.
+const (
+	MaxOutput          = 1 << 20
+	DefaultExecTimeout = 2 * time.Minute
+	MaxExecTimeout     = 2 * time.Hour
 )
 
 // Unit actions.
@@ -107,6 +120,15 @@ type NetnsArgs struct {
 	Tunnels []hostroute.Tunnel `json:"tunnels,omitempty"`
 }
 
+// ExecArgs is a command to run. Combined returns standard error with standard output (as
+// exec.Cmd.CombinedOutput); otherwise standard output only. Timeout is in seconds
+// (DefaultExecTimeout when 0, at most MaxExecTimeout).
+type ExecArgs struct {
+	Argv     []string `json:"argv"`
+	Combined bool     `json:"combined,omitempty"`
+	Timeout  int      `json:"timeout,omitempty"`
+}
+
 // Response answers a call.
 type Response struct {
 	OK      bool   `json:"ok,omitempty"`
@@ -115,7 +137,8 @@ type Response struct {
 }
 
 // Error is a refused or failed call. Code "not_found" is a file that does not exist; "exit" a
-// systemctl that failed with exit status Exit; "denied" a path, group, mode or unit outside the policy;
+// systemctl or command that failed with exit status Exit; "no_program" a command that is not
+// installed; "denied" a path, group, mode, unit, namespace or command outside the policy;
 // "invalid" a malformed request; "failed" anything else.
 type Error struct {
 	Code    string `json:"code"`
@@ -128,6 +151,14 @@ func (e *Error) Error() string { return "privd: " + e.Message }
 // ExitCode is systemctl's exit status for code "exit" (render tells a unit that is not
 // installed by it), else 0.
 func (e *Error) ExitCode() int { return e.Exit }
+
+// Unwrap makes "no_program" an exec.ErrNotFound, as running the command here would have been.
+func (e *Error) Unwrap() error {
+	if e.Code == "no_program" {
+		return exec.ErrNotFound
+	}
+	return nil
+}
 
 // Policy is what privd allows: the engines' declared paths and their units, and the
 // namespaces sockets may be opened in.
@@ -180,6 +211,21 @@ type Server struct {
 	Logger *slog.Logger
 	// Timeout bounds one unit action (default 60 s).
 	Timeout time.Duration
+	// Commands is what OpExec's template slots may hold (B3).
+	Commands CommandPolicy
+	// Transient runs each command as a transient unit of PID 1 (systemd-run --wait --pipe), not
+	// as privd's child: an OS update mounts and writes block devices, ip netns exec unshares a
+	// mount namespace, and none of that belongs in privd's own sandbox. privd checks the
+	// command; the unit runs it as root, as the agent ran it before (ADR-0158 B3).
+	Transient bool
+}
+
+// transient wraps argv in systemd-run. RuntimeMaxSec ends the unit at the deadline even if
+// systemd-run is gone; the description names the program for the journal.
+func transient(argv []string, timeout time.Duration) []string {
+	return append([]string{"systemd-run", "--quiet", "--wait", "--pipe", "--collect", "--service-type=exec",
+		"--property=RuntimeMaxSec=" + strconv.Itoa(int(timeout/time.Second)),
+		"--description=gencore-privd: " + filepath.Base(argv[0]), "--"}, argv...)
 }
 
 // Serve accepts connections on l until ctx ends.
@@ -297,8 +343,68 @@ func (s *Server) handle(ctx context.Context, line []byte) (Response, int) {
 	switch req.Op {
 	case OpHostRoutes, OpTunnels, OpXFRMList, OpPPPoESessions:
 		return s.handleNetns(req), -1
+	case OpExec:
+		return s.handleExec(ctx, req), -1
 	}
 	return s.handleFiles(ctx, req), -1
+}
+
+// handleExec runs a command that matches a template, without a shell.
+func (s *Server) handleExec(ctx context.Context, req Request) Response {
+	var a ExecArgs
+	if err := decodeStrict(req.Args, &a); err != nil {
+		return fail("invalid", "%s: %v", req.Op, err)
+	}
+	if len(a.Argv) == 0 {
+		return fail("invalid", "%s: no command", req.Op)
+	}
+	if err := s.Commands.commandAllowed(a.Argv); err != nil {
+		return fail("denied", "%v", err)
+	}
+	timeout := DefaultExecTimeout
+	if a.Timeout > 0 {
+		timeout = min(time.Duration(a.Timeout)*time.Second, MaxExecTimeout)
+	}
+	cctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	argv := a.Argv
+	if s.Transient {
+		argv = transient(argv, timeout)
+	}
+	cmd := exec.CommandContext(cctx, argv[0], argv[1:]...) //nolint:gosec // a compiled-in template, checked above
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &capped{b: &stdout}
+	cmd.Stderr = &capped{b: &stderr}
+	if a.Combined {
+		cmd.Stderr = cmd.Stdout
+	}
+	err := cmd.Run()
+	s.Logger.Info("privd: command", "argv", a.Argv, "err", err)
+	if err != nil {
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			msg := strings.TrimSpace(stderr.String())
+			if a.Combined || msg == "" {
+				msg = err.Error()
+			}
+			return Response{Content: stdout.Bytes(), Error: &Error{Code: "exit", Message: msg, Exit: ee.ExitCode()}}
+		}
+		if errors.Is(err, exec.ErrNotFound) {
+			return fail("no_program", "%s: %v", a.Argv[0], err)
+		}
+		return fail("failed", "%v", err)
+	}
+	return Response{OK: true, Content: stdout.Bytes()}
+}
+
+// capped keeps the first MaxOutput bytes written to it and drops the rest.
+type capped struct{ b *bytes.Buffer }
+
+func (c *capped) Write(p []byte) (int, error) {
+	if room := MaxOutput - c.b.Len(); room > 0 {
+		c.b.Write(p[:min(len(p), room)])
+	}
+	return len(p), nil
 }
 
 // handleNetns runs an operation in an allowed namespace. The agent decides the routes and

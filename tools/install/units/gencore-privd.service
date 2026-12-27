@@ -14,7 +14,8 @@ MemoryMax=128M
 # their groups; systemctl needs no capability as uid 0. B2: opens sockets in the data-plane
 # namespace for the agent (setns: CAP_SYS_ADMIN; raw ICMP: CAP_NET_RAW), and syncs its host
 # routes, tunnels (netlink, tun ioctls: CAP_NET_ADMIN), reads its XFRM SAs and PPPoE sessions.
-# B3 adds what it measures.
+# Commands (B3: OS updates, diagnostics, host name and time zone) are checked here and run as
+# transient units of PID 1 (systemd-run over its unix socket), outside this sandbox.
 CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER CAP_NET_ADMIN CAP_NET_RAW CAP_SYS_ADMIN
 NoNewPrivileges=yes
 ProtectSystem=yes

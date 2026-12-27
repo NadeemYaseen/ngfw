@@ -7,13 +7,13 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/gencore/ngfw/agent/internal/osslot"
+	"github.com/gencore/ngfw/agent/internal/runner"
 	"github.com/gencore/ngfw/pkg/feedlist"
 	"github.com/gencore/ngfw/pkg/geoip"
 	"github.com/gencore/ngfw/pkg/rulefeed"
@@ -31,6 +31,8 @@ const DefaultRAUCSystemConf = "/etc/rauc/system.conf"
 type RAUC struct {
 	// Command defaults to "rauc".
 	Command string
+	// Exec runs it (privd once the agent runs without root, ADR-0158); nil: here.
+	Exec runner.Runner
 	// Pending, when set, records the installed version and the slot booted now, so the agent
 	// can tell after the reboot whether the update took or was rolled back (osslot.Check).
 	Pending string
@@ -42,7 +44,7 @@ func (r RAUC) Install(ctx context.Context, file string, t Target) (bool, error) 
 	if cmd == "" {
 		cmd = "rauc"
 	}
-	out, err := exec.CommandContext(ctx, cmd, "install", file).CombinedOutput()
+	out, err := runner.Or(r.Exec).CombinedOutput(ctx, cmd, "install", file)
 	if err != nil {
 		return false, fmt.Errorf("rauc install: %v: %s", err, tail(out, 512))
 	}

@@ -46,6 +46,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/audit"
 	"github.com/gencore/ngfw/agent/internal/auth"
 	"github.com/gencore/ngfw/agent/internal/backup"
+	"github.com/gencore/ngfw/agent/internal/bootsec"
 	"github.com/gencore/ngfw/agent/internal/capture"
 	"github.com/gencore/ngfw/agent/internal/central"
 	"github.com/gencore/ngfw/agent/internal/configstore"
@@ -85,6 +86,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/retention"
 	"github.com/gencore/ngfw/agent/internal/routestate"
 	"github.com/gencore/ngfw/agent/internal/rules"
+	"github.com/gencore/ngfw/agent/internal/runner"
 	"github.com/gencore/ngfw/agent/internal/secrets"
 	"github.com/gencore/ngfw/agent/internal/sysinfo"
 	"github.com/gencore/ngfw/agent/internal/telemetry"
@@ -292,7 +294,7 @@ func run(args []string, stdout, stderr *os.File) int {
 			SuricataConfig: filepath.Join(cfg.Renderers.Root, "/etc/gencore/suricata/suricata.yaml"), Runner: render.ExecRunner{}, Logger: log,
 			ValidateArgs: render.Suricata{AlertDir: alertSpoolDir(cfg)}.ValidateSet(), CommandSocket: render.SuricataCommandSocket})
 		// The host's hostname and time zone follow the configuration (ENG-06, ADR-0076).
-		applier = configstore.Chain{hostident.Applier{Run: hostident.Exec, Logger: log}, pipeline, ruleMgr}
+		applier = configstore.Chain{hostident.Applier{Run: runnerFor(cfg).CombinedOutput, Logger: log}, pipeline, ruleMgr}
 	} else {
 		log.Warn("engine renderers disabled (renderers.enabled=false): commits are stored but not applied to engines")
 	}
@@ -506,6 +508,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	go func() { errCh <- wrap("health server", hs.Serve(ctx)) }()
 	// GencoreOS (ADR-0081 §5): once ready, mark the booted slot good; a no-op on the software edition.
 	go osslot.Gate{
+		Exec:  runnerFor(cfg),
 		Ready: func(ctx context.Context) bool { _, ok := checks.Run(ctx, 10*time.Second); return ok },
 		OnGood: func() {
 			o, err := osslot.Confirm(osPendingFile(cfg), osslot.DefaultCmdline)
@@ -640,7 +643,7 @@ func run(args []string, stdout, stderr *os.File) int {
 		}
 	}
 	if !cfg.API.Disabled {
-		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, live, liveApps, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier, diagnosticsFor(dpLink, stats, cfg.Dataplane.Netns), logins, directory, sessions, blocker, capturesFor(cfg, dpLink, capTrigger), wanLinksFor(dpLink), haFor(dpLink), lldpFor(dpLink), ipsecFor(dpLink), osAPI, threatFeedsFor(dpLink), urlCategoriesFor(dpLink), pppoeServerFor(dpLink), reportSrc, accessFor(dpLink), openvpnLinkFor(dpLink), zk, lic)
+		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, live, liveApps, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier, diagnosticsFor(dpLink, stats, cfg.Dataplane.Netns, runnerFor(cfg)), logins, directory, sessions, blocker, capturesFor(cfg, dpLink, capTrigger), wanLinksFor(dpLink), haFor(dpLink), lldpFor(dpLink), ipsecFor(dpLink), osAPI, threatFeedsFor(dpLink), urlCategoriesFor(dpLink), pppoeServerFor(dpLink), reportSrc, accessFor(dpLink), openvpnLinkFor(dpLink), zk, lic)
 		if err != nil {
 			log.Error("cannot start management API", "err", err)
 			return exitStartup
@@ -797,9 +800,10 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		})
 	}
 	srv, err := api.New(api.Options{
-		DataPorts: dataPortPCIs(cfg),
-		Store:     store,
-		Secrets:   sec,
+		BootSecurity: bootsec.Reader{Run: runnerFor(cfg).CombinedOutput},
+		DataPorts:    dataPortPCIs(cfg),
+		Store:        store,
+		Secrets:      sec,
 		KeyStatus: func() keyring.Status {
 			k, err := openKeyring(cfg, log)
 			if err != nil {
@@ -1458,10 +1462,11 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 		// reloaded alone when their list changes.
 		RPZDir:        unboundRPZDir,
 		DNSCategories: render.DNSCategories,
-		OnZones:       reloadUnboundZones(log),
+		OnZones:       reloadUnboundZones(log, runnerFor(cfg)),
 	})
 	// Routes FRR learned (BGP, OSPF) place their prefixes in zones (ADR-0048).
 	routes := learned.New(cfg.Dataplane.Netns)
+	routes.Run = runnerFor(cfg).Output
 	devices := deviceTracker(log, current)
 	// Network access control (FW-15, ADR-0112): approved and logged-in devices.
 	acc := newAccessLink(cfg, log, devices, directory)
@@ -1695,7 +1700,7 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 			// namespace bound to the old ones (Kea's raw sockets, Unbound's listeners) must
 			// restart to bind the new ones (lab, 2026-11-27). try-restart leaves stopped units.
 			if slices.ContainsFunc(ops, func(o vpprender.Op) bool { return o.Kind == vpprender.OpAddLCP }) {
-				go restartNetnsServices(log)
+				go restartNetnsServices(log, runnerFor(cfg))
 			}
 		}
 	})
@@ -3106,14 +3111,14 @@ func setupUpdater(cfg agentcfg.Config, log *slog.Logger, src updateSource, dp *d
 		}
 	}
 	if _, err := exec.LookPath(uc.RAUCCommand); err == nil && compatible != "" {
-		installers[tufrepo.ClassOS] = updater.RAUC{Command: uc.RAUCCommand, Pending: osPendingFile(cfg)}
+		installers[tufrepo.ClassOS] = updater.RAUC{Command: uc.RAUCCommand, Pending: osPendingFile(cfg), Exec: runnerFor(cfg)}
 	} else {
 		log.Info("RAUC not available; GencoreOS bundles will be refused", "rauc", uc.RAUCCommand, "compatible", compatible)
 	}
 	u, err := updater.New(updater.Options{
 		Dir: filepath.Join(cfg.DataDir, "updater"), SeedRoot: uc.SeedRoot, MetadataURL: src.metaURL, TargetsURL: src.targetsURL, URLs: src.urls,
 		HTTP: src.http, AgentVersion: version.Version, Compatible: compatible, Installers: installers,
-		Report: src.report, RebootCommand: uc.RebootCommand, Log: log, Gate: gate,
+		Report: src.report, RebootCommand: uc.RebootCommand, Exec: runnerFor(cfg), Log: log, Gate: gate,
 	})
 	if err != nil {
 		log.Error("updater disabled", "err", err)
@@ -3136,12 +3141,14 @@ func prepareOS(cfg agentcfg.Config, log *slog.Logger) (*osslot.Manager, *osslot.
 	}
 	m := &osslot.Manager{
 		Command: cfg.Updates.RAUCCommand, Spool: filepath.Join(cfg.DataDir, "os-upload"), Pending: osPendingFile(cfg), Log: log,
+		Exec: runnerFor(cfg),
 		Reboot: func(ctx context.Context) error {
 			rc := cfg.Updates.RebootCommand
 			if len(rc) == 0 {
 				return errors.New("no reboot command configured (updates.reboot_command)")
 			}
-			return exec.CommandContext(ctx, rc[0], rc[1:]...).Run()
+			_, err := runnerFor(cfg).CombinedOutput(ctx, rc[0], rc[1:]...)
+			return err
 		},
 	}
 	st := osslot.State{
@@ -3552,13 +3559,14 @@ func setupNotifier(cfg agentcfg.Config, log *slog.Logger, store *configstore.Sto
 type diagnosticsSource struct {
 	f     firewallSource
 	netns string // name of the data-plane network namespace (ip netns)
+	run   runner.Runner
 }
 
-func diagnosticsFor(dp *dataplaneLink, stats *vppconn.Stats, netns string) api.Diagnostics {
+func diagnosticsFor(dp *dataplaneLink, stats *vppconn.Stats, netns string, run runner.Runner) api.Diagnostics {
 	if dp == nil {
 		return nil
 	}
-	return diagnosticsSource{f: firewallSource{dp: dp, stats: stats}, netns: netns}
+	return diagnosticsSource{f: firewallSource{dp: dp, stats: stats}, netns: netns, run: run}
 }
 
 // inNetns runs a tool in the data-plane namespace with a deadline; the output is returned even
@@ -3566,8 +3574,7 @@ func diagnosticsFor(dp *dataplaneLink, stats *vppconn.Stats, netns string) api.D
 func (d diagnosticsSource) inNetns(ctx context.Context, timeout time.Duration, name string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "ip", append([]string{"netns", "exec", d.netns, name}, args...)...)
-	out, err := cmd.CombinedOutput()
+	out, err := runner.Or(d.run).CombinedOutput(ctx, "ip", append([]string{"netns", "exec", d.netns, name}, args...)...)
 	if len(out) > 64<<10 {
 		out = out[:64<<10]
 	}
@@ -3604,11 +3611,11 @@ func (d diagnosticsSource) Capture(ctx context.Context, c api.CaptureRequest) ([
 // netnsServices run in the data-plane namespace and bind its interfaces.
 var netnsServices = []string{"kea-dhcp4-server.service", "kea-dhcp6-server.service", "unbound.service", "frr.service"}
 
-func restartNetnsServices(log *slog.Logger) {
+func restartNetnsServices(log *slog.Logger, run runner.Runner) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	for _, u := range netnsServices {
-		if out, err := exec.CommandContext(ctx, "systemctl", "try-restart", u).CombinedOutput(); err != nil {
+		if out, err := run.CombinedOutput(ctx, "systemctl", "try-restart", u); err != nil {
 			log.Warn("restarting a data-plane service after VPP restart failed", "unit", u, "err", err, "output", strings.TrimSpace(string(out)))
 		}
 	}
@@ -3621,6 +3628,7 @@ func routingFor(cfg agentcfg.Config) func(context.Context) (*routestate.Status, 
 		return nil
 	}
 	rd := routestate.New(cfg.Dataplane.Netns)
+	rd.Run = runnerFor(cfg).Output
 	return func(ctx context.Context) (*routestate.Status, error) {
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
@@ -3854,11 +3862,11 @@ const unboundRPZDir = "/var/lib/unbound/rpz"
 
 // reloadUnboundZones reloads RPZ zones in the running resolver; a resolver that is not running
 // reads them when it starts.
-func reloadUnboundZones(log *slog.Logger) func(zones []string) {
+func reloadUnboundZones(log *slog.Logger, run runner.Runner) func(zones []string) {
 	return func(zones []string) {
 		for _, z := range zones {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-			out, err := exec.CommandContext(ctx, "unbound-control", "-c", "/etc/unbound/unbound.conf", "auth_zone_reload", z).CombinedOutput()
+			out, err := run.CombinedOutput(ctx, "unbound-control", "-c", "/etc/unbound/unbound.conf", "auth_zone_reload", z)
 			cancel()
 			if err != nil {
 				log.Debug("resolver zone not reloaded", "zone", z, "err", err, "output", strings.TrimSpace(string(out)))

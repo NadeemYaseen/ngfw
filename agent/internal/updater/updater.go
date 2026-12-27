@@ -18,7 +18,6 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"slices"
@@ -30,6 +29,7 @@ import (
 	"github.com/theupdateframework/go-tuf/v2/metadata/config"
 	"github.com/theupdateframework/go-tuf/v2/metadata/updater"
 
+	"github.com/gencore/ngfw/agent/internal/runner"
 	"github.com/gencore/ngfw/pkg/download"
 	"github.com/gencore/ngfw/pkg/enroll"
 	"github.com/gencore/ngfw/pkg/tufrepo"
@@ -84,6 +84,8 @@ type Options struct {
 	Report func(context.Context, enroll.UpdateStatus) error
 	// RebootCommand runs after an install that needs a reboot when the offer allows one.
 	RebootCommand []string
+	// Exec runs the reboot command (privd once the agent runs without root, ADR-0158); nil: here.
+	Exec runner.Runner
 	// MaxDownload bounds any one artefact (default 4 GiB).
 	MaxDownload int64
 	// BootTime reports when the system last booted (default: /proc/stat btime, else the
@@ -484,8 +486,7 @@ func (u *Updater) maybeReboot(ctx context.Context, o enroll.UpdateOffer) string 
 			return "reboot required; the maintenance window has closed"
 		}
 	}
-	cmd := exec.CommandContext(ctx, u.o.RebootCommand[0], u.o.RebootCommand[1:]...)
-	if out, err := cmd.CombinedOutput(); err != nil {
+	if out, err := runner.Or(u.o.Exec).CombinedOutput(ctx, u.o.RebootCommand[0], u.o.RebootCommand[1:]...); err != nil {
 		return clip(fmt.Sprintf("reboot command failed: %v: %s", err, out))
 	}
 	return "rebooting"

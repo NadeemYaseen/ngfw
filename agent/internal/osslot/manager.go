@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/gencore/ngfw/agent/internal/runner"
 )
 
 // Manager installs GencoreOS update bundles that an administrator uploads (ADR-0081 §8): the
@@ -21,6 +23,8 @@ import (
 type Manager struct {
 	// Command is RAUC's command line tool ("rauc").
 	Command string
+	// Exec runs rauc (privd once the agent runs without root, ADR-0158); nil: here.
+	Exec runner.Runner
 	// Spool is the directory uploads are written to (on the data partition).
 	Spool string
 	// Pending is the record of an installed update waiting for its reboot (shared with the
@@ -132,7 +136,7 @@ func (m *Manager) Status(ctx context.Context) Status {
 	}
 	st.Available = true
 	st.Booted = BootedSlot(m.cmdline())
-	out, err := exec.CommandContext(ctx, m.cmd(), "status", "--detailed", "--output-format=json").Output()
+	out, err := runner.Or(m.Exec).Output(ctx, m.cmd(), "status", "--detailed", "--output-format=json")
 	if err != nil {
 		if st.Error == "" {
 			st.Error = "rauc status: " + err.Error()
@@ -231,7 +235,7 @@ func (m *Manager) Install(ctx context.Context, body io.Reader) (string, error) {
 		return fail(fmt.Errorf("upload: %w", err))
 	}
 	// The signature, compatible string and format, before the slot is touched.
-	out, err := exec.CommandContext(ctx, m.cmd(), "info", "--output-format=json", file).Output()
+	out, err := runner.Or(m.Exec).Output(ctx, m.cmd(), "info", "--output-format=json", file)
 	if err != nil {
 		_ = os.Remove(file)
 		return fail(fmt.Errorf("not a GencoreOS update for this appliance: %s", raucError(err)))
@@ -253,7 +257,7 @@ func (m *Manager) install(file, version string) {
 	defer os.Remove(file)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, m.cmd(), "install", file).CombinedOutput()
+	out, err := runner.Or(m.Exec).CombinedOutput(ctx, m.cmd(), "install", file)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.installing = false
@@ -298,7 +302,8 @@ func raucError(err error) string {
 	if errors.As(err, &ee) && len(ee.Stderr) > 0 {
 		return lastLine(ee.Stderr, err)
 	}
-	return err.Error()
+	// Through privd, the error's message is rauc's standard error.
+	return lastLine([]byte(err.Error()), err)
 }
 
 func lastLine(out []byte, err error) string {

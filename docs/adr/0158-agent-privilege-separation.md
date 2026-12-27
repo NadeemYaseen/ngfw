@@ -132,3 +132,38 @@ arbitrary commands contains nothing.
   Checked under that sandbox with `systemd-run`: a blackhole route and a tunnel appeared in a
   test namespace, an SA added with `ip xfrm` came back, and the PPPoE read worked.
 - **Nothing left in the agent enters the namespace** when `renderers.privsep` is on.
+
+## Addendum 2026-12-27 (B3): commands
+
+- **The `exec` operation.** The agent sends the argument vector it would have run, and privd
+  runs it only if it matches a compiled-in template (`agent/internal/privd/commands.go`) word
+  for word. The templates cover:
+  - ping and traceroute in the data-plane namespace;
+  - FRR's learned routes and `vtysh -c "show ..."`;
+  - Unbound's zone reload;
+  - the host name and the time zone;
+  - `try-restart` of the engine and namespace units, and reboot;
+  - `rauc` status, info, install and mark-good;
+  - the ESP update.
+- **Typed slots.** A slot has a type: the namespace, a count from 1 to 20, a host (an address
+  or a name, never an option), a time zone that exists in zoneinfo, a known unit, and a bundle.
+  A bundle must be a regular file, not a symlink, directly in the upload or download directory.
+  There is no shell, and no slot for a program or an option.
+- **Transient units.** privd checks the command, and PID 1 runs it as a transient unit
+  (`systemd-run --wait --pipe`, with `RuntimeMaxSec` as the deadline). An OS update mounts and
+  writes block devices, and `ip netns exec` unshares a mount namespace. That work runs as
+  root, as before, and privd's own sandbox stays as narrow as B2 left it. Checked under that
+  sandbox: a ping in a test namespace (its exit code and output on failure),
+  `hostnamectl` and `timedatectl` reads, and a refused `cat /etc/shadow`.
+- **Own connection.** Each command gets a connection of its own, with the command's deadline.
+  A slot install or a traceroute does not hold up the renders.
+- **The agent's side.** `agent/internal/runner` is the seam. It is `os/exec` by default and
+  `privd.Client` with `renderers.privsep`. It is used by:
+  - osslot (the manager and the boot gate) and the updater (RAUC and reboot);
+  - bootsec;
+  - hostident, learned routes and routestate;
+  - diagnostics, the namespace service restarts and the Unbound reload.
+- **Not privd.** Three things are reached through a group, set up in B4:
+  - the TPM, through `/dev/tpmrm0` (group `tss`);
+  - the DNS filter's journal follow (`systemd-journal`);
+  - packet capture, which goes through VPP's API socket.

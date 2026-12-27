@@ -20,6 +20,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/pppoe"
 	"github.com/gencore/ngfw/agent/internal/privd"
 	"github.com/gencore/ngfw/agent/internal/render"
+	"github.com/gencore/ngfw/agent/internal/runner"
 )
 
 // runPrivd serves the agent's privileged operations (OS-06 step B, ADR-0158): engine files and
@@ -74,7 +75,7 @@ func runPrivd(args []string, _, stderr *os.File) int {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
 	srv := &privd.Server{Policy: policy, Files: render.LocalFiles{Root: cfg.Renderers.Root}, Services: render.Systemd{Runner: render.ExecRunner{}},
-		UID: uid, Logger: log}
+		UID: uid, Logger: log, Commands: privdCommands(cfg, policy), Transient: true}
 	log.Info("privd serving", "socket", sock, "uid", uid, "units", policy.Units())
 	if err := srv.Serve(ctx, l); err != nil {
 		log.Error("privd stopped", "err", err)
@@ -94,6 +95,17 @@ func lookupUID(name string) (int, error) {
 	return strconv.Atoi(u.Uid)
 }
 
+// privdCommands is what privd's command templates may hold here (B3): the data-plane namespace,
+// the engines' units and the namespace services, and the two directories update bundles come
+// from (the web UI's upload, the updater's verified downloads).
+func privdCommands(cfg agentcfg.Config, policy privd.Policy) privd.CommandPolicy {
+	return privd.CommandPolicy{
+		Netns:      cfg.Dataplane.Netns,
+		Units:      append(policy.Units(), netnsServices...),
+		BundleDirs: []string{filepath.Join(cfg.DataDir, "os-upload"), filepath.Join(cfg.DataDir, "updater", "downloads")},
+	}
+}
+
 // privdClient is the privd client when renderers.privsep is on (ADR-0158), else nil: the agent
 // then does the work itself.
 func privdClient(cfg agentcfg.Config) *privd.Client {
@@ -108,6 +120,15 @@ var (
 	privdOnce   sync.Once
 	privdShared *privd.Client
 )
+
+// runnerFor runs the agent's commands: through privd when renderers.privsep is on (B3), else
+// here.
+func runnerFor(cfg agentcfg.Config) runner.Runner {
+	if c := privdClient(cfg); c != nil {
+		return c
+	}
+	return runner.Local{}
+}
 
 // xfrmFor is the IPsec service's view of the namespace's SAs.
 func xfrmFor(cfg agentcfg.Config, ns string) ipsec.XFRM {

@@ -53,7 +53,8 @@ Update at the end of every working session. Newest entry first.
   render pipeline writes through it with `renderers.privsep` (off). B2 sockets built: privd
   passes sockets opened in the data-plane namespace; every agent socket there goes through
   `netns.Socket`; host routes, tunnels, XFRM and PPPoE are typed privd operations, so nothing
-  in the agent enters the namespace with privsep on. Next: B3 OS/boot/TPM/diagnostics, B4
+  in the agent enters the namespace with privsep on. B3: privd runs the agent's commands from
+  compiled-in templates as transient units (OS updates, diagnostics, host name). Next: B4
   `User=gencore` measured on the lab. **The next ADR is 0159.**
 - **AGT-07 done: device wake** (ADR-0157, migration 027): instead of the gRPC stream, the
   agent holds a `GET /device/v1/wait` long-poll; PostgreSQL triggers notify

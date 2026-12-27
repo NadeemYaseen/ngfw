@@ -69,6 +69,14 @@ func example(t *testing.T) *appconfig.Config {
 func start(t *testing.T, uid int, nss ...string) (*Client, string, *fakeServices) {
 	t.Helper()
 	root := t.TempDir()
+	svc := &fakeServices{fail: map[string]error{}}
+	srv := &Server{Policy: PolicyFor(engines).WithNetns(nss...), Files: render.LocalFiles{Root: root}, Services: svc, UID: uid, Logger: slog.New(slog.DiscardHandler)}
+	return serve(t, srv), root, svc
+}
+
+// serve runs srv on a fresh socket until the test ends.
+func serve(t *testing.T, srv *Server) *Client {
+	t.Helper()
 	// Socket paths are limited to 108 bytes; t.TempDir() can be longer.
 	dir, err := os.MkdirTemp("", "privd")
 	if err != nil {
@@ -80,13 +88,11 @@ func start(t *testing.T, uid int, nss ...string) (*Client, string, *fakeServices
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc := &fakeServices{fail: map[string]error{}}
-	srv := &Server{Policy: PolicyFor(engines).WithNetns(nss...), Files: render.LocalFiles{Root: root}, Services: svc, UID: uid, Logger: slog.New(slog.DiscardHandler)}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { _ = srv.Serve(ctx, l); close(done) }()
 	t.Cleanup(func() { cancel(); <-done })
-	return &Client{Path: sock}, root, svc
+	return &Client{Path: sock}
 }
 
 func code(err error) string {

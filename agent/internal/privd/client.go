@@ -81,7 +81,8 @@ func (c *Client) call(ctx context.Context, op string, args any) (*Response, erro
 		}
 		if werr == nil && rerr == nil {
 			if resp.Error != nil {
-				return nil, resp.Error
+				// A failed command's output still comes back (ping to an unreachable host).
+				return &resp, resp.Error
 			}
 			return &resp, nil
 		}
@@ -294,4 +295,63 @@ func (c *Client) PPPoESessions(path string) ([]byte, error) {
 		return nil, err
 	}
 	return r.Content, nil
+}
+
+// Output runs argv through privd and returns its standard output, like exec.Cmd.Output: the
+// error has ExitCode() when the command failed. It is a Runner for learned and routestate.
+func (c *Client) Output(ctx context.Context, name string, args ...string) ([]byte, error) {
+	return c.exec(ctx, false, name, args...)
+}
+
+// CombinedOutput runs argv through privd and returns standard output and error together.
+func (c *Client) CombinedOutput(ctx context.Context, name string, args ...string) ([]byte, error) {
+	return c.exec(ctx, true, name, args...)
+}
+
+// exec runs on a connection of its own: a command can take minutes (an OS update, a
+// traceroute), and the shared connection serves the renders meanwhile. The call's deadline is
+// the command's (ctx's, else privd's default) plus a margin for privd to answer.
+func (c *Client) exec(ctx context.Context, combined bool, name string, args ...string) ([]byte, error) {
+	timeout := DefaultExecTimeout
+	if d, ok := ctx.Deadline(); ok {
+		timeout = max(time.Until(d), time.Second)
+	}
+	timeout = min(timeout, MaxExecTimeout)
+	line, err := json.Marshal(Request{Op: OpExec, Args: mustJSON(ExecArgs{Argv: append([]string{name}, args...), Combined: combined,
+		Timeout: int((timeout + time.Second - 1) / time.Second)})})
+	if err != nil {
+		return nil, err
+	}
+	var d net.Dialer
+	conn, err := d.DialContext(ctx, "unix", c.Path)
+	if err != nil {
+		return nil, fmt.Errorf("privd: %w", err)
+	}
+	defer conn.Close()
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
+	_ = conn.SetDeadline(time.Now().Add(timeout + 10*time.Second))
+	if _, err := conn.Write(append(line, '\n')); err != nil {
+		return nil, fmt.Errorf("privd: %s: %w", OpExec, err)
+	}
+	b, err := bufio.NewReaderSize(conn, 64<<10).ReadBytes('\n')
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, fmt.Errorf("privd: %s %s: %w", OpExec, name, err)
+	}
+	var resp Response
+	if err := json.Unmarshal(b, &resp); err != nil {
+		return nil, fmt.Errorf("privd: %s: bad answer: %w", OpExec, err)
+	}
+	if resp.Error != nil {
+		return resp.Content, resp.Error
+	}
+	return resp.Content, nil
+}
+
+func mustJSON(v any) json.RawMessage {
+	b, _ := json.Marshal(v)
+	return b
 }

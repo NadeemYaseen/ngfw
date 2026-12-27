@@ -7,13 +7,13 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"os/exec"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/gencore/ngfw/agent/internal/runner"
 	"github.com/gencore/ngfw/pkg/enroll"
 	"github.com/gencore/ngfw/pkg/tufrepo"
 )
@@ -125,7 +125,7 @@ func (u *Updater) Reboot(ctx context.Context) error {
 		return errors.New("updater: an update is being applied; reboot when it has finished")
 	}
 	u.o.Log.Warn("rebooting to finish an installed update (operator request)")
-	if out, err := exec.CommandContext(ctx, u.o.RebootCommand[0], u.o.RebootCommand[1:]...).CombinedOutput(); err != nil {
+	if out, err := runner.Or(u.o.Exec).CombinedOutput(ctx, u.o.RebootCommand[0], u.o.RebootCommand[1:]...); err != nil {
 		return fmt.Errorf("reboot command failed: %v: %s", err, clip(string(out)))
 	}
 	return nil

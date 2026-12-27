@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/gencore/ngfw/agent/internal/runner"
 )
 
 // BGPPeer is one BGP session.
@@ -76,8 +78,7 @@ var ErrNotRunning = errors.New("routing daemons not running")
 func (r *Reader) vtysh(ctx context.Context, cmd string) ([]byte, error) {
 	out, err := r.Run(ctx, "ip", "netns", "exec", r.Netns, "vtysh", "-c", cmd)
 	if err != nil {
-		var ee *exec.ExitError
-		if errors.As(err, &ee) || errors.Is(err, exec.ErrNotFound) {
+		if runner.Exited(err) || errors.Is(err, exec.ErrNotFound) {
 			return nil, ErrNotRunning
 		}
 		return nil, err

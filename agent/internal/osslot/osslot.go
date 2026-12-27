@@ -18,10 +18,11 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/gencore/ngfw/agent/internal/runner"
 )
 
 // Defaults of the image (ADR-0081).
@@ -55,8 +56,10 @@ type Gate struct {
 	// Cmdline, Marker: the files of the defaults above.
 	Cmdline string
 	Marker  string
-	// MarkGood runs `rauc status mark-good booted` by default.
+	// MarkGood runs `rauc status mark-good booted` by default, through Exec (privd once the
+	// agent runs without root; nil: here).
 	MarkGood func(context.Context) error
+	Exec     runner.Runner
 	// OnGood runs once the slot was marked good (settles a pending update).
 	OnGood func()
 	Log    *slog.Logger
@@ -77,7 +80,7 @@ func (g Gate) defaults() Gate {
 	}
 	if g.MarkGood == nil {
 		g.MarkGood = func(ctx context.Context) error {
-			out, err := exec.CommandContext(ctx, "rauc", "status", "mark-good", "booted").CombinedOutput()
+			out, err := runner.Or(g.Exec).CombinedOutput(ctx, "rauc", "status", "mark-good", "booted")
 			if err != nil {
 				return fmt.Errorf("rauc status mark-good: %v: %s", err, strings.TrimSpace(string(out)))
 			}
