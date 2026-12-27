@@ -37,18 +37,28 @@ Update at the end of every working session. Newest entry first.
   card. **The next ClickHouse migration is 018.**
 - **ENG-05 domain threat feeds** (ADR-0148): `domain` feeds are the web category
   `feed-<name>` (URL category manager, gdpi database, RPZ zones); validation, UI, guide.
+  Without a URL they come from the update repository (`gencore-release feeds --domain-feed`,
+  addendum 2026-12-27).
 - **ENG-04 dnstap** is parked: whether gdpi already sees the resolver's own answers
   (ADR-0129, unverified) decides whether dnstap rows would duplicate them; needs a lab check.
 - **ENG-04 per-zone filtering feeds** (16ef14f, ADR-0094 addendum): `rpz[].zones`, an Unbound
   tag per feed merged with the category tags; validation and UI (`zones=guest` on the feed line).
 - **CI `live` failed** for a8d1e35 (run 52013642538), 027809e (run 52018139909) and b0c17d3
-  (run 52026470217), the first
-  live runs on the 0012 to 0014 packages; the earlier "passed" live runs had skipped the tests
-  because the dataplane build was running. The full live suite on the same packages passes
-  locally (53 passed; VRRP pair and IPS Suricata skip as without their setup), so the CI failure
-  is environment-specific or flaky; its log needs `gh run view 52018139909 --log-failed`.
+  (run 52026470217), the first live runs on the 0014 packages (the earlier "passed" live runs
+  had skipped the tests while the dataplane build ran). Two causes:
+  - runs 52013642538 and 52026470217: hairpin NAT failed in the gfw v2 shadow conformance.
+    Patch 0014's nat64 constraints moved IPv4 reassembly ahead of `gfw-input-ip4`, whose SFDP
+    chain then overwrote `vnet_buffer(b)->ip.reass` (it shares a union with SFDP's buffer
+    metadata), the L4 ports nat44-ed reads. Fixed in gfw (its v2 input nodes run before the
+    reassembly features); `TestPluginFeatureOrder` checks the order; shadow conformance passes
+    on the CI packages with the rebuilt plugin;
+  - run 52018139909: `TestLiveCGNAT`'s second subscriber missed nc's 2 s once (it passed in the
+    other runs and locally); the check now tries three times and logs retries.
+  - with the fix, the full live suite passed locally except `TestLiveGfwV2ALG` once (no ALG
+    data session listed; ALG counters expected 2, allowed 1). Not reproduced in 11 runs
+    since (alone, with the conformance and gfw v2 tests, after the flood test); watch it in CI.
 - Next:
-  - read the CI live log and fix;
+  - the dataplane build of the gfw fix, then the live run on it;
   - lab checks: NAT64, OSPF BFD, DHCPv6 relay, per-app rate limits;
   - FW-11 at scale; sync-link load at scale (AGT-11); ENG-04 dnstap.
 

@@ -49,9 +49,20 @@ func TestLiveCGNAT(t *testing.T) {
 	}
 	m, _ := policy.NewCGNATMapping(netip.MustParsePrefix("100.64.0.0/24"), netip.MustParsePrefix("198.51.100.0/28"))
 
+	// Up to three tries: the first connection from a newly used source address can miss nc's
+	// 2 s while the neighbours resolve (CI run 52018139909 once failed the second subscriber;
+	// it passed in the runs before and after on the same packages). Retries are logged.
 	tcpFrom := func(src string) bool {
-		out, _ := liveSh(ctx, "echo x | ip netns exec h1 nc -w2 -N -s "+src+" 10.0.2.2 5000")
-		return strings.Contains(out, "hi")
+		for try := 1; try <= 3; try++ {
+			out, _ := liveSh(ctx, "echo x | ip netns exec h1 nc -w2 -N -s "+src+" 10.0.2.2 5000")
+			if strings.Contains(out, "hi") {
+				if try > 1 {
+					t.Logf("%s reached the server on try %d", src, try)
+				}
+				return true
+			}
+		}
+		return false
 	}
 	// Two subscribers reach the Internet host, which has no route back to them: only through
 	// the pool, each within its own block.

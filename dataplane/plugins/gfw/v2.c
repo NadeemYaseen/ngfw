@@ -915,11 +915,18 @@ VLIB_REGISTER_NODE (gfw_v2_input_ip6_node) = {
   .next_nodes = { [0] = "sfdp-lookup-ip6", [GFW_V2_INPUT_NEXT_DROP] = "error-drop" },
 };
 
-/* Before stage 1's ACL and NAT: gfw sees the packet as it arrived. */
+/* Before stage 1's ACL and NAT: gfw sees the packet as it arrived.
+ *
+ * And before the reassembly features: SFDP keeps its metadata (sfdp_buffer: service bitmap,
+ * tenant) in vnet_buffer's unused words, which share a union with ip.reass, where shallow
+ * reassembly leaves the L4 ports nat44-ed and nat64 read afterwards. Run after reassembly, the
+ * SFDP chain overwrote them and hairpin NAT failed in shadow mode once patch 0014's nat64
+ * constraints pulled reassembly ahead of this node (CI live runs 2026-12-26). */
 VNET_FEATURE_INIT (gfw_v2_input_ip4_feat, static) = {
   .arc_name = "ip4-unicast",
   .node_name = "gfw-input-ip4",
-  .runs_before = VNET_FEATURES ("acl-plugin-in-ip4-fa", "nat44-ed-out2in", "nat44-ed-in2out"),
+  .runs_before = VNET_FEATURES ("acl-plugin-in-ip4-fa", "nat44-ed-out2in", "nat44-ed-in2out",
+				"ip4-sv-reassembly-feature", "ip4-full-reassembly-feature"),
 };
 
 VNET_FEATURE_INIT (gfw_v2_input_ip4_nat_feat, static) = {
@@ -930,10 +937,12 @@ VNET_FEATURE_INIT (gfw_v2_input_ip4_nat_feat, static) = {
   .runs_before = VNET_FEATURES ("flowprobe-input-ip4", "gdpi-ip4-input", "gsteer-ip4-input"),
 };
 
+/* Before the IPv6 reassembly features too, for the same reason as gfw-input-ip4. */
 VNET_FEATURE_INIT (gfw_v2_input_ip6_feat, static) = {
   .arc_name = "ip6-unicast",
   .node_name = "gfw-input-ip6",
-  .runs_before = VNET_FEATURES ("acl-plugin-in-ip6-fa"),
+  .runs_before = VNET_FEATURES ("acl-plugin-in-ip6-fa", "ip6-sv-reassembly-feature",
+				"ip6-full-reassembly-feature"),
 };
 
 /* The end of the chain: back onto the feature arc after gfw-input, so stage 1 (in
