@@ -1,6 +1,7 @@
 // Package authn checks network users' passwords for the services that log them in by name and
 // password: the captive portal (ADR-0112) and the OpenVPN server (ADR-0113). Directory users
-// (ADR-0091) are checked first, in constant time; then the service's RADIUS servers (PAP).
+// (ADR-0091) are checked first, in constant time; then LDAP (ADR-0152); then the service's
+// RADIUS servers (PAP).
 // Failures are limited per source address and per user name.
 package authn
 
@@ -15,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gencore/ngfw/agent/internal/ldapdir"
 	"github.com/gencore/ngfw/agent/internal/radclient"
 	"github.com/gencore/ngfw/pkg/appconfig"
 )
@@ -22,8 +24,17 @@ import (
 // Methods a login was accepted by.
 const (
 	MethodDirectory = "directory"
+	MethodLDAP      = "ldap"
 	MethodRADIUS    = "radius"
 )
+
+// LDAP is the directory of identity.ldap (ldapdir.Directory).
+type LDAP interface {
+	// Authenticate binds as the user; ldapdir.ErrCredentials or ldapdir.ErrUnavailable.
+	Authenticate(ctx context.Context, user, password string) (ldapdir.Result, error)
+	// Cached are the user's cached groups; ok is false when the user is not cached yet.
+	Cached(user string) (groups []string, ok bool)
+}
 
 // ErrCredentials is a wrong user name or password (or a user not admitted).
 var ErrCredentials = errors.New("wrong user name or password")
@@ -33,8 +44,10 @@ type Checker struct {
 	// Secret resolves secret:// references.
 	Secret func(ref string) (string, error)
 	RADIUS *radclient.Client
-	Now    func() time.Time
-	Log    *slog.Logger
+	// LDAP checks users the appliance's directory does not admit, when identity.ldap is set.
+	LDAP LDAP
+	Now  func() time.Time
+	Log  *slog.Logger
 }
 
 // Policy is who a service admits.
@@ -98,8 +111,22 @@ func (c *Checker) Check(ctx context.Context, cfg *appconfig.Config, p Policy, a 
 			return MethodDirectory, u.Name, nil
 		}
 	}
+	ldapDown := false
+	if named := ldapGroups(p.Groups); c.LDAP != nil && cfg.Identity != nil && cfg.Identity.LDAP != nil && len(named) > 0 {
+		r, err := c.LDAP.Authenticate(ctx, a.User, a.Password)
+		switch {
+		case err == nil && admits(named, r.Groups):
+			return MethodLDAP, a.User, nil
+		case errors.Is(err, ldapdir.ErrUnavailable):
+			c.log().Warn("directory not available for a login", "err", err)
+			ldapDown = true
+		}
+	}
 	servers := c.servers(p.RADIUS)
 	if len(p.RADIUS) == 0 {
+		if ldapDown {
+			return "", "", radclient.ErrNoAnswer
+		}
 		return "", "", ErrCredentials
 	}
 	if len(servers) == 0 {
@@ -126,10 +153,32 @@ func (c *Checker) Check(ctx context.Context, cfg *appconfig.Config, p Policy, a 
 // Admitted reports whether a directory user the policy admitted is still admitted (enabled, not
 // expired, in an admitted group, with the service). A RADIUS user is not known here: true.
 func (c *Checker) Admitted(cfg *appconfig.Config, p Policy, method, name string) bool {
+	if method == MethodLDAP {
+		// While the directory is configured and its cached groups (kept while it cannot be
+		// reached) still include an admitted group.
+		if cfg.Identity == nil || cfg.Identity.LDAP == nil || c.LDAP == nil {
+			return false
+		}
+		g, ok := c.LDAP.Cached(name)
+		return !ok || admits(ldapGroups(p.Groups), g)
+	}
 	if method != MethodDirectory {
 		return true
 	}
 	return slices.ContainsFunc(cfg.DirectoryUsers(p.Service, p.Groups, c.now()), func(u appconfig.NetworkUser) bool { return strings.EqualFold(u.Name, name) })
+}
+
+// ldapGroups are the admitted groups LDAP users can be in: "*" admits the appliance's own users
+// only (ADR-0152 §5).
+func ldapGroups(gs []string) []string {
+	return slices.DeleteFunc(slices.Clone(gs), func(g string) bool { return g == "*" })
+}
+
+// admits reports whether one of a user's groups is admitted (case-insensitively).
+func admits(admitted, groups []string) bool {
+	return slices.ContainsFunc(groups, func(g string) bool {
+		return slices.ContainsFunc(admitted, func(a string) bool { return strings.EqualFold(a, g) })
+	})
 }
 
 func (c *Checker) servers(rs []appconfig.RADIUSServer) []radclient.Server {

@@ -10,11 +10,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gencore/ngfw/agent/internal/authn"
 	"github.com/gencore/ngfw/agent/internal/hastate"
 	"github.com/gencore/ngfw/agent/internal/hasync"
 	"github.com/gencore/ngfw/agent/internal/identity"
+	"github.com/gencore/ngfw/agent/internal/ldapdir"
 	"github.com/gencore/ngfw/agent/internal/pppoe"
 	"github.com/gencore/ngfw/agent/internal/radius"
+	"github.com/gencore/ngfw/pkg/appconfig"
 )
 
 // Diagnostics runs troubleshooting tools in the data plane (DIAG-01, ADR-0045): ping and
@@ -405,11 +408,61 @@ func (s *Server) handleDHCPLeases(_ http.ResponseWriter, r *http.Request, _ *Pri
 // IdentityLogins answers GET /api/v1/identity/logins.
 type IdentityLogins struct {
 	Logins []radius.Login `json:"logins"`
+	// Directory is the LDAP directory's state, when identity.ldap is set (ADR-0152).
+	Directory *ldapdir.Status `json:"directory,omitempty"`
 }
 
 func (s *Server) handleLogins(_ http.ResponseWriter, _ *http.Request, _ *Principal) (any, error) {
-	if s.opts.Logins == nil {
-		return IdentityLogins{Logins: []radius.Login{}}, nil
+	out := IdentityLogins{Logins: []radius.Login{}}
+	if s.opts.Logins != nil {
+		out.Logins = s.opts.Logins()
 	}
-	return IdentityLogins{Logins: s.opts.Logins()}, nil
+	if s.opts.Directory != nil {
+		out.Directory = s.opts.Directory()
+	}
+	return out, nil
+}
+
+// LDAPTestRequest is LDAP settings to try and a user to look up (ADR-0152 §7).
+type LDAPTestRequest struct {
+	LDAP appconfig.LDAP `json:"ldap" jsonschema:"required"`
+	User string         `json:"user" jsonschema:"required,description=Login name to look up"`
+}
+
+// LDAPTestResult is what the directory knows of the user.
+type LDAPTestResult struct {
+	Found  bool     `json:"found"`
+	DN     string   `json:"dn,omitempty"`
+	Groups []string `json:"groups"`
+	// Detail says why the user was not found (none, or more than one entry).
+	Detail string `json:"detail,omitempty"`
+}
+
+func (s *Server) handleLDAPTest(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	if s.opts.LDAPLookup == nil {
+		return nil, errf(http.StatusServiceUnavailable, "identity.ldap_unavailable", "directory lookups are not available on this agent")
+	}
+	var req LDAPTestRequest
+	if err := decodeJSON(r, &req, false); err != nil {
+		return nil, err
+	}
+	if !authn.ValidUser(req.User) {
+		return nil, errf(http.StatusBadRequest, "identity.ldap_user", "give the login name to look up")
+	}
+	for _, p := range appconfig.Validate(&appconfig.Config{Identity: &appconfig.Identity{LDAP: &req.LDAP}}) {
+		if p.Severity == appconfig.SeverityError && strings.HasPrefix(p.Path, "/identity/ldap") {
+			return nil, errf(http.StatusBadRequest, "identity.ldap_invalid", "%s: %s", p.Path, p.Message)
+		}
+	}
+	res, err := s.opts.LDAPLookup(r.Context(), &req.LDAP, req.User)
+	switch {
+	case errors.Is(err, ldapdir.ErrNotFound):
+		return LDAPTestResult{Groups: []string{}, Detail: err.Error()}, nil
+	case err != nil:
+		return nil, errf(http.StatusBadGateway, "identity.ldap_failed", "%s", err.Error())
+	}
+	if res.Groups == nil {
+		res.Groups = []string{}
+	}
+	return LDAPTestResult{Found: true, DN: res.DN, Groups: res.Groups}, nil
 }

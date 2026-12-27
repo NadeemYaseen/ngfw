@@ -13,7 +13,7 @@ Update at the end of every working session. Newest entry first.
 - **Where the roadmap is:** M3 / 0.9 beta work is in progress (TEL-15 and CEN-03 done; FW-14,
   FW-15 and DP-20 built). M1 and M2 are largely built; most of their "doing" tasks wait for a
   lab check, a device run or hardware. M4 (session engine on SFDP) has not started. ADRs
-  0001–0151.
+  0001–0152.
 - **Task table** (`docs/plan/03-tasks.md`, 163 tasks): 62 done, 62 doing, 38 todo, 1 blocked
   (LAB-01: no reference hardware will be bought, OPEN-Q2). What is left, by milestone, with an
   effort estimate: `docs/plan/12-remaining-work.md`. Order and gates:
@@ -37,7 +37,16 @@ Update at the end of every working session. Newest entry first.
   the DNS servers of PPPoE sessions and DHCP leases (VPP's lease read-back), set through
   Unbound's control socket every 15 s (no restart, repairs an Unbound restart), recursion while
   none are known. Checked against Unbound 1.26 (`TestRealUnbound`) and the dev VPP with a Kea
-  server on the WAN side (`TestLiveDHCPLeaseDNS`). **The next ADR is 0152.**
+  server on the WAN side (`TestLiveDHCPLeaseDNS`).
+- **TEL-05 done: LDAP and Active Directory** (ADR-0152): `identity.ldap` (ldaps or StartTLS
+  only, CA, read-only service account in the secret store). Every login gets its user's
+  directory groups (background lookups, 4 at a time, kept fresh every 15 min, kept while the
+  directory is down, `Table.Regroup`). The portal and OpenVPN accept directory passwords (bind
+  as the user; admitted by a named group, `*` stays local users only). Lookup test API
+  `POST /api/v1/identity/ldap/test` and the Directory card on Policy › Users. Checked against
+  OpenLDAP 2.6 (`tools/ldap-dev/slapd.sh`, `GENCORE_LDAP_CA=… go test ./agent/internal/ldapdir/`);
+  **not run against Active Directory** (nested groups unverified). go-ldap registered. **The
+  next ADR is 0153.**
 - **DP-13 done:** its lab run passed on 2026-12-24 (§8a); dial-on-demand is not built
   (ADR-0051 addendum: pppd's trigger never sees the traffic VPP carries, and a firewall's WAN
   is always on).

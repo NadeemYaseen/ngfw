@@ -6,7 +6,9 @@ import (
 	"encoding/binary"
 	"errors"
 	"net/netip"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unicode"
@@ -256,5 +258,39 @@ func TestSyncSourceDirectoryGroups(t *testing.T) {
 		if (l.User == "alice") != (len(l.Groups) == 1 && l.Groups[0] == "staff") {
 			t.Fatalf("login %+v", l)
 		}
+	}
+}
+
+// A login has its own groups and the directory's; groups the directory learns later reach the
+// logins through Regroup (ADR-0152).
+func TestRegroup(t *testing.T) {
+	tab := NewTable(time.Hour, nil)
+	var mu sync.Mutex
+	dir := map[string][]string{}
+	tab.SetDirectory(func(user string) []string { mu.Lock(); defer mu.Unlock(); return dir[strings.ToLower(user)] })
+	a, b := netip.MustParseAddr("10.97.0.2"), netip.MustParseAddr("10.97.0.3")
+	tab.set(Login{IP: a, User: "Alice", Groups: []string{"wifi"}, Source: "10.1.0.5", Expires: time.Now().Add(time.Hour)})
+	tab.SyncSource("ipsec", map[netip.Addr]string{b: "bob"})
+	v := tab.Version()
+	tab.Regroup()
+	if tab.Version() != v {
+		t.Fatal("nothing changed, yet the version moved")
+	}
+	mu.Lock()
+	dir["alice"], dir["bob"] = []string{"Finance", "WIFI"}, []string{"staff"}
+	mu.Unlock()
+	tab.Regroup()
+	got := map[string][]string{}
+	for _, l := range tab.Logins() {
+		got[l.User] = l.Groups
+	}
+	if !slices.Equal(got["Alice"], []string{"Finance", "wifi"}) || !slices.Equal(got["bob"], []string{"staff"}) || tab.Version() == v {
+		t.Fatalf("after regroup: %v", got)
+	}
+	if addrs := tab.Addresses([]string{"finance"}); len(addrs) != 1 || addrs[0] != a {
+		t.Fatalf("group finance: %v", addrs)
+	}
+	if u := tab.Users(); !slices.Equal(u, []string{"Alice", "bob"}) {
+		t.Fatalf("users: %v", u)
 	}
 }

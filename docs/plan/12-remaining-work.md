@@ -14,7 +14,7 @@ rather than edit it by hand next time.
 
 ## 1. Summary
 
-The task table has **165 tasks: 87 done, 59 doing, 18 todo, 1 blocked** (LAB-01). Each task
+The task table has **165 tasks: 88 done, 58 doing, 18 todo, 1 blocked** (LAB-01). Each task
 is placed in the milestone where `11-delivery-plan.md` names it. Tasks the plan does not name
 go by their phase column (0 → Phase 0, 1 → M1, 2 → M2, 3 → M3, 4 → M4, 5 → 5+). Step 0 is the
 0.0.3 release, which is still a candidate.
@@ -24,12 +24,12 @@ go by their phase column (0 → Phase 0, 1 → M1, 2 → M2, 3 → M3, 4 → M4,
 | Step 0 (0.0.3) | 4 | 3 | 1 | 0 | 0 | 1 |
 | Phase 0 foundations | 12 | 9 | 0 | 2 | 1 | 3 |
 | M1 / 0.1 | 57 | 36 | 15 | 6 | 0 | 21 |
-| M2 / 0.5 | 48 | 18 | 28 | 2 | 0 | 30 |
+| M2 / 0.5 | 48 | 19 | 27 | 2 | 0 | 29 |
 | **M3 / 0.9 beta (current)** | 25 | 14 | 9 | 2 | 0 | **11** |
 | M4 / 1.0 GA | 15 | 6 | 5 | 4 | 0 | 9 |
 | Phase 5+ | 2 | 1 | 0 | 1 | 0 | 1 |
 | Recurring (DP-10) | 1 | 0 | 0 | 1 | 0 | 1 |
-| **Total** | **165** | **87** | **59** | **18** | **1** | **78** |
+| **Total** | **165** | **88** | **58** | **18** | **1** | **77** |
 
 The groups add up to 164 tasks and 64 doing: one doing task in `03-tasks.md` is in no group
 (an older mismatch, found 2026-12-25; the regeneration is to place it).
@@ -130,7 +130,7 @@ has not started.
 | SEC-08 | Hardening of network-facing services | doing | M | Agent privilege (OS-06 B; A done), Suricata profile |
 | DOC-01 | Docs site | doing | M | Static versioned site, rendered API reference, HCL (OS-07) |
 
-### Carried over: M2 / 0.5 (30 left)
+### Carried over: M2 / 0.5 (29 left)
 
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
@@ -150,7 +150,6 @@ has not started.
 | IDS-03 | Suricata memif config generator | doing | M | Throughput per thread count (PERF-04), mempool sizing, lossless reload |
 | IDS-11 | Stage-1 IDS via SPAN | doing | M | GSO-capable mirror TAP; dedupe between two inspected zones |
 | IDS-12 | Alert-driven blocking | doing | M | Cut time measured below 1 s (lab-checked 2026-12-07 to the second) |
-| TEL-05 | Identity sources | doing | M | LDAP |
 | TEL-06 | Correlation engine v1 | doing | L | gfw session ids, Central-side execution, capture refs, GeoIP |
 | TEL-07 | Client analytics | doing | M | Classification in the clients list; DHCP option rules (DPI-08); OUI makers (Q22) |
 | TEL-14 | Web and e-mail activity | doing | M | Fleet-wide web report; unlisted categories (e-mail metadata done 2026-12-26) |

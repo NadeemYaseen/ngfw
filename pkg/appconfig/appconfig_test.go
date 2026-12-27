@@ -898,3 +898,32 @@ func TestZeekValidation(t *testing.T) {
 		}
 	}
 }
+
+// identity.ldap (ADR-0152): TLS only, a secret bind password, DNs and filters checked; with it
+// a consumer may name groups that are not in identity.groups (LDAP groups).
+func TestLDAP(t *testing.T) {
+	c := load(t)
+	c.Identity = &Identity{Groups: []NetworkGroup{{Name: "staff"}}, AccessControl: &AccessControl{Zones: []string{c.Policy.Zones[0].Name}, Mode: "portal",
+		Portal: &CaptivePortal{DirectoryGroups: []string{"staff"}}}}
+	c.Identity.LDAP = &LDAP{Servers: []string{"ldaps://dc1.corp.example", "ldap://dc2.corp.example:389"}, StartTLS: false,
+		CA: "not pem", BindDN: "svc-fw", BindPassword: "hunter2", BaseDN: "DC=corp,DC=example",
+		UserAttribute: "bad attr", UserFilter: "objectClass=user", Refresh: Duration(10 * time.Second)}
+	ps := Validate(c)
+	mustHave(t, ps, "identity.ldap_plain", "/identity/ldap/servers/1")
+	mustHave(t, ps, "identity.ldap_ca", "/identity/ldap/ca")
+	mustHave(t, ps, "identity.ldap_dn", "/identity/ldap/bind_dn")
+	mustHave(t, ps, "sys.secret_ref", "/identity/ldap/bind_password")
+	mustHave(t, ps, "identity.ldap_attribute", "/identity/ldap/user_attribute")
+	mustHave(t, ps, "identity.ldap_filter", "/identity/ldap/user_filter")
+	mustHave(t, ps, "identity.ldap_refresh", "/identity/ldap/refresh")
+	c.Identity.LDAP = &LDAP{Servers: []string{"ldap://dc2.corp.example"}, StartTLS: true, BindDN: "CN=svc-fw,DC=corp,DC=example",
+		BindPassword: "secret://ldap-bind", BaseDN: "DC=corp,DC=example"}
+	c.Identity.AccessControl.Portal.DirectoryGroups = []string{"Finance"}
+	for _, p := range Validate(c) {
+		if strings.HasPrefix(p.Path, "/identity") && p.Severity == SeverityError {
+			t.Errorf("valid LDAP refused: %+v", p)
+		}
+	}
+	c.Identity.LDAP = nil
+	mustHave(t, Validate(c), "access.group", "/identity/access_control/portal/directory_groups/0")
+}

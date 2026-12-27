@@ -128,6 +128,7 @@ const connections = [
 function setup(withPolicy = true, dataplane = true, extra: Record<string, unknown> = {}) {
   const patches: unknown[] = []
   const closed: unknown[] = []
+  const lookups: unknown[] = []
   const doc = {
     schema_version: 1,
     system: { hostname: 'fw' },
@@ -367,6 +368,11 @@ function setup(withPolicy = true, dataplane = true, extra: Record<string, unknow
       }),
     'PUT /api/v1/secrets/radius-10-1-0-5': () => json({ id: 'radius-10-1-0-5', referenced_by: [] }),
     'PUT /api/v1/secrets/nu-bob': () => json({ id: 'nu-bob', referenced_by: [] }),
+    'PUT /api/v1/secrets/ldap-bind': () => json({ id: 'ldap-bind', referenced_by: [] }),
+    'POST /api/v1/identity/ldap/test': ({ body }) => {
+      lookups.push(typeof body === 'string' ? JSON.parse(body) : body)
+      return json({ found: true, dn: 'CN=Alice,OU=Staff,DC=corp,DC=example', groups: ['Finance'] })
+    },
     'GET /api/v1/identity/logins': () =>
       json({
         logins: [
@@ -391,7 +397,7 @@ function setup(withPolicy = true, dataplane = true, extra: Record<string, unknow
       return json({ config: doc, problems: [], base: 2 })
     },
   })
-  return Object.assign(patches, { closed })
+  return Object.assign(patches, { closed, lookups })
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
@@ -876,6 +882,42 @@ describe('Policy pages', () => {
           radius_accounting: {
             clients: [{ address: '10.1.0.5', secret: 'secret://radius-10-1-0-5' }],
           },
+        },
+      },
+    ])
+  })
+
+  it('configures an LDAP directory, tests a lookup and saves it', async () => {
+    const patches = setup(true, true, { identity: { groups: [{ name: 'staff' }] } })
+    const user = userEvent.setup()
+    renderAt('/policy/users')
+    const card = (
+      await screen.findByRole('heading', { name: 'Directory (LDAP or Active Directory)' })
+    ).closest('section')!
+    const box = within(card as HTMLElement)
+    await user.click(box.getByRole('checkbox', { name: 'Use a directory' }))
+    await user.type(box.getByLabelText(/^Servers/), 'ldaps://dc1.corp.example')
+    await user.type(box.getByLabelText(/^Service account \(bind DN\)/), 'CN=svc,DC=corp,DC=example')
+    await user.type(box.getByLabelText(/^Service account password/), 'bind-pass')
+    await user.type(box.getByLabelText(/^Base DN/), 'DC=corp,DC=example')
+    await user.type(box.getByLabelText(/^Test with user/), 'alice')
+    await user.click(box.getByRole('button', { name: 'Look up' }))
+    expect(await box.findByText('Finance')).toBeInTheDocument()
+    expect(patches.lookups[0]).toMatchObject({
+      user: 'alice',
+      ldap: { base_dn: 'DC=corp,DC=example' },
+    })
+    await user.click(box.getByRole('button', { name: 'Save to candidate' }))
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0]).toEqual([
+      {
+        op: 'add',
+        path: '/identity/ldap',
+        value: {
+          servers: ['ldaps://dc1.corp.example'],
+          bind_dn: 'CN=svc,DC=corp,DC=example',
+          bind_password: 'secret://ldap-bind',
+          base_dn: 'DC=corp,DC=example',
         },
       },
     ])

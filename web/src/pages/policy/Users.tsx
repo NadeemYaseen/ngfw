@@ -12,6 +12,8 @@ import { errorMessage, formatDateTime } from '../system/util'
 import type { ApplianceConfig } from '../../api/appconfig'
 import { NetworkUsers } from './NetworkUsers'
 import { AccessControl } from './AccessControl'
+import { Directory } from './Directory'
+import type { DirectoryStatus } from './Directory'
 
 /** identity.radius_accounting (ADR-0050). */
 interface RADIUSClient {
@@ -47,7 +49,7 @@ export function Users() {
   const clients = (ra?.clients ?? []).map((c, index) => ({ c, index }))
   const logins = useQuery({
     queryKey: ['identity', 'logins'],
-    queryFn: () => api<{ logins: Login[] }>('/api/v1/identity/logins'),
+    queryFn: () => api<{ logins: Login[]; directory?: DirectoryStatus }>('/api/v1/identity/logins'),
     refetchInterval: 10_000,
     retry: false,
   })
@@ -136,6 +138,14 @@ export function Users() {
           cfg={working.data.config as ApplianceConfig}
           canEdit={canEdit}
           problems={working.data.problems}
+        />
+      )}
+      {working.data && (
+        <Directory
+          cfg={working.data.config as ApplianceConfig}
+          canEdit={canEdit}
+          problems={working.data.problems}
+          status={logins.data?.directory}
         />
       )}
       {working.data && (

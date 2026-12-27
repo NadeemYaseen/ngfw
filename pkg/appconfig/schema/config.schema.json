@@ -1521,6 +1521,10 @@
         },
         "access_control": {
           "$ref": "#/$defs/AccessControl"
+        },
+        "ldap": {
+          "$ref": "#/$defs/LDAP",
+          "description": "LDAP or Active Directory: groups of logged-in users, and portal and OpenVPN passwords (ADR-0152)"
         }
       },
       "additionalProperties": false,
@@ -1615,6 +1619,63 @@
       },
       "additionalProperties": false,
       "type": "object"
+    },
+    "LDAP": {
+      "properties": {
+        "servers": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "maxItems": 4,
+          "minItems": 1,
+          "description": "ldaps:// or ldap:// URLs (ldap:// needs start_tls), tried in order"
+        },
+        "start_tls": {
+          "type": "boolean",
+          "description": "Upgrade ldap:// connections with StartTLS (required for ldap://)"
+        },
+        "ca": {
+          "type": "string",
+          "description": "PEM certificate(s) of the servers' certificate authority; empty: the system's roots"
+        },
+        "bind_dn": {
+          "type": "string",
+          "description": "DN of the (read-only) service account that searches"
+        },
+        "bind_password": {
+          "type": "string",
+          "description": "secret:// reference to the service account's password"
+        },
+        "base_dn": {
+          "type": "string",
+          "description": "Where users and groups are searched"
+        },
+        "user_attribute": {
+          "type": "string",
+          "description": "Attribute matched against login names (default sAMAccountName; uid for OpenLDAP)"
+        },
+        "user_filter": {
+          "type": "string",
+          "description": "Extra LDAP filter for users (default (objectClass=person))"
+        },
+        "nested": {
+          "type": "boolean",
+          "description": "Include nested groups (Active Directory)"
+        },
+        "refresh": {
+          "$ref": "#/$defs/Duration",
+          "description": "How long groups are kept before they are looked up again (default 15m, 1m to 24h)"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "servers",
+        "bind_dn",
+        "bind_password",
+        "base_dn"
+      ]
     },
     "LLDP": {
       "properties": {

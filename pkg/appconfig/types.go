@@ -36,6 +36,59 @@ type Identity struct {
 	// AccessControl keeps unknown devices of some zones restricted until they are approved or
 	// their user logs in at the captive portal (FW-15, ADR-0112).
 	AccessControl *AccessControl `json:"access_control,omitempty"`
+	// LDAP is an LDAP or Active Directory directory: the groups of logged-in users, and
+	// passwords at the portal and the OpenVPN server (ADR-0152).
+	LDAP *LDAP `json:"ldap,omitempty" jsonschema:"description=LDAP or Active Directory: groups of logged-in users\\, and portal and OpenVPN passwords (ADR-0152)"`
+}
+
+// LDAP is a directory server (ADR-0152).
+type LDAP struct {
+	Servers []string `json:"servers" jsonschema:"required,minItems=1,maxItems=4,description=ldaps:// or ldap:// URLs (ldap:// needs start_tls)\\, tried in order"`
+	// StartTLS upgrades an ldap:// connection; plain LDAP is refused.
+	StartTLS bool `json:"start_tls,omitempty" jsonschema:"description=Upgrade ldap:// connections with StartTLS (required for ldap://)"`
+	// CA is PEM certificates the servers' certificates chain to; empty: the system's roots.
+	CA           string `json:"ca,omitempty" jsonschema:"description=PEM certificate(s) of the servers' certificate authority; empty: the system's roots"`
+	BindDN       string `json:"bind_dn" jsonschema:"required,description=DN of the (read-only) service account that searches"`
+	BindPassword string `json:"bind_password" jsonschema:"required,description=secret:// reference to the service account's password"`
+	BaseDN       string `json:"base_dn" jsonschema:"required,description=Where users and groups are searched"`
+	// UserAttribute is matched against login names: sAMAccountName (Active Directory) or uid.
+	UserAttribute string `json:"user_attribute,omitempty" jsonschema:"description=Attribute matched against login names (default sAMAccountName; uid for OpenLDAP)"`
+	UserFilter    string `json:"user_filter,omitempty" jsonschema:"description=Extra LDAP filter for users (default (objectClass=person))"`
+	// Nested adds the groups of the user's groups (Active Directory's matching rule in chain).
+	Nested bool `json:"nested,omitempty" jsonschema:"description=Include nested groups (Active Directory)"`
+	// Refresh is how long a user's groups are kept before they are looked up again.
+	Refresh Duration `json:"refresh,omitempty" jsonschema:"description=How long groups are kept before they are looked up again (default 15m\\, 1m to 24h)"`
+}
+
+// LDAP defaults (ADR-0152).
+const (
+	LDAPDefaultUserAttribute = "sAMAccountName"
+	LDAPDefaultUserFilter    = "(objectClass=person)"
+	LDAPDefaultRefresh       = 15 * time.Minute
+)
+
+// Attribute is the login-name attribute, with its default.
+func (l *LDAP) Attribute() string {
+	if l.UserAttribute == "" {
+		return LDAPDefaultUserAttribute
+	}
+	return l.UserAttribute
+}
+
+// Filter is the user filter, with its default.
+func (l *LDAP) Filter() string {
+	if l.UserFilter == "" {
+		return LDAPDefaultUserFilter
+	}
+	return l.UserFilter
+}
+
+// RefreshInterval is Refresh with its default.
+func (l *LDAP) RefreshInterval() time.Duration {
+	if l.Refresh <= 0 {
+		return LDAPDefaultRefresh
+	}
+	return l.Refresh.Std()
 }
 
 // AccessControl is network access control (ADR-0112).

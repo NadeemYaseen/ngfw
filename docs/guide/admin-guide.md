@@ -1414,6 +1414,40 @@ While users are connected, they appear under *Logged in now* with their groups, 
 **Users or groups** applies to them like to users reported by RADIUS. The IPsec remote access
 admits network users by group (6.4), and so does the PPPoE server (6.1).
 
+**Groups from Active Directory or LDAP.** **Policy › Users › Directory** connects the appliance
+to your directory, so rules can name the groups you already have:
+
+1. Tick **Use a directory**, and give:
+   - the **servers**, as `ldaps://dc1.corp.example`, one per line (tried in order). For
+     `ldap://` servers, tick **StartTLS**. Plain LDAP is refused, because it would send the
+     password in clear;
+   - the **certificate authority** that issued the servers' certificates, if it is your own
+     (an Active Directory Certificate Services CA, for example);
+   - a **service account** and its password. A read-only account is enough: the appliance only
+     searches;
+   - the **base DN** (for example `DC=corp,DC=example`);
+   - for OpenLDAP, the **login name attribute** `uid` (Active Directory's `sAMAccountName` is the
+     default). `CORP\alice` and `alice@corp.example` find the same user.
+2. Type a user name under **Test with user** and choose **Look up**: the page shows the user's DN
+   and groups, or the server's error, before you commit.
+3. Commit.
+
+Then every logged-in user (from RADIUS accounting, the VPNs, the PPPoE server or the portal)
+gets their directory groups besides the ones the source reports. The appliance's own network
+users keep their own groups. Groups are known by their name (the CN): a rule's **Users or
+groups** of *Finance* matches members of `CN=Finance,OU=Groups,…`.
+
+- A user's groups are looked up a moment after they log in, then again every 15 minutes while
+  they are logged in (**Look groups up again after**). A change in the directory reaches the
+  rules within that time.
+- **Nested groups** (Active Directory) also gives the groups a user's groups belong to.
+- If the directory cannot be reached, logins keep the groups they had, and the card says since
+  when the lookups fail.
+
+The captive portal (7.5) and the OpenVPN server (6.4) also accept directory users with their
+directory password. Name a directory group under the service's **groups**: `*` admits the
+appliance's own network users only, so adding a directory never lets a whole domain log in.
+
 **Blocking an application.** Create an application group (for example *streaming* with NetFlix
 and YouTube), then a rule *from lan to wan*, *Applications: streaming*, *deny*, and move it
 **above** the general "LAN to Internet" rule. The first packets of a connection pass while the

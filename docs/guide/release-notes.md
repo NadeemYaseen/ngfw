@@ -6,6 +6,9 @@
 
 - Traffic records cover IPv6 connections as well as IPv4 ones.
 
+- Groups from Active Directory or LDAP: rules can name directory groups, and the captive portal
+  and the OpenVPN server accept directory passwords (Policy › Users › Directory).
+
 - The DNS resolver can use the ISP's DNS servers learned on PPPoE and DHCP WAN links, and
   follows them when they change (Network › DNS resolver).
 

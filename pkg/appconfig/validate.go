@@ -112,6 +112,7 @@ func Validate(c *Config) Problems {
 func (v *validator) identity() {
 	v.directory()
 	v.accessControl()
+	v.ldap()
 	if v.c.Identity == nil || v.c.Identity.RADIUSAccounting == nil {
 		return
 	}
@@ -424,10 +425,62 @@ func lastAddr(p netip.Prefix) netip.Addr {
 	return netip.AddrFrom4([4]byte{byte(n >> 24), byte(n >> 16), byte(n >> 8), byte(n)})
 }
 
-// directoryGroups checks a consumer's directory_groups (ADR-0091): "*" or groups that exist.
+// reLDAPAttr is an LDAP attribute name (RFC 4512 descr).
+var reLDAPAttr = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9-]{0,63}$`)
+
+// ldap checks identity.ldap (ADR-0152).
+func (v *validator) ldap() {
+	if v.c.Identity == nil || v.c.Identity.LDAP == nil {
+		return
+	}
+	l := v.c.Identity.LDAP
+	p := ptr("identity", "ldap")
+	if len(l.Servers) == 0 || len(l.Servers) > 4 {
+		v.err(p+"/servers", "identity.ldap_servers", "give one to four servers")
+	}
+	for i, s := range l.Servers {
+		u, err := url.Parse(s)
+		switch {
+		case err != nil || u.Host == "" || u.Hostname() == "" || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.User != nil:
+			v.err(p+ptr("servers", i), "identity.ldap_url", "%q is not an ldaps:// or ldap:// URL of a server", s)
+		case u.Scheme == "ldap" && !l.StartTLS:
+			v.err(p+ptr("servers", i), "identity.ldap_plain", "plain LDAP sends the bind password in clear: use ldaps:// or start_tls")
+		case u.Scheme == "ldaps" && l.StartTLS:
+			v.err(p+ptr("servers", i), "identity.ldap_starttls", "start_tls is for ldap:// servers; ldaps:// is TLS already")
+		case u.Scheme != "ldap" && u.Scheme != "ldaps":
+			v.err(p+ptr("servers", i), "identity.ldap_url", "%q is not an ldaps:// or ldap:// URL", s)
+		}
+	}
+	if l.CA != "" && !strings.Contains(l.CA, "-----BEGIN CERTIFICATE-----") {
+		v.err(p+"/ca", "identity.ldap_ca", "ca must be PEM certificates")
+	}
+	for _, f := range []struct{ name, dn string }{{"bind_dn", l.BindDN}, {"base_dn", l.BaseDN}} {
+		if !strings.Contains(f.dn, "=") || len(f.dn) > 1024 || strings.ContainsAny(f.dn, "\x00\r\n") {
+			v.err(p+"/"+f.name, "identity.ldap_dn", "%s %q is not a DN", f.name, f.dn)
+		}
+	}
+	if !reSecretRef.MatchString(l.BindPassword) {
+		v.err(p+"/bind_password", "sys.secret_ref", "bind_password must be a secret:// reference (set it with the secret API)")
+	}
+	if l.UserAttribute != "" && !reLDAPAttr.MatchString(l.UserAttribute) {
+		v.err(p+"/user_attribute", "identity.ldap_attribute", "%q is not an attribute name", l.UserAttribute)
+	}
+	if f := l.UserFilter; f != "" && (!strings.HasPrefix(f, "(") || !strings.HasSuffix(f, ")") || strings.Count(f, "(") != strings.Count(f, ")") || len(f) > 1024) {
+		v.err(p+"/user_filter", "identity.ldap_filter", "%q is not an LDAP filter in parentheses", f)
+	}
+	if l.Refresh != 0 && (l.Refresh.Std() < time.Minute || l.Refresh.Std() > 24*time.Hour) {
+		v.err(p+"/refresh", "identity.ldap_refresh", "refresh must be from 1m to 24h")
+	}
+}
+
+// ldapGroups reports whether group names may be LDAP groups (identity.ldap is set, ADR-0152).
+func (v *validator) ldapGroups() bool { return v.c.Identity != nil && v.c.Identity.LDAP != nil }
+
+// directoryGroups checks a consumer's directory_groups (ADR-0091): "*" or groups that exist
+// (or, with identity.ldap, any name: an LDAP group, ADR-0152).
 func (v *validator) directoryGroups(p string, gs []string) {
 	for k, g := range gs {
-		if g == "*" {
+		if g == "*" || v.ldapGroups() {
 			continue
 		}
 		ok := v.c.Identity != nil && slices.ContainsFunc(v.c.Identity.Groups, func(x NetworkGroup) bool { return strings.EqualFold(x.Name, g) })
@@ -2872,7 +2925,7 @@ func (v *validator) accessControl() {
 		groups[strings.ToLower(g.Name)] = true
 	}
 	for i, g := range pt.DirectoryGroups {
-		if !groups[strings.ToLower(g)] {
+		if !groups[strings.ToLower(g)] && !v.ldapGroups() {
 			v.err(ptr("identity", "access_control", "portal", "directory_groups", i), "access.group", "group %q is not defined in identity.groups", g)
 		}
 	}

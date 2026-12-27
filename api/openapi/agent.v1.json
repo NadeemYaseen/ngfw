@@ -4607,6 +4607,64 @@
         "x-gencore-permission": "config:read"
       }
     },
+    "/api/v1/identity/ldap/test": {
+      "post": {
+        "operationId": "identity.ldap_test",
+        "summary": "Look a user up in an LDAP or Active Directory directory with the given settings (identity.ldap; need not be committed)",
+        "description": "Returns the user's DN and groups, or found=false. 502 identity.ldap_failed with the reason when the directory cannot be reached or refuses the service account. No password is checked.",
+        "tags": [
+          "identity"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LDAPTestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LDAPTestResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:write",
+        "x-gencore-audited": true
+      }
+    },
     "/api/v1/identity/logins": {
       "get": {
         "operationId": "identity.logins",
@@ -12257,6 +12315,10 @@
           },
           "access_control": {
             "$ref": "#/components/schemas/AccessControl"
+          },
+          "ldap": {
+            "$ref": "#/components/schemas/LDAP",
+            "description": "LDAP or Active Directory: groups of logged-in users, and portal and OpenVPN passwords (ADR-0152)"
           }
         },
         "additionalProperties": false,
@@ -12269,6 +12331,9 @@
               "$ref": "#/components/schemas/Login"
             },
             "type": "array"
+          },
+          "directory": {
+            "$ref": "#/components/schemas/LdapdirStatus"
           }
         },
         "additionalProperties": false,
@@ -12709,6 +12774,101 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "LDAP": {
+        "properties": {
+          "servers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 4,
+            "minItems": 1,
+            "description": "ldaps:// or ldap:// URLs (ldap:// needs start_tls), tried in order"
+          },
+          "start_tls": {
+            "type": "boolean",
+            "description": "Upgrade ldap:// connections with StartTLS (required for ldap://)"
+          },
+          "ca": {
+            "type": "string",
+            "description": "PEM certificate(s) of the servers' certificate authority; empty: the system's roots"
+          },
+          "bind_dn": {
+            "type": "string",
+            "description": "DN of the (read-only) service account that searches"
+          },
+          "bind_password": {
+            "type": "string",
+            "description": "secret:// reference to the service account's password"
+          },
+          "base_dn": {
+            "type": "string",
+            "description": "Where users and groups are searched"
+          },
+          "user_attribute": {
+            "type": "string",
+            "description": "Attribute matched against login names (default sAMAccountName; uid for OpenLDAP)"
+          },
+          "user_filter": {
+            "type": "string",
+            "description": "Extra LDAP filter for users (default (objectClass=person))"
+          },
+          "nested": {
+            "type": "boolean",
+            "description": "Include nested groups (Active Directory)"
+          },
+          "refresh": {
+            "$ref": "#/components/schemas/Duration",
+            "description": "How long groups are kept before they are looked up again (default 15m, 1m to 24h)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "servers",
+          "bind_dn",
+          "bind_password",
+          "base_dn"
+        ]
+      },
+      "LDAPTestRequest": {
+        "properties": {
+          "ldap": {
+            "$ref": "#/components/schemas/LDAP"
+          },
+          "user": {
+            "type": "string",
+            "description": "Login name to look up"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "ldap",
+          "user"
+        ]
+      },
+      "LDAPTestResult": {
+        "properties": {
+          "found": {
+            "type": "boolean"
+          },
+          "dn": {
+            "type": "string"
+          },
+          "groups": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "LLDP": {
         "properties": {
           "interfaces": {
@@ -12754,6 +12914,23 @@
               "$ref": "#/components/schemas/LLDPNeighbor"
             },
             "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "LdapdirStatus": {
+        "properties": {
+          "cached": {
+            "type": "integer",
+            "description": "Users whose groups are cached"
+          },
+          "error": {
+            "type": "string"
+          },
+          "error_since": {
+            "type": "string",
+            "format": "date-time"
           }
         },
         "additionalProperties": false,

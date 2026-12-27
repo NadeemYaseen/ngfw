@@ -12,6 +12,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/access"
 	"github.com/gencore/ngfw/agent/internal/agentcfg"
 	"github.com/gencore/ngfw/agent/internal/api"
+	"github.com/gencore/ngfw/agent/internal/authn"
 	"github.com/gencore/ngfw/agent/internal/macmap"
 	"github.com/gencore/ngfw/agent/internal/radius"
 	"github.com/gencore/ngfw/agent/internal/render"
@@ -31,7 +32,7 @@ type accessLink struct {
 	kick    chan struct{}
 }
 
-func newAccessLink(cfg agentcfg.Config, log *slog.Logger, devices *macmap.Tracker) *accessLink {
+func newAccessLink(cfg agentcfg.Config, log *slog.Logger, devices *macmap.Tracker, directory authn.LDAP) *accessLink {
 	path := filepath.Join(cfg.DataDir, "access", "state.json")
 	st, err := access.Open(path, nil)
 	if err != nil {
@@ -55,6 +56,7 @@ func newAccessLink(cfg agentcfg.Config, log *slog.Logger, devices *macmap.Tracke
 		Seen:     devices.Devices,
 		Networks: accessNetworks,
 		Secret:   secret,
+		LDAP:     directory,
 		Log:      log.With("component", "access"),
 		Audit: func(action, user, client string, ok bool, detail string) {
 			if f := l.audit.Load(); f != nil {

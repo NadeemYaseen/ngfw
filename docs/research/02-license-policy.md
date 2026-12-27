@@ -110,6 +110,8 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 | invopop/jsonschema | 0.14.0 | MIT | JSON Schema generation for policy model (pkg/policy) | approved |
 | pb33f/ordered-map/v2, go.yaml.in/yaml/v4, bahlo/generic-list-go, buger/jsonparser | indirect via jsonschema | Apache-2.0 / MIT+Apache-2.0 / BSD-3 / MIT | indirect Go deps | approved |
 | google/uuid | 1.6+ | BSD-3-Clause | rule ids | approved |
+| go-ldap (github.com/go-ldap/ldap/v3) | 3.4.15 | MIT | LDAP / Active Directory client in the agent: group lookups and password binds (TEL-05, ADR-0152) | approved |
+| go-asn1-ber/asn1-ber, Azure/go-ntlmssp | indirect via go-ldap (1.5.8, 0.1.1) | MIT / MIT | indirect Go deps (BER encoding; NTLM bind, unused by us) | approved |
 | React Router | 8.x | MIT | web routing | approved |
 | qrcode-generator | 2.0.x | MIT | QR codes of WireGuard client configurations in the UI (ADR-0040); no dependencies | approved |
 | TanStack Query | 5.x | MIT | web data fetching/cache | approved |

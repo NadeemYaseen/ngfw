@@ -30,7 +30,7 @@ type openvpnLink struct {
 
 var errNoSecrets = errors.New("the secret store is not available")
 
-func newOpenVPNLink(cfg agentcfg.Config, log *slog.Logger, logins *radius.Table) *openvpnLink {
+func newOpenVPNLink(cfg agentcfg.Config, log *slog.Logger, logins *radius.Table, directory authn.LDAP) *openvpnLink {
 	l := &openvpnLink{}
 	var secret func(string) (string, error)
 	if sec, err := openSecrets(cfg); err == nil {
@@ -39,7 +39,7 @@ func newOpenVPNLink(cfg agentcfg.Config, log *slog.Logger, logins *radius.Table)
 	l.svc = openvpn.NewService(openvpn.Options{
 		Socket: render.OpenVPNManagement,
 		Config: l.config,
-		Check:  &authn.Checker{Secret: secret, Log: log.With("component", "openvpn")},
+		Check:  &authn.Checker{Secret: secret, LDAP: directory, Log: log.With("component", "openvpn")},
 		Log:    log.With("component", "openvpn"),
 		Audit: func(action, user, client string, ok bool, detail string) {
 			if f := l.audit.Load(); f != nil {

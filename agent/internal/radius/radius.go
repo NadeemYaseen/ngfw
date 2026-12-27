@@ -10,6 +10,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
 	"slices"
 	"sort"
@@ -47,6 +48,9 @@ type Login struct {
 	Source  string     `json:"source" jsonschema:"description=The RADIUS client that reported it"`
 	Since   time.Time  `json:"since"`
 	Expires time.Time  `json:"expires"`
+	// own are the groups the source reported (RADIUS Class, Filter-Id); Groups adds the
+	// directory's (ADR-0152).
+	own []string
 }
 
 // Table is the current logins, by address. A login expires when no Start or Interim-Update
@@ -63,12 +67,13 @@ type Table struct {
 	version uint64
 	// refused counts Starts not recorded because the table was full (MaxLogins).
 	refused uint64
-	// groupsOf gives the directory groups of a user of the agent's own sources (ADR-0091).
+	// groupsOf gives the directory groups of a user (ADR-0091, ADR-0152).
 	groupsOf func(user string) []string
 }
 
-// SetDirectory sets how SyncSource finds the groups of a user (the network user directory,
-// ADR-0091); nil: none.
+// SetDirectory sets how the table finds the directory groups of a user: the network user
+// directory (ADR-0091) or LDAP (ADR-0152). Every login gets them besides its own; nil: none.
+// It must not block: Regroup applies groups learned later.
 func (t *Table) SetDirectory(groupsOf func(user string) []string) {
 	t.mu.Lock()
 	t.groupsOf = groupsOf
@@ -213,6 +218,11 @@ func matches(l Login, names []string) bool {
 
 func (t *Table) set(l Login) {
 	t.mu.Lock()
+	groupsOf := t.groupsOf
+	t.mu.Unlock()
+	l.own = l.Groups
+	l.Groups = withDirectory(l.own, l.User, groupsOf)
+	t.mu.Lock()
 	defer t.mu.Unlock()
 	prev, ok := t.logins[l.IP]
 	if !ok && len(t.logins) >= MaxLogins {
@@ -228,6 +238,69 @@ func (t *Table) set(l Login) {
 		t.version++
 	}
 	t.logins[l.IP] = l
+}
+
+// withDirectory is a login's own groups and the user's directory groups, sorted, without
+// duplicates (case-insensitively).
+func withDirectory(own []string, user string, groupsOf func(string) []string) []string {
+	if groupsOf == nil {
+		return own
+	}
+	dir := groupsOf(user)
+	if len(dir) == 0 {
+		return own
+	}
+	out := slices.Clone(own)
+	for _, g := range dir {
+		if !slices.ContainsFunc(out, func(x string) bool { return strings.EqualFold(x, g) }) {
+			out = append(out, g)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// Regroup looks the directory groups of every login up again: a directory lookup that
+// completed after the login started, or a changed directory (ADR-0152).
+func (t *Table) Regroup() {
+	t.mu.Lock()
+	groupsOf := t.groupsOf
+	snap := maps.Clone(t.logins)
+	t.mu.Unlock()
+	next := map[netip.Addr][]string{}
+	for ip, l := range snap {
+		if g := withDirectory(l.own, l.User, groupsOf); !slices.Equal(g, l.Groups) {
+			next[ip] = g
+		}
+	}
+	if len(next) == 0 {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for ip, g := range next {
+		if l, ok := t.logins[ip]; ok && l.User == snap[ip].User {
+			l.Groups = g
+			t.logins[ip] = l
+			t.version++
+		}
+	}
+}
+
+// Users lists the users logged in now, for the directory to keep their groups fresh.
+func (t *Table) Users() []string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	seen := map[string]bool{}
+	var out []string
+	for _, l := range t.logins {
+		if k := strings.ToLower(l.User); !seen[k] {
+			seen[k] = true
+			out = append(out, l.User)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 func (t *Table) remove(ip netip.Addr, user string) {
@@ -258,19 +331,12 @@ func (t *Table) removeSource(src string) {
 // ones are.
 func (t *Table) SyncSource(source string, want map[netip.Addr]string) {
 	now := t.now()
-	t.mu.Lock()
-	groupsOf := t.groupsOf
-	t.mu.Unlock()
 	for ip, user := range want {
 		user = printable([]byte(user))
 		if !ip.IsValid() || user == "" {
 			continue
 		}
-		var groups []string
-		if groupsOf != nil {
-			groups = groupsOf(user)
-		}
-		t.set(Login{IP: ip.Unmap(), User: user, Groups: groups, Source: source, Since: now, Expires: now.Add(t.timeout)})
+		t.set(Login{IP: ip.Unmap(), User: user, Source: source, Since: now, Expires: now.Add(t.timeout)})
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()

@@ -32,6 +32,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/health"
 	"github.com/gencore/ngfw/agent/internal/identity"
 	"github.com/gencore/ngfw/agent/internal/keyring"
+	"github.com/gencore/ngfw/agent/internal/ldapdir"
 	"github.com/gencore/ngfw/agent/internal/livestats"
 	"github.com/gencore/ngfw/agent/internal/radius"
 	"github.com/gencore/ngfw/agent/internal/routestate"
@@ -40,6 +41,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/sysinfo"
 	"github.com/gencore/ngfw/agent/internal/updater"
 	"github.com/gencore/ngfw/agent/internal/vppconn"
+	"github.com/gencore/ngfw/pkg/appconfig"
 )
 
 // Options wires the server to its collaborators.
@@ -116,6 +118,10 @@ type Options struct {
 	Blocks BlockSource
 	// Logins returns who is logged in at which address (RADIUS accounting, ADR-0050).
 	Logins func() []radius.Login
+	// Directory is the LDAP directory's state (ADR-0152); nil or a nil result: none configured.
+	Directory func() *ldapdir.Status
+	// LDAPLookup looks a user up with LDAP settings that need not be committed (ADR-0152 §7).
+	LDAPLookup func(ctx context.Context, l *appconfig.LDAP, user string) (ldapdir.Result, error)
 	// DHCPLeases returns the DHCP server's active leases; nil: no DHCP server on this agent.
 	DHCPLeases func(ctx context.Context) ([]identity.Lease, error)
 	// Links reports admin and link state of the data-plane interfaces; nil: unavailable.

@@ -35,6 +35,8 @@ type Options struct {
 	// Secret resolves secret:// references.
 	Secret func(ref string) (string, error)
 	RADIUS *radclient.Client
+	// LDAP checks users of identity.ldap (ADR-0152).
+	LDAP authn.LDAP
 	// Audit records a login attempt or logout (who, from where, the outcome).
 	Audit func(action, user, client string, ok bool, detail string)
 	Now   func() time.Time
@@ -66,7 +68,7 @@ func NewService(o Options) *Service {
 	if o.RADIUS == nil {
 		o.RADIUS = &radclient.Client{}
 	}
-	return &Service{o: o, check: &authn.Checker{Secret: o.Secret, RADIUS: o.RADIUS, Now: o.Now, Log: o.Log}, limit: &authn.Limiter{Now: o.Now}}
+	return &Service{o: o, check: &authn.Checker{Secret: o.Secret, RADIUS: o.RADIUS, LDAP: o.LDAP, Now: o.Now, Log: o.Log}, limit: &authn.Limiter{Now: o.Now}}
 }
 
 // Request is one question from the portal.

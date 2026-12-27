@@ -562,6 +562,7 @@ export interface ApplianceConfig {
     users?: NetworkUser[]
     groups?: NetworkGroup[]
     access_control?: AccessControl
+    ldap?: LDAPSettings
     [k: string]: unknown
   }
   [k: string]: unknown
@@ -668,4 +669,19 @@ export interface CaptivePortal {
   session_minutes?: number
   directory_groups?: string[]
   radius?: RADIUSServer[]
+}
+
+/** identity.ldap: an LDAP or Active Directory directory (ADR-0152). */
+export interface LDAPSettings {
+  servers: string[]
+  start_tls?: boolean
+  ca?: string
+  bind_dn: string
+  /** secret:// reference */
+  bind_password: string
+  base_dn: string
+  user_attribute?: string
+  user_filter?: string
+  nested?: boolean
+  refresh?: string
 }

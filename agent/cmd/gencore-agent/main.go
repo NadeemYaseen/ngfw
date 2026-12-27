@@ -65,6 +65,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/ispdns"
 	"github.com/gencore/ngfw/agent/internal/keyring"
 	"github.com/gencore/ngfw/agent/internal/l2guard"
+	"github.com/gencore/ngfw/agent/internal/ldapdir"
 	"github.com/gencore/ngfw/agent/internal/learned"
 	"github.com/gencore/ngfw/agent/internal/licensing"
 	"github.com/gencore/ngfw/agent/internal/linkwatch"
@@ -294,11 +295,32 @@ func run(args []string, stdout, stderr *os.File) int {
 	var dpLink *dataplaneLink
 	// Who is logged in at which address, from RADIUS accounting (rules with users, ADR-0050).
 	logins := radius.NewTable(0, nil)
+	// The LDAP directory: groups of logged-in users, portal and OpenVPN passwords (ADR-0152).
+	var ldapRunning atomic.Pointer[func() *appconfig.Config]
+	var ldapSecret func(string) (string, error)
+	if sec, err := openSecrets(cfg); err == nil {
+		ldapSecret = sec.Resolve
+	}
+	directory := ldapdir.New(ldapdir.Options{
+		Config: func() *appconfig.LDAP {
+			if f := ldapRunning.Load(); f != nil {
+				if c := (*f)(); c != nil && c.Identity != nil {
+					return c.Identity.LDAP
+				}
+			}
+			return nil
+		},
+		Secret:  ldapSecret,
+		Active:  logins.Users,
+		Changed: logins.Regroup,
+		Logger:  log.With("component", "ldap"),
+	})
+	go directory.Run(ctx)
 	// The PPPoE WAN client's sessions, as pppd's hooks report them (ADR-0051).
 	var sessions *pppoe.Watcher
 	if cfg.Dataplane.Enabled {
 		sessions = pppoe.NewWatcher("", pppoe.NetnsProbe{Path: netnsPath(cfg)})
-		dpLink = setupDataplane(cfg, log, vpp, checks, hs.Prometheus(), bus, ids.restarted, zk.onTAPCreated, logins, sessions, pppoeSrv)
+		dpLink = setupDataplane(cfg, log, vpp, checks, hs.Prometheus(), bus, ids.restarted, zk.onTAPCreated, logins, directory, sessions, pppoeSrv)
 		vppRender = dpLink.r
 		// VPP first: FRR, Kea and Unbound bind to the linux-cp interfaces it creates (ADR-0026 §4).
 		applier = configstore.Chain{vppRender, applier}
@@ -383,7 +405,8 @@ func run(args []string, stdout, stderr *os.File) int {
 	checks.Register("config", store.Health)
 	zk.store = func() *configstore.Store { return store }
 	checks.Register("zeek", zk.check)
-	// Sessions of directory users carry their groups into the login table (ADR-0091).
+	// Logins carry their user's directory groups: the appliance's own directory for the users it
+	// lists (ADR-0091), else LDAP (ADR-0152).
 	logins.SetDirectory(func(user string) []string {
 		c, _ := store.Running()
 		if c == nil || c.Identity == nil {
@@ -394,9 +417,10 @@ func run(args []string, stdout, stderr *os.File) int {
 				return slices.Clone(u.Groups)
 			}
 		}
-		return nil
+		return directory.Groups(user)
 	})
 	runningNow := func() *appconfig.Config { c, _ := store.Running(); return c }
+	ldapRunning.Store(&runningNow)
 	pppoeSrv.running.Store(&runningNow)
 	if dpLink != nil {
 		dpLink.access.running.Store(&runningNow)
@@ -612,7 +636,7 @@ func run(args []string, stdout, stderr *os.File) int {
 		}
 	}
 	if !cfg.API.Disabled {
-		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, live, liveApps, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier, diagnosticsFor(dpLink, stats, cfg.Dataplane.Netns), logins, sessions, blocker, capturesFor(cfg, dpLink, capTrigger), wanLinksFor(dpLink), haFor(dpLink), lldpFor(dpLink), ipsecFor(dpLink), osAPI, threatFeedsFor(dpLink), urlCategoriesFor(dpLink), pppoeServerFor(dpLink), reportSrc, accessFor(dpLink), openvpnLinkFor(dpLink), zk, lic)
+		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, live, liveApps, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier, diagnosticsFor(dpLink, stats, cfg.Dataplane.Netns), logins, directory, sessions, blocker, capturesFor(cfg, dpLink, capTrigger), wanLinksFor(dpLink), haFor(dpLink), lldpFor(dpLink), ipsecFor(dpLink), osAPI, threatFeedsFor(dpLink), urlCategoriesFor(dpLink), pppoeServerFor(dpLink), reportSrc, accessFor(dpLink), openvpnLinkFor(dpLink), zk, lic)
 		if err != nil {
 			log.Error("cannot start management API", "err", err)
 			return exitStartup
@@ -692,7 +716,7 @@ func runValidate(args []string, stdout, stderr *os.File) int {
 }
 
 // setupAPI opens the API's stores and TLS material and returns the serve function.
-func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, live *livestats.Sampler, liveApps *livestats.AppSampler, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics, logins *radius.Table, sessions *pppoe.Watcher, blocker *alertblock.Blocker, captures api.CaptureSource, wanLinks func() api.WANLinksStatus, haStatus func() api.HAStatus, lldpNeighbors func(context.Context) (api.LLDPStatus, error), ipsecCtl api.IPsecControl, osAPI api.OSSource, threatFeeds func() []api.ThreatFeed, urlCategories api.URLCategorySource, pppoeServer api.PPPoEServerControl, reportSrc *reportSource, acc *accessLink, ovpn *openvpnLink, zk *zeekLink, lic *licensing.Manager) (func(context.Context) error, error) {
+func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, live *livestats.Sampler, liveApps *livestats.AppSampler, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics, logins *radius.Table, directory *ldapdir.Directory, sessions *pppoe.Watcher, blocker *alertblock.Blocker, captures api.CaptureSource, wanLinks func() api.WANLinksStatus, haStatus func() api.HAStatus, lldpNeighbors func(context.Context) (api.LLDPStatus, error), ipsecCtl api.IPsecControl, osAPI api.OSSource, threatFeeds func() []api.ThreatFeed, urlCategories api.URLCategorySource, pppoeServer api.PPPoEServerControl, reportSrc *reportSource, acc *accessLink, ovpn *openvpnLink, zk *zeekLink, lic *licensing.Manager) (func(context.Context) error, error) {
 	sec, err := openSecrets(cfg)
 	if err != nil {
 		return nil, err
@@ -821,7 +845,15 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 			}
 			return vpprender.CaptureProfileIndex(c)
 		},
-		Logins:        logins.Logins,
+		Logins:    logins.Logins,
+		Directory: directory.Status,
+		LDAPLookup: func(ctx context.Context, l *appconfig.LDAP, user string) (ldapdir.Result, error) {
+			sec, err := openSecrets(cfg)
+			if err != nil {
+				return ldapdir.Result{}, fmt.Errorf("%w: %v", ldapdir.ErrUnavailable, err)
+			}
+			return ldapdir.Lookup(ctx, l, sec.Resolve, user)
+		},
 		DHCPLeases:    dhcpLeases(log, store),
 		Rulesets:      rulesets,
 		ThreatFeeds:   threatFeeds,
@@ -1348,7 +1380,7 @@ type dataplaneLink struct {
 	cgnatRecord *atomic.Pointer[func(add bool, m policy.CGNATMapping)]
 }
 
-func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager, checks *health.Registry, reg prometheus.Registerer, bus *events.Bus, idsRestarted, zeekTAPCreated func(), logins *radius.Table, sessions *pppoe.Watcher, pppoeSrv *pppoeServerLink) *dataplaneLink {
+func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager, checks *health.Registry, reg prometheus.Registerer, bus *events.Bus, idsRestarted, zeekTAPCreated func(), logins *radius.Table, directory *ldapdir.Directory, sessions *pppoe.Watcher, pppoeSrv *pppoeServerLink) *dataplaneLink {
 	ports := map[string]vpprender.Port{}
 	for name, p := range cfg.Dataplane.Ports {
 		ports[name] = vpprender.Port{Device: p.Device, Host: p.Host}
@@ -1423,7 +1455,7 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 	routes := learned.New(cfg.Dataplane.Netns)
 	devices := deviceTracker(log, current)
 	// Network access control (FW-15, ADR-0112): approved and logged-in devices.
-	acc := newAccessLink(cfg, log, devices)
+	acc := newAccessLink(cfg, log, devices, directory)
 	// Multi-WAN links' health (DP-18, ADR-0073 §2): probed through each link; a change re-renders
 	// the links.
 	wan := wanMonitor(cfg, log, bus, current, func() *vpprender.Renderer { return r })
@@ -1775,7 +1807,7 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 	go urlcats.Run(context.Background())
 	go acc.run(context.Background(), log, r, logins)
 	// OpenVPN (DP-20, ADR-0113): the agent decides every login over the management socket.
-	ovpn := newOpenVPNLink(cfg, log, logins)
+	ovpn := newOpenVPNLink(cfg, log, logins, directory)
 	go ovpn.run(context.Background())
 	dp := &dataplaneLink{r: r, wan: wan, ha: ha, ipsec: ipsecSvc, feeds: feeds, urlcats: urlcats, pppoe: pppoeSrv, access: acc, openvpn: ovpn, current: current, netns: netnsPath(cfg), flows: !fl.Disabled, cgnatRecord: cgnatRecord}
 	if reg != nil {
