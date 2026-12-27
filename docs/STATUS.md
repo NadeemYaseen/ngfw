@@ -46,6 +46,10 @@ Update at the end of every working session. Newest entry first.
   errors, template IDs, clock drift, the walker being disabled. Next: find whether stock
   flowprobe does it too (IPv4 only, no patch 0015), then the flow table and timer handling
   (`flowprobe_clear_state_if_index` stops timers that may have expired).
+- **TEL-06 closed on review:** Central-side correlation, capture refs and GeoIP were already
+  built (`central/internal/correlator`, CAP-03, the agent's collector). Keying sessions by gfw
+  v2's session id needs gfw v2 to export it, so it moves to FW-08. Counts: 91 done, 55 doing,
+  74 left.
 - **UI-06 done: saved views on the appliance** (ADR-0155): per administrator in
   `<data_dir>/views.json` (`agent/internal/prefs`), `GET`/`PUT /api/v1/auth/views/{view}`
   (session only, any role, not configuration, not audited), limits 50 views / 24 filters; a

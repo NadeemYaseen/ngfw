@@ -14,7 +14,7 @@ rather than edit it by hand next time.
 
 ## 1. Summary
 
-The task table has **165 tasks: 90 done, 56 doing, 18 todo, 1 blocked** (LAB-01). Each task
+The task table has **165 tasks: 91 done, 55 doing, 18 todo, 1 blocked** (LAB-01). Each task
 is placed in the milestone where `11-delivery-plan.md` names it. Tasks the plan does not name
 go by their phase column (0 → Phase 0, 1 → M1, 2 → M2, 3 → M3, 4 → M4, 5 → 5+). Step 0 is the
 0.0.3 release, which is still a candidate.
@@ -24,12 +24,12 @@ go by their phase column (0 → Phase 0, 1 → M1, 2 → M2, 3 → M3, 4 → M4,
 | Step 0 (0.0.3) | 4 | 3 | 1 | 0 | 0 | 1 |
 | Phase 0 foundations | 12 | 9 | 0 | 2 | 1 | 3 |
 | M1 / 0.1 | 57 | 36 | 15 | 6 | 0 | 21 |
-| M2 / 0.5 | 48 | 21 | 25 | 2 | 0 | 27 |
+| M2 / 0.5 | 48 | 22 | 24 | 2 | 0 | 26 |
 | **M3 / 0.9 beta (current)** | 25 | 14 | 9 | 2 | 0 | **11** |
 | M4 / 1.0 GA | 15 | 6 | 5 | 4 | 0 | 9 |
 | Phase 5+ | 2 | 1 | 0 | 1 | 0 | 1 |
 | Recurring (DP-10) | 1 | 0 | 0 | 1 | 0 | 1 |
-| **Total** | **165** | **90** | **56** | **18** | **1** | **75** |
+| **Total** | **165** | **91** | **55** | **18** | **1** | **74** |
 
 The groups add up to 164 tasks and 64 doing: one doing task in `03-tasks.md` is in no group
 (an older mismatch, found 2026-12-25; the regeneration is to place it).
@@ -70,7 +70,7 @@ has not started.
 | --- | --- | --- | --- | --- |
 | DPI-11 | Move gdpi to nDPI 6.x's LGPL core | done | M | ADR-0137; 96.9% parity with 5.0 (97.6% after DPI-12), every difference listed |
 | DPI-12 | Server certificate names (TLS 1.2 and older) and DTLS | done | M | ADR-0142; 77 of the 86 flows match 5.0 again, parity 97.6% |
-| FW-08 | gfw v2 session plugin on SFDP | doing | XL | CI build and lab run in shadow mode, per-hardware table sizing |
+| FW-08 | gfw v2 session plugin on SFDP | doing | XL | CI build and lab run in shadow mode, per-hardware table sizing; the session id in flow records (from TEL-06) |
 | FW-09 | gfw v2 ALGs, per-session logging, limits, HA export | done | L | Done 2026-12-25 (ADR-0145) |
 | FW-10 | Cut-over to gfw v2 | done | M | lab sign-off 2026-12-25: 28 traffic cases and 18 feature checks under v2; handoff and table sizing go to PERF-06 |
 | FW-05 | Session visibility | done | M | Done 2026-12-25 (ADR-0145, ClickHouse 015) |
@@ -130,7 +130,7 @@ has not started.
 | SEC-08 | Hardening of network-facing services | doing | M | Agent privilege (OS-06 B; A done), Suricata profile |
 | DOC-01 | Docs site | doing | M | Static versioned site, rendered API reference, HCL (OS-07) |
 
-### Carried over: M2 / 0.5 (27 left)
+### Carried over: M2 / 0.5 (26 left)
 
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
@@ -150,7 +150,6 @@ has not started.
 | IDS-03 | Suricata memif config generator | doing | M | Throughput per thread count (PERF-04), mempool sizing, lossless reload |
 | IDS-11 | Stage-1 IDS via SPAN | doing | M | GSO-capable mirror TAP; dedupe between two inspected zones |
 | IDS-12 | Alert-driven blocking | doing | M | Cut time measured below 1 s (lab-checked 2026-12-07 to the second) |
-| TEL-06 | Correlation engine v1 | doing | L | gfw session ids, Central-side execution, capture refs, GeoIP |
 | TEL-07 | Client analytics | doing | M | Rule check on the lab and a customer network (classification in the list, DHCP rules and OUI makers done) |
 | TEL-14 | Web and e-mail activity | doing | M | Categories of sites the URL database does not list (web report across clients done 2026-12-27) |
 | ENG-05 | Threat feed pipeline | doing | M | Tor exits after licence check; production feeds key (SEC-02) (domain feeds done 2026-12-27) |
