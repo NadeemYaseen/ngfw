@@ -25,6 +25,20 @@ Update at the end of every working session. Newest entry first.
 
 ## 2026-12-27: IPv6 flow records (patch 0015), file transfer records, domain feeds via updates
 
+- **ENG-01 done: OSPF with BFD checked in the lab** (`tools/lab/ospf-bfd-check.sh`; lab doc
+  2026-12-27).
+  - Against the lab server's FRR 10.3: adjacency Full, BFD up, the route in VPP.
+  - With the neighbor cut off, it was gone in 1.39 s and 1.46 s (two runs; BFD 0.9 s plus
+    about 0.5 s of measurement) and the route left VPP. Both came back after.
+  - Two defects found and fixed, both in unreleased code:
+    - the data-plane filter had no BFD for OSPF (ADR-0068 addendum);
+    - `nft -c` was refused to the agent without root (B4), so every commit that changed the
+      data-plane or management filter was refused. The agent now repeats a refused check under
+      `unshare -rn` (ADR-0165 addendum).
+  - Node A runs agent `v0.0.2-338-g438505d-dirty` with the two fixes; the previous binary is
+    `/usr/local/bin/gencore-agent.prev`.
+- 12-remaining-work: removed eight rows of tasks already done (CAP-04, CEN-09, DPI-11, DPI-12,
+  FW-05, FW-09, FW-10, SEC-04); the section counts now match the rows (60 not done).
 - **DPI-06 done:** `TestLiveCustomApps` passes on the dev VPP. Custom applications by host
   name (denied by an app rule, while another name to the same server passes) and by server port
   are matched. The dataplane CI build with gdpi 0.14.0 had already passed (run 52037211141).

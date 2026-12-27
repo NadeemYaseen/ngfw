@@ -100,3 +100,23 @@ Step B4 is the step that takes root away. It also has to settle what ADR-0158 le
   or capd's log.
 - The customer's 0.0.2 appliance gets B4 with its upgrade. The migration runs once, and the
   upgrade gate (ADR-0052) rolls back if the agent does not become ready.
+
+## Addendum 2026-12-27: nft checks without CAP_NET_ADMIN
+
+`nft -c` opens a netlink socket even to check a ruleset. That needs CAP_NET_ADMIN, which the
+agent no longer has. The check of the data-plane and management filters therefore failed, and
+every commit that changed one was refused ("cache initialization failed: Operation not
+permitted"). The ENG-01 lab check found this: a commit adding OSPF changed the data-plane
+filter.
+
+The agent now repeats a refused check in a user and network namespace of its own (`unshare
+--user --map-root-user --net nft -c -f`). There it holds CAP_NET_ADMIN over an empty network
+namespace and nothing else. No privd command is added, so a compromised agent cannot use root
+to make nft read a file.
+
+The rulesets name no interface but `lo` and include no file, so the empty namespace checks the
+same ruleset. An agent run as root (AGENT_PRIVSEP=off) checks directly, as before.
+
+Measured on the lab appliance: a plain `nft -c` as the agent's user, with NoNewPrivileges and
+the B4 capabilities, fails. The same check under unshare passes a valid ruleset and reports a
+syntax error in a broken one.

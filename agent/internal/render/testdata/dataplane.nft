@@ -15,6 +15,7 @@ table inet gencore {
 		ip saddr { 203.0.113.1/32 } tcp dport { 179 } accept comment "bgp"
 		ip saddr { 203.0.113.1/32 } udp dport { 3784, 3785, 4784 } accept comment "bfd"
 		iifname { "bond0.10" } meta l4proto 89 accept comment "ospf"
+		iifname { "bond0.10" } udp dport { 3784, 3785 } accept comment "ospf-bfd"
 		iifname { "bond0.10" } udp dport { 67 } accept comment "dhcp"
 		iifname { "bond0.10", "bond0.20" } meta l4proto { tcp, udp } th dport { 53 } accept comment "dns"
 		iifname { "gc-ipfix" } udp dport { 4739 } accept comment "ipfix"

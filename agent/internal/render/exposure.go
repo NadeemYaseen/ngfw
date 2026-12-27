@@ -68,7 +68,8 @@ func (Kea) Exposures(c *Context) []Exposure {
 }
 
 // Exposures implements Exposer: BGP and BFD from the configured neighbors only, OSPF on its
-// area interfaces.
+// area interfaces, and BFD for OSPF on the interfaces of the areas with BFD (OSPF's neighbors
+// are learned, so the interface is the bound; RFC 5881 single hop, which bfdd checks by TTL).
 func (FRR) Exposures(c *Context) []Exposure {
 	var out []Exposure
 	rt := c.Config.Network.Routing
@@ -94,16 +95,26 @@ func (FRR) Exposures(c *Context) []Exposure {
 		}
 	}
 	if o := rt.OSPF; o != nil {
-		var ifaces []string
+		var ifaces, bfd []string
 		for _, a := range o.Areas {
 			for _, i := range a.Interfaces {
-				if !slices.Contains(a.Passive, i) && !slices.Contains(ifaces, i) {
+				if slices.Contains(a.Passive, i) {
+					continue
+				}
+				if !slices.Contains(ifaces, i) {
 					ifaces = append(ifaces, i)
+				}
+				if a.BFD && !slices.Contains(bfd, i) {
+					bfd = append(bfd, i)
 				}
 			}
 		}
 		if len(ifaces) > 0 {
 			out = append(out, Exposure{Service: "ospf", Proto: ProtoOSPF, Interfaces: ifaces})
+		}
+		if len(bfd) > 0 {
+			// Single-hop control 3784 and echo 3785 (RFC 5881).
+			out = append(out, Exposure{Service: "ospf-bfd", Proto: ProtoUDP, Ports: []uint16{3784, 3785}, Interfaces: bfd})
 		}
 	}
 	return out

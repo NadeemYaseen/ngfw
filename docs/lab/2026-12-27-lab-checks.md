@@ -135,9 +135,56 @@ built from the same tree. It ran on node A from `/root/b4-run2/tools/lab`.
   - `systemd-analyze security` gives an exposure of 2.7, against 9.4 before.
   - The data_dir drop-in is absent, as expected with the default data_dir.
 
+## ENG-01: OSPF with BFD
+
+`tools/lab/ospf-bfd-check.sh` ran against the lab server's FRR 10.3 on the WAN link:
+
+- **The appliance:** OSPF area 0 on `wan` with BFD; `lan` passive.
+- **The server:** `ip ospf bfd` on its `wan`, set at run time, and a dummy 172.31.77.0/24 to
+  advertise.
+
+The first run found two defects in unreleased code:
+
+- **The commit was refused**: `nft: netlink: Error: cache initialization failed: Operation not
+  permitted`.
+  - Cause: the agent without root (B4) cannot open nft's netlink socket even to check a
+    ruleset.
+  - Effect: every commit that changes the data-plane or management filter is refused.
+  - Reproduced as the agent's user with B4's sandbox (systemd-run). Under `unshare -rn` the
+    same check passes a valid ruleset and still reports a syntax error.
+  - Fix: the agent repeats a refused check in a namespace of its own (ADR-0165 addendum).
+- **BFD stayed down** (local address "unknown") while the adjacency was Full.
+  - Cause: the data-plane filter let BFD in only from BGP neighbors. BFD for OSPF (2026-12-26)
+    had no exposure, so the server's packets were dropped.
+  - Fix: UDP 3784 and 3785 on the interfaces of areas with BFD (ADR-0068 addendum).
+
+With both fixes (agent `v0.0.2-338-g438505d-dirty` on node A), two runs both passed:
+
+| Check | Run 1 | Run 2 |
+| --- | --- | --- |
+| Adjacency with 10.2.0.10 | Full/DR | Full/DR |
+| BFD session (300 ms x 3) | up | up |
+| 172.31.77.0/24 via 10.2.0.10 in VPP's FIB | yes | yes |
+| Routing status BFD field | `up` | `up` |
+| Neighbor gone after the server drops the appliance | 1.39 s | 1.46 s |
+| Route withdrawn from VPP | yes | yes |
+| Adjacency and BFD back after the drop is removed | yes | yes |
+
+How the time was measured:
+
+- The appliance polled its neighbor table every 0.1 s, and each poll is itself a vtysh call of
+  some 0.2 s.
+- The block time was moved to the appliance's clock with an offset measured over SSH. The
+  offset is bounded by an RTT of about 0.35 s.
+- So the figure is BFD's 0.9 s plus about half a second of measurement. Without BFD it would be
+  the 40 s dead interval.
+
 ## Left on the lab
 
 - The appliance runs `v0.0.2-332-g5b0e9da-dirty` (B4 plus the SEC-08 Suricata package),
-  upgraded from a fresh install of `a7e8322`.
+  upgraded from a fresh install of `a7e8322`. Its agent binary was then replaced by
+  `v0.0.2-338-g438505d-dirty` (the two ENG-01 fixes); the previous one is
+  `/usr/local/bin/gencore-agent.prev`.
+- The OSPF configuration is removed again, and the server's BFD and dummy prefix with it.
 - The lab VMs `gencore-appliance`, `gencore-client` and `gencore-server` are running;
   `gencore-appliance2` is off.

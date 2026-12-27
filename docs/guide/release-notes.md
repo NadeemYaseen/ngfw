@@ -96,8 +96,9 @@
   of the same zones started inside YouTube's budget. A connection now gets its limit and mark
   once its application is known.
 - **New: BFD for OSPF.** An OSPF area can use fast failure detection: a broken path to a
-  neighbor is noticed in about a second instead of the dead interval (40 seconds by default).
-  The routing status shows each OSPF neighbor's BFD state.
+  neighbor is noticed in about a second and a half instead of the dead interval (40 seconds by
+  default), and its routes are withdrawn. The routing status shows each OSPF neighbor's BFD
+  state. The neighbors must enable BFD too.
 - **New: the DHCP relay relays DHCPv6.** Add IPv6 addresses to the relay's servers and the
   appliance relays the clients' DHCPv6 requests to them, from each client interface's global
   IPv6 address. Set the interface's router advertisements to mode DHCPv6 or assisted so that

@@ -120,6 +120,7 @@ gfw v2 enforcing, session sync over lan), and then:
 | `provision/appliance.sh` | VPP install + vfio bind + startup.conf + lab firewall/NAT config |
 | `smoke-test.sh` | end-to-end check used by `make lab-test` |
 | `ha-failover.sh`, `ha-probe.py` | HA pair failover and failback test with running connections |
+| `ospf-bfd-check.sh` | OSPF with BFD against the server's FRR: adjacency, BFD, learned route, failure detection time, recovery |
 | `Makefile.inc` | `lab-*` targets |
 
 ## Not yet verified here

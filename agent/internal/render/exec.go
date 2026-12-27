@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os/exec"
 	"regexp"
+	"strings"
 )
 
 // Runner executes external commands; tests substitute a fake.
@@ -47,6 +48,22 @@ func runValidator(ctx context.Context, run Runner, name string, args ...string) 
 		return fmt.Errorf("%s: %s", name, bytes.TrimSpace(out))
 	}
 	return fmt.Errorf("%s: %w", name, err)
+}
+
+// nftCheck checks an nftables ruleset file with nft -c. nft opens a netlink socket even to
+// check, which needs CAP_NET_ADMIN: the agent without root (OS-06 B4, ADR-0165) has none, so a
+// refused check is repeated in a user and network namespace of its own (unshare -rn), where it
+// has that capability over an empty namespace and nothing else. The rulesets name no
+// interface but lo and include no file, so the empty namespace checks the same ruleset.
+func nftCheck(ctx context.Context, run Runner, file string) error {
+	err := runValidator(ctx, run, "nft", "-c", "-f", file)
+	if err == nil || !strings.Contains(err.Error(), "Operation not permitted") {
+		return err
+	}
+	if uerr := runValidator(ctx, run, "unshare", "--user", "--map-root-user", "--net", "nft", "-c", "-f", file); !errors.Is(uerr, ErrValidatorMissing) {
+		return uerr
+	}
+	return err
 }
 
 // ServiceManager controls engine units.

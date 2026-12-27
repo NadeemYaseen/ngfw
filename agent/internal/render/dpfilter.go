@@ -220,5 +220,5 @@ func exposureRules(e Exposure) ([]string, error) {
 
 // Validate implements Engine: nft checks the staged ruleset without loading it.
 func (f DPFilter) Validate(ctx context.Context, run Runner, root string, _ *Output) error {
-	return runValidator(ctx, run, "nft", "-c", "-f", filepath.Join(root, f.path()))
+	return nftCheck(ctx, run, filepath.Join(root, f.path()))
 }

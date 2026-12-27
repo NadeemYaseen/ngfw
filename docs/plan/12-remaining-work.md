@@ -14,7 +14,7 @@ rather than edit it by hand next time.
 
 ## 1. Summary
 
-On 2026-12-27 the task table has **165 tasks: 104 done, 43 doing, 17 todo, 1 blocked**
+On 2026-12-27 the task table has **165 tasks: 105 done, 42 doing, 17 todo, 1 blocked**
 (LAB-01). The group table below is from the last regeneration (93 done, 53 doing) and has not
 been redistributed since. Each task
 is placed in the milestone where `11-delivery-plan.md` names it. Tasks the plan does not name
@@ -61,7 +61,6 @@ has not started.
 | OS-09 | Cloud images (AWS, Azure, GCP) with cloud-init | todo | M | All; OPEN-Q11 (at GA or later) |
 | DOC-03 | Datasheet, whitepaper, positioning | todo | M | All; datasheet numbers need PERF-02 (hardware) |
 | CAP-01 | Capture profiles and pre-alert ring in gdpi | doing | L | Lab check of alert-triggered capture with Suricata |
-| CAP-04 | Capture UI | done | M | alert → pcap checked on the lab with v2 enforcing (2026-12-25) |
 | IDS-10 | Optional Zeek sensor | doing | M | The sandboxed unit and the bundled package on an appliance; throughput (lab) |
 | CEN-10 | Central scale test (1,000 agents) | doing | M | Dedicated-hardware run, 200k flows/s ingest, with and without the JetStream buffer (ADR-0164; phase 3; not named in the plan) |
 
@@ -69,12 +68,7 @@ has not started.
 
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
-| DPI-11 | Move gdpi to nDPI 6.x's LGPL core | done | M | ADR-0137; 96.9% parity with 5.0 (97.6% after DPI-12), every difference listed |
-| DPI-12 | Server certificate names (TLS 1.2 and older) and DTLS | done | M | ADR-0142; 77 of the 86 flows match 5.0 again, parity 97.6% |
 | FW-08 | gfw v2 session plugin on SFDP | doing | XL | CI build and lab run in shadow mode, per-hardware table sizing; CI live run of the session id in flow records (built 2026-12-27) |
-| FW-09 | gfw v2 ALGs, per-session logging, limits, HA export | done | L | Done 2026-12-25 (ADR-0145) |
-| FW-10 | Cut-over to gfw v2 | done | M | lab sign-off 2026-12-25: 28 traffic cases and 18 feature checks under v2; handoff and table sizing go to PERF-06 |
-| FW-05 | Session visibility | done | M | Done 2026-12-25 (ADR-0145, ClickHouse 015) |
 | FW-11 | CGNAT port blocks per subscriber | doing | L | det44 built (ADR-0140), patch 0010 built on CI; session limit in det44 (patch 0012, ADR-0144) needs the CI build; lab run with 10,000 subscribers |
 | AGT-11 | Session sync for gfw v2 | doing | L | Sync-link load at scale (lab failover and failback passed 2026-12-26) |
 | IDS-09 | Zero-copy Suricata capture module | todo | XL | All; only if PERF-04 misses its target |
@@ -89,7 +83,6 @@ has not started.
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
 | DPI-10 | TLS inspection | todo | L | All; after legal and privacy review |
-| CEN-09 | Multi-tenancy (MSSP) | done | L | data model, RLS, scoped store, API, jobs, UI (ADR-0136); per-tenant IdPs and a cross-tenant fleet view are follow-ups |
 | DP-10 | VPP upgrade cadence | todo | S | Recurring |
 
 ### Carried over: Step 0 (0.0.3, 1 left)
@@ -106,7 +99,7 @@ has not started.
 | LAB-02 | TRex install and profiles | todo | S | All; needs LAB-01 |
 | LAB-03 | Out-of-band management, PXE | todo | S | All; needs LAB-01 |
 
-### Carried over: M1 / 0.1 (21 left)
+### Carried over: M1 / 0.1 (15 left)
 
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
@@ -117,7 +110,6 @@ has not started.
 | DP-19 | IKEv2 remote access | doing | M | Four native clients on the lab; RADIUS servers; user certificates |
 | FW-02 | gfw compiler | doing | L | Reduction measured on real country data (aggregation built 2026-12-26; dynamic-route zones done) |
 | FW-03 | NAT compiler | doing | M | CI build of VPP patch 0014 (NAT64, built 2026-12-26) and a lab check with real clients |
-| ENG-01 | FRR renderer | doing | L | Lab check of OSPF BFD (built 2026-12-26); free-form route maps deferred by ADR-0082 |
 | ENG-02 | Kea renderer | doing | S | Lab check of the relay, once CI has built VPP with patch 0016 (per-interface relay beside the local server built, ADR-0166) |
 | AGT-03 | govpp renderer framework | doing | L | Lab run on DPDK NICs (LAB-01) |
 | AGT-04 | Engine renderers | doing | L | Suricata, systemd units, readback/drift, lab run with real binaries |
@@ -125,10 +117,9 @@ has not started.
 | PERF-02 | Phase-1 targets validation | todo | M | All; hardware |
 | QA-03 | Conformance and VPN/routing interop | todo | L | All; needs third-party devices |
 | SEC-02 | Key ceremony and signing policy | doing | S | The ceremony itself (owner, Q23) |
-| SEC-04 | Management-plane hardening | done | S | commit-confirmed lockout recovery checked on the lab (2026-12-25) |
 | DOC-01 | Docs site | doing | M | The HCL (OS-07, needs hardware); the versioned site and API reference done 2026-12-27 |
 
-### Carried over: M2 / 0.5 (23 left)
+### Carried over: M2 / 0.5 (20 left)
 
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |

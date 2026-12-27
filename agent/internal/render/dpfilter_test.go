@@ -22,7 +22,7 @@ func dpFilter() DPFilter {
 // the internal link, then the drop counter (ADR-0068).
 func TestDPFilterGolden(t *testing.T) {
 	cfg := example(t)
-	cfg.Network.Routing.OSPF = &appconfig.OSPF{Areas: []appconfig.OSPFArea{{ID: "0", Interfaces: []string{"bond0.10", "bond0.20"}, Passive: []string{"bond0.20"}}}}
+	cfg.Network.Routing.OSPF = &appconfig.OSPF{Areas: []appconfig.OSPFArea{{ID: "0", Interfaces: []string{"bond0.10", "bond0.20"}, Passive: []string{"bond0.20"}, BFD: true}}}
 	cfg.Identity = &appconfig.Identity{RADIUSAccounting: &appconfig.RADIUSAccounting{Clients: []appconfig.RADIUSClient{{Address: "10.20.10.5"}, {Address: "2001:db8:10::/64"}}}}
 	out, err := dpFilter().Render(&Context{Config: cfg, Net: NewNetInfo(cfg)})
 	if err != nil {
@@ -39,6 +39,8 @@ func TestDPFilterGolden(t *testing.T) {
 		`ip saddr { 203.0.113.1/32 } tcp dport { 179 } accept comment "bgp"`,
 		`ip saddr { 203.0.113.1/32 } udp dport { 3784, 3785, 4784 } accept comment "bfd"`,
 		`iifname { "bond0.10" } meta l4proto 89 accept comment "ospf"`,
+		// BFD for OSPF on the area's adjacency interface only, not the passive one (ENG-01).
+		`iifname { "bond0.10" } udp dport { 3784, 3785 } accept comment "ospf-bfd"`,
 		`ip saddr { 10.20.10.5/32 } udp dport { 1813 } accept comment "radius-accounting"`,
 		`ip6 saddr { 2001:db8:10::/64 } udp dport { 1813 } accept comment "radius-accounting"`,
 		`iifname { "gc-ipfix" } udp dport { 4739 } accept comment "ipfix"`,
@@ -182,5 +184,35 @@ func TestPPPoEServerExposure(t *testing.T) {
 	conf := string(u.Files[0].Content)
 	if !strings.Contains(conf, "interface: 100.64.255.1\n") || !strings.Contains(conf, "access-control: 100.64.0.0/20 allow") || strings.Contains(conf, "100.64.255.2") {
 		t.Errorf("resolver on the anchor:\n%s", conf)
+	}
+}
+
+// TestNftCheckWithoutRoot: the agent without root (ADR-0165) cannot open nft's netlink socket;
+// the check is repeated in a namespace of its own, and that check's verdict counts. A real
+// syntax error is reported without the repeat.
+func TestNftCheckWithoutRoot(t *testing.T) {
+	eperm := "netlink: Error: cache initialization failed: Operation not permitted"
+	f := filepath.Join(t.TempDir(), "x.nft")
+	if err := os.WriteFile(f, []byte("table inet t {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run := &fakeRunner{fail: map[string]string{"nft": eperm}}
+	if err := nftCheck(context.Background(), run, f); err != nil {
+		t.Fatalf("eperm then a passing namespace check: %v", err)
+	}
+	if want := "unshare --user --map-root-user --net nft -c -f " + f; len(run.calls) != 2 || run.calls[1] != want {
+		t.Fatalf("calls %q", run.calls)
+	}
+	run = &fakeRunner{fail: map[string]string{"nft": eperm, "unshare": "x.nft:3:8-8: Error: syntax error"}}
+	if err := nftCheck(context.Background(), run, f); err == nil || !strings.Contains(err.Error(), "syntax error") {
+		t.Fatalf("the namespace check's error: %v", err)
+	}
+	run = &fakeRunner{fail: map[string]string{"nft": eperm}, missing: map[string]bool{"unshare": true}}
+	if err := nftCheck(context.Background(), run, f); err == nil || !strings.Contains(err.Error(), "Operation not permitted") {
+		t.Fatalf("without unshare: %v", err)
+	}
+	run = &fakeRunner{fail: map[string]string{"nft": "x.nft:1:1: Error: syntax error"}}
+	if err := nftCheck(context.Background(), run, f); err == nil || len(run.calls) != 1 {
+		t.Fatalf("a syntax error: %v %q", err, run.calls)
 	}
 }

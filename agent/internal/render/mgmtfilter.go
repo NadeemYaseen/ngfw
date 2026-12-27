@@ -109,5 +109,5 @@ func (f MgmtFilter) Render(c *Context) (*Output, error) {
 
 // Validate implements Engine.
 func (f MgmtFilter) Validate(ctx context.Context, run Runner, root string, _ *Output) error {
-	return runValidator(ctx, run, "nft", "-c", "-f", filepath.Join(root, f.path()))
+	return nftCheck(ctx, run, filepath.Join(root, f.path()))
 }

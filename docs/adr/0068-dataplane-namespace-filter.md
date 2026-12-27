@@ -109,3 +109,13 @@ policy, and closed by default:
 - **The Go netlink library (google/nftables)** instead of `nft`: it avoids running a binary,
   but adds a dependency to register and gives no `nft -c` check or readable file for support.
   It can replace `nft` later behind the same engine.
+
+## Addendum 2026-12-27: BFD for OSPF
+
+BFD for OSPF (ENG-01, 2026-12-26) was added without an exposure, so the filter dropped the
+neighbors' BFD packets and every session stayed down. The lab check found it.
+
+OSPF's neighbors are learned, not configured, so the exposure cannot name sources as BGP's
+does. Instead, the filter lets in UDP 3784 and 3785 (RFC 5881 single hop: control and echo) on
+the interfaces of the areas with BFD that form adjacencies; a passive interface gets none.
+bfdd itself refuses single-hop packets whose TTL is not 255. The rule's comment is `ospf-bfd`.
