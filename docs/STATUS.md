@@ -68,7 +68,9 @@ Update at the end of every working session. Newest entry first.
   break a package are refused. CEN-04 is done.
 - UI-08 form-based policy editing in Central (ADR-0162): the appliance policy pages edit a
   policy package through a PolicySource context; saves are revision-checked. UI-08 is done.
-  **The next ADR is 0163; the next PostgreSQL migration is 031.**
+- CEN-05 S3-compatible artefact store (ADR-0163): release artefacts in a bucket instead of a
+  shared volume; minio-go registered.
+  **The next ADR is 0164; the next PostgreSQL migration is 031.**
 - **AGT-07 done: device wake** (ADR-0157, migration 027): instead of the gRPC stream, the
   agent holds a `GET /device/v1/wait` long-poll; PostgreSQL triggers notify
   `gencore_device_wake` and every Central replica wakes the devices it holds; the heartbeat

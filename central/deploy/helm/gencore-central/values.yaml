@@ -26,10 +26,20 @@ deviceCA:
   existingSecret: ""
   hostnames: central.example.com   # comma-separated names/IPs appliances use
 # Release service (ADR-0022): artefacts live on this volume. With replicaCount > 1 it must be
-# ReadWriteMany (NFS, CephFS, EFS). Empty existingClaim disables the release service.
+# ReadWriteMany (NFS, CephFS, EFS). Or they live in an S3-compatible bucket (ADR-0163), and no
+# shared volume is needed. With neither, the release service is disabled.
 release:
   existingClaim: ""
   maxBlobBytes: 4294967296
+  s3:
+    bucket: ""                 # set to keep artefacts in this bucket
+    endpoint: https://s3.amazonaws.com   # or https://s3.<region>.amazonaws.com, http://minio:9000, Ceph RGW
+    prefix: ""                 # key prefix, e.g. gencore/
+    region: ""
+    # Secret with AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY; empty uses the pod's IAM role
+    # (IRSA, instance profile).
+    credentialsSecret: ""
+    spoolSizeLimit: 10Gi       # uploads are held here while their hash is checked
 # Third-party flow collector (TEL-09, ADR-0125): NetFlow v5/v9 and IPFIX, and sFlow, over UDP
 # from registered routers and switches. Needs clickhouse.url. The Service keeps the exporter's
 # source address (externalTrafficPolicy Local), which the exporter allow-list relies on, and

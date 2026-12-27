@@ -161,7 +161,7 @@ func (s *Server) releaseRoutes() []Route {
 				sum := r.PathValue("sha256")
 				// The listener's 30 s read timeout suits API calls, not bundle uploads.
 				_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(transferTime(r.ContentLength)))
-				n, err := s.release.PutBlob(sum, r.Body)
+				n, err := s.release.PutBlob(r.Context(), sum, r.Body)
 				if err != nil {
 					return nil, releaseErr(err)
 				}

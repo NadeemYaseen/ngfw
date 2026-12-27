@@ -152,13 +152,18 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		if err := fs.Parse(args[1:]); err != nil {
 			return 2
 		}
-		relDir := os.Getenv("GENCORE_CENTRAL_RELEASE_DIR")
-		if *dir == "" || relDir == "" {
-			fmt.Fprintln(stderr, "export-mirror: -dir and GENCORE_CENTRAL_RELEASE_DIR are required")
+		blobs, where, berr := releaseBlobs()
+		if berr != nil {
+			fmt.Fprintln(stderr, "export-mirror:", berr)
+			return 2
+		}
+		if *dir == "" || blobs == nil {
+			fmt.Fprintln(stderr, "export-mirror: -dir and an artefact store (GENCORE_CENTRAL_RELEASE_DIR or GENCORE_CENTRAL_RELEASE_S3_BUCKET) are required")
 			return 2
 		}
 		err = withDB(ctx, log, func(s *store.Store) error {
-			rep, err := (&release.Service{St: s, Dir: relDir, Log: log}).ExportMirror(ctx, *dir, *copyTargets)
+			log.Info("exporting from the artefact store", "store", where)
+			rep, err := (&release.Service{St: s, Blobs: blobs, Log: log}).ExportMirror(ctx, *dir, *copyTargets)
 			if err != nil {
 				return err
 			}
@@ -396,8 +401,17 @@ func serve(ctx context.Context, log *slog.Logger, s *store.Store, authority *ca.
 		return err
 	}
 	var rel *release.Service
-	if dir := os.Getenv("GENCORE_CENTRAL_RELEASE_DIR"); dir != "" {
-		rel = &release.Service{St: s, Box: box, Dir: dir, Log: log}
+	blobs, where, err := releaseBlobs()
+	if err != nil {
+		return err
+	}
+	if s3, ok := blobs.(*release.S3Store); ok {
+		if err := s3.Check(ctx); err != nil {
+			return err
+		}
+	}
+	if blobs != nil {
+		rel = &release.Service{St: s, Box: box, Blobs: blobs, Log: log}
 		if v := os.Getenv("GENCORE_CENTRAL_RELEASE_MAX_BLOB"); v != "" {
 			n, err := strconv.ParseInt(v, 10, 64)
 			if err != nil || n <= 0 {
@@ -415,9 +429,9 @@ func serve(ctx context.Context, log *slog.Logger, s *store.Store, authority *ca.
 			every = d
 		}
 		go rel.RunRollouts(ctx, every)
-		log.Info("release service enabled", "dir", dir)
+		log.Info("release service enabled", "store", where)
 	} else {
-		log.Info("GENCORE_CENTRAL_RELEASE_DIR not set: the release service is disabled")
+		log.Info("neither GENCORE_CENTRAL_RELEASE_DIR nor GENCORE_CENTRAL_RELEASE_S3_BUCKET is set: the release service is disabled")
 	}
 	heartbeat := api.HeartbeatInterval
 	if v := os.Getenv("GENCORE_CENTRAL_HEARTBEAT_INTERVAL"); v != "" {
@@ -560,4 +574,29 @@ func startFlows(ctx context.Context, s *store.Store, gw *ingest.Gateway, box *se
 		go p.Run(ctx)
 	}
 	return o, nil
+}
+
+// releaseBlobs is the release service's artefact store (ADR-0163): an S3-compatible bucket when
+// GENCORE_CENTRAL_RELEASE_S3_BUCKET is set (GENCORE_CENTRAL_RELEASE_DIR, if set, then only
+// spools uploads), else the shared directory GENCORE_CENTRAL_RELEASE_DIR; nil when neither is.
+func releaseBlobs() (release.BlobStore, string, error) {
+	dir := os.Getenv("GENCORE_CENTRAL_RELEASE_DIR")
+	if bucket := os.Getenv("GENCORE_CENTRAL_RELEASE_S3_BUCKET"); bucket != "" {
+		cfg := release.S3Config{
+			Endpoint: os.Getenv("GENCORE_CENTRAL_RELEASE_S3_ENDPOINT"),
+			Bucket:   bucket,
+			Prefix:   os.Getenv("GENCORE_CENTRAL_RELEASE_S3_PREFIX"),
+			Region:   os.Getenv("GENCORE_CENTRAL_RELEASE_S3_REGION"),
+			SpoolDir: dir,
+		}
+		st, err := release.NewS3Store(cfg)
+		if err != nil {
+			return nil, "", fmt.Errorf("GENCORE_CENTRAL_RELEASE_S3_*: %w", err)
+		}
+		return st, "s3 " + cfg.Endpoint + "/" + bucket + "/" + cfg.Prefix, nil
+	}
+	if dir != "" {
+		return release.FSStore{Dir: dir}, dir, nil
+	}
+	return nil, "", nil
 }

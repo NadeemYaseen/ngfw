@@ -72,7 +72,7 @@ func (s *Service) ExportMirror(ctx context.Context, dir string, copyTargets bool
 		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 			return rep, err
 		}
-		if err := linkOrCopy(s.blobPath(t.SHA256), dst, !copyTargets); err != nil {
+		if err := s.exportBlob(ctx, t.SHA256, dst, !copyTargets); err != nil {
 			return rep, fmt.Errorf("release: target %s: %w", t.Path, err)
 		}
 		rep.Targets++
@@ -123,16 +123,17 @@ func (s *Service) ExportMirror(ctx context.Context, dir string, copyTargets bool
 	return rep, write("timestamp.json", docs[tufrepo.RoleTimestamp].Data)
 }
 
-// linkOrCopy hard-links src to dst when link is set and both are on one filesystem, else copies
-// it through a temporary file (mode 0644).
-func linkOrCopy(src, dst string, link bool) error {
+// exportBlob hard-links a blob of a directory store to dst when link is set and both are on one
+// filesystem, else copies it from the store through a temporary file (mode 0644).
+func (s *Service) exportBlob(ctx context.Context, sum, dst string, link bool) error {
 	_ = os.Remove(dst)
-	if link {
-		if err := os.Link(src, dst); err == nil {
+	bs := s.blobs()
+	if fsb, ok := bs.(FSStore); ok && link {
+		if err := os.Link(fsb.path(sum), dst); err == nil {
 			return nil
 		}
 	}
-	in, err := os.Open(src)
+	in, err := bs.Open(ctx, sum)
 	if err != nil {
 		return err
 	}

@@ -52,6 +52,13 @@ services:
       GENCORE_CENTRAL_FLOW_LISTEN: ${CENTRAL_FLOW_LISTEN:-}
       GENCORE_CENTRAL_SFLOW_LISTEN: ${CENTRAL_SFLOW_LISTEN:-}
       GENCORE_CENTRAL_RELEASE_DIR: /var/lib/gencore-central/release # TUF release service (ADR-0022)
+      # Artefacts in an S3-compatible bucket instead of the release volume (ADR-0163); the
+      # volume then only holds uploads while they are checked. Credentials: AWS_ACCESS_KEY_ID
+      # and AWS_SECRET_ACCESS_KEY.
+      GENCORE_CENTRAL_RELEASE_S3_BUCKET: ${CENTRAL_RELEASE_S3_BUCKET:-}
+      GENCORE_CENTRAL_RELEASE_S3_ENDPOINT: ${CENTRAL_RELEASE_S3_ENDPOINT:-}
+      GENCORE_CENTRAL_RELEASE_S3_PREFIX: ${CENTRAL_RELEASE_S3_PREFIX:-}
+      GENCORE_CENTRAL_RELEASE_S3_REGION: ${CENTRAL_RELEASE_S3_REGION:-}
     secrets: [db-url, secrets-key]
     volumes: [ca:/var/lib/gencore-central/ca, release:/var/lib/gencore-central/release]
     ports: ["127.0.0.1:8080:8080", "8443:8443"]   # flows: add "2055:2055/udp", "6343:6343/udp"

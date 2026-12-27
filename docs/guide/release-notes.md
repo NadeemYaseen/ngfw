@@ -11,6 +11,8 @@
   object libraries: an object is changed once for every package (admin guide 10.12).
 - Policy packages can be edited in Gencore Central with the same rule, zone, object, NAT and
   WAN route forms as on the appliance (admin guide 10.13).
+- Gencore Central can keep release files in an S3-compatible bucket instead of a shared
+  volume.
 
 - Gencore Central asks administrators to confirm their identity before a downgrade rollout,
   creating an API token or changing an identity provider, if they signed in more than five

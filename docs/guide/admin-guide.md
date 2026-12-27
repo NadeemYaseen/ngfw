@@ -2529,9 +2529,18 @@ Everything from the server is checked against the appliance's own signed update 
 server or mirror cannot change what is installed. When the appliance is enrolled in Central,
 Central's rollouts decide instead and this setting is not used.
 
+**Where Central keeps release files.** By default they are in the directory
+`GENCORE_CENTRAL_RELEASE_DIR`, which every Central replica must share. They can be kept in an
+S3-compatible bucket instead (AWS S3, Ceph, MinIO and others; ADR-0163): set
+`GENCORE_CENTRAL_RELEASE_S3_BUCKET` and `GENCORE_CENTRAL_RELEASE_S3_ENDPOINT` (for example
+`https://s3.eu-west-1.amazonaws.com`), and optionally `_PREFIX` and `_REGION`. Give the
+credentials as `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, or use the machine's IAM role.
+In Helm these are `release.s3.*`. Central checks that the bucket exists when it starts.
+Appliances still download through Central, so they never need to reach the bucket.
+
 **Running your own mirror** (sites without Internet access): Gencore Central writes one with
-`gencore-central export-mirror -dir /srv/gencore-mirror` (with `GENCORE_CENTRAL_RELEASE_DIR`
-and the database settings of the service).
+`gencore-central export-mirror -dir /srv/gencore-mirror` (with the release store and database
+settings of the service).
 
 - Serve the directory with any web server, and set **Server** to its URL, for example
   `https://mirror.example.com/gencore-mirror`.

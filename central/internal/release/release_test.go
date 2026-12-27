@@ -125,15 +125,15 @@ func TestReleaseServiceServesVerifiableRepository(t *testing.T) {
 	if err != nil || tg.Available || tg.Custom.Version != "2026.12.0" {
 		t.Fatalf("target before upload = %+v %v", tg, err)
 	}
-	if _, err := f.Svc.PutBlob(hex.EncodeToString(sum[:]), bytes.NewReader([]byte("other"))); !errors.Is(err, ErrBlob) {
+	if _, err := f.Svc.PutBlob(context.Background(), hex.EncodeToString(sum[:]), bytes.NewReader([]byte("other"))); !errors.Is(err, ErrBlob) {
 		t.Fatalf("mismatched blob: %v", err)
 	}
 	f.Svc.MaxBlob = 4
-	if _, err := f.Svc.PutBlob(hex.EncodeToString(sum[:]), bytes.NewReader(art)); !errors.Is(err, ErrBlob) {
+	if _, err := f.Svc.PutBlob(context.Background(), hex.EncodeToString(sum[:]), bytes.NewReader(art)); !errors.Is(err, ErrBlob) {
 		t.Fatalf("oversized blob: %v", err)
 	}
 	f.Svc.MaxBlob = 0
-	if n, err := f.Svc.PutBlob(hex.EncodeToString(sum[:]), bytes.NewReader(art)); err != nil || n != int64(len(art)) {
+	if n, err := f.Svc.PutBlob(context.Background(), hex.EncodeToString(sum[:]), bytes.NewReader(art)); err != nil || n != int64(len(art)) {
 		t.Fatalf("blob: %d %v", n, err)
 	}
 	if tg, _ := f.Svc.Target(ctx, path); !tg.Available {

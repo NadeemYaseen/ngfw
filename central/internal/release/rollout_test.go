@@ -123,7 +123,7 @@ func rolloutEnv(t *testing.T, n int) (*Fixture, []string, string) {
 		t.Fatalf("rollout before upload: %v", err)
 	}
 	sum := sha256.Sum256(art)
-	if _, err := f.Svc.PutBlob(hex.EncodeToString(sum[:]), bytes.NewReader(art)); err != nil {
+	if _, err := f.Svc.PutBlob(context.Background(), hex.EncodeToString(sum[:]), bytes.NewReader(art)); err != nil {
 		t.Fatal(err)
 	}
 	return f, devices, path

@@ -159,6 +159,8 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 | pgx (github.com/jackc/pgx/v5) | 5.13.0 | MIT | Central PostgreSQL driver and pool (CEN-01) | approved |
 | jackc/pgpassfile, jackc/pgservicefile, jackc/puddle/v2, golang.org/x/text, golang.org/x/sync | indirect via pgx | MIT / MIT / MIT / BSD-3 / BSD-3 | indirect Go deps | approved |
 | coder/websocket (github.com/coder/websocket) | 1.8.15 | ISC | WebSocket server for local API live event streams (AGT-06); pure Go, no transitive deps | approved |
+| minio-go (github.com/minio/minio-go/v7) | 7.4.1 | Apache-2.0 | Client for S3-compatible object stores (AWS S3, Ceph RGW, MinIO, others): optional artefact store of the Central release service (CEN-05, ADR-0163). Client library only; the AGPL MinIO server is not shipped (a test may run it as a separate container) | approved |
+| minio/md5-simd, minio/crc64nvme, klauspost/cpuid/v2, klauspost/crc32, zeebo/xxh3, rs/xid, dustin/go-humanize, gopkg.in/ini.v1 | indirect via minio-go (licences checked in module sources 2026-12-27) | Apache-2.0 / Apache-2.0 / MIT / BSD-3 / BSD-2 / MIT / MIT / Apache-2.0 | Checksums, CPU feature detection, request ids, size parsing, AWS credentials file | approved |
 | Adobe Core 14 font metrics (Helvetica, Helvetica-Bold character widths) | AFM 4.1 data | Adobe AFM notice (use, copy and distribute permitted) | 2 tables of 95 glyph widths in `pkg/pdfdoc`, so report PDFs can measure text for PDF's built-in fonts (ADR-0111); data only, no font is embedded or shipped | approved |
 
 ### Explicitly rejected

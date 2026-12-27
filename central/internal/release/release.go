@@ -52,8 +52,10 @@ var (
 type Service struct {
 	St  *store.Store
 	Box *seal.Box
-	// Dir holds artefacts as sha256/<hex>; shared between replicas.
+	// Dir holds artefacts as sha256/<hex>; shared between replicas. Used when Blobs is nil.
 	Dir string
+	// Blobs is where artefacts are kept (ADR-0163); nil means FSStore{Dir}.
+	Blobs BlobStore
 	// MaxBlob bounds one artefact (default 4 GiB).
 	MaxBlob int64
 	Log     *slog.Logger
@@ -377,7 +379,7 @@ func (s *Service) Targets(ctx context.Context) ([]Target, error) {
 	for p, tf := range tr.TargetsByPath() {
 		c, _ := tufrepo.CustomOf(tf)
 		sum := hex.EncodeToString(tf.Hashes["sha256"])
-		out = append(out, Target{Path: p, Length: tf.Length, SHA256: sum, Custom: c, Available: s.hasBlob(sum, tf.Length)})
+		out = append(out, Target{Path: p, Length: tf.Length, SHA256: sum, Custom: c, Available: s.hasBlob(ctx, sum, tf.Length)})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
 	return out, nil
@@ -443,11 +445,19 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 	return st, nil
 }
 
-func (s *Service) blobPath(sum string) string { return filepath.Join(s.Dir, "sha256", sum) }
+func (s *Service) blobs() BlobStore {
+	if s.Blobs != nil {
+		return s.Blobs
+	}
+	return FSStore{Dir: s.Dir}
+}
 
-func (s *Service) hasBlob(sum string, length int64) bool {
-	fi, err := os.Stat(s.blobPath(sum))
-	return err == nil && fi.Mode().IsRegular() && fi.Size() == length
+func (s *Service) hasBlob(ctx context.Context, sum string, length int64) bool {
+	n, err := s.blobs().Size(ctx, sum)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		s.log().Warn("artefact store", "sha256", sum, "err", err)
+	}
+	return err == nil && n == length
 }
 
 func (s *Service) maxBlob() int64 {
@@ -460,13 +470,14 @@ func (s *Service) maxBlob() int64 {
 // MaxBlobSize is the upload limit.
 func (s *Service) MaxBlobSize() int64 { return s.maxBlob() }
 
-// PutBlob stores an artefact under its SHA-256. The content is streamed to a temporary file and
-// renamed into place only when its hash matches; existing blobs are left untouched.
-func (s *Service) PutBlob(sum string, r io.Reader) (int64, error) {
+// PutBlob stores an artefact under its SHA-256. The content is streamed to a spool file and
+// handed to the store only when its hash matches; existing blobs are left untouched.
+func (s *Service) PutBlob(ctx context.Context, sum string, r io.Reader) (int64, error) {
 	if !reSHA256.MatchString(sum) {
 		return 0, fmt.Errorf("%w: name must be the lower-case hex SHA-256", ErrBlob)
 	}
-	dir := filepath.Join(s.Dir, "sha256")
+	bs := s.blobs()
+	dir := bs.SpoolDir()
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return 0, err
 	}
@@ -493,18 +504,15 @@ func (s *Service) PutBlob(sum string, r io.Reader) (int64, error) {
 	if got := hex.EncodeToString(h.Sum(nil)); got != sum {
 		return 0, fmt.Errorf("%w: content hash %s does not match %s", ErrBlob, got, sum)
 	}
-	if fi, err := os.Stat(s.blobPath(sum)); err == nil && fi.Size() == n {
+	if s.hasBlob(ctx, sum, n) {
 		return n, nil
 	}
-	if err := os.Chmod(tmp.Name(), 0o640); err != nil {
-		return 0, err
-	}
-	return n, os.Rename(tmp.Name(), s.blobPath(sum))
+	return n, bs.Put(ctx, sum, tmp.Name(), n)
 }
 
 // OpenTarget opens an artefact as devices request it with consistent snapshots:
 // "<dir>/<sha256>.<name>" for the target "<dir>/<name>". Only published targets are served.
-func (s *Service) OpenTarget(ctx context.Context, reqPath string) (*os.File, int64, error) {
+func (s *Service) OpenTarget(ctx context.Context, reqPath string) (io.ReadCloser, int64, error) {
 	dir, base := filepath.Split(reqPath)
 	sum, name, ok := strings.Cut(base, ".")
 	if !ok || !reSHA256.MatchString(sum) {
@@ -515,10 +523,10 @@ func (s *Service) OpenTarget(ctx context.Context, reqPath string) (*os.File, int
 		return nil, 0, err
 	}
 	tf, ok := tr.TargetsByPath()[dir+name]
-	if !ok || hex.EncodeToString(tf.Hashes["sha256"]) != sum || !s.hasBlob(sum, tf.Length) {
+	if !ok || hex.EncodeToString(tf.Hashes["sha256"]) != sum || !s.hasBlob(ctx, sum, tf.Length) {
 		return nil, 0, ErrNotFound
 	}
-	f, err := os.Open(s.blobPath(sum))
+	f, err := s.blobs().Open(ctx, sum)
 	if err != nil {
 		return nil, 0, err
 	}

@@ -5,10 +5,13 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,7 +21,34 @@ import (
 
 // ADR-0085: the export is a static mirror a plain file server serves and a TUF client verifies.
 func TestExportMirror(t *testing.T) {
+	t.Run("directory", func(t *testing.T) { testExportMirror(t, nil) })
+	// ADR-0163: the same with artefacts in an S3-compatible store.
+	t.Run("s3", func(t *testing.T) {
+		srv := httptest.NewServer(&fakeS3{objs: map[string][]byte{}})
+		t.Cleanup(srv.Close)
+		st, err := NewS3Store(S3Config{Endpoint: srv.URL, Bucket: "artefacts", Region: "us-east-1", AccessKey: "k", SecretKey: "s", SpoolDir: t.TempDir()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		testExportMirror(t, st)
+	})
+	t.Run("s3-live", func(t *testing.T) {
+		ep := os.Getenv("GENCORE_S3_TEST_ENDPOINT")
+		if ep == "" {
+			t.Skip("GENCORE_S3_TEST_ENDPOINT not set")
+		}
+		st, err := NewS3Store(S3Config{Endpoint: ep, Bucket: os.Getenv("GENCORE_S3_TEST_BUCKET"), Prefix: "mirror-" + strconv.Itoa(os.Getpid()),
+			Region: "us-east-1", AccessKey: os.Getenv("GENCORE_S3_TEST_ACCESS_KEY"), SecretKey: os.Getenv("GENCORE_S3_TEST_SECRET_KEY")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		testExportMirror(t, st)
+	})
+}
+
+func testExportMirror(t *testing.T, blobs BlobStore) {
 	f := newFixture(t)
+	f.Svc.Blobs = blobs
 	ctx := tenancy.Default(context.Background())
 	dir := t.TempDir()
 	art := []byte("geoip data")
@@ -32,8 +62,21 @@ func TestExportMirror(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.publish(t)
-	if _, err := f.Svc.PutBlob(hex.EncodeToString(sum[:]), bytes.NewReader(art)); err != nil {
+	if _, err := f.Svc.PutBlob(context.Background(), hex.EncodeToString(sum[:]), bytes.NewReader(art)); err != nil {
 		t.Fatal(err)
+	}
+	// Served to devices by its consistent-snapshot path.
+	rc, n, err := f.Svc.OpenTarget(ctx, "geoip/"+hex.EncodeToString(sum[:])+".country-2026.12.1.mmdb")
+	if err != nil || n != int64(len(art)) {
+		t.Fatalf("open target: %d %v", n, err)
+	}
+	got, _ := io.ReadAll(rc)
+	_ = rc.Close()
+	if !bytes.Equal(got, art) {
+		t.Fatalf("target bytes %q", got)
+	}
+	if _, _, err := f.Svc.OpenTarget(ctx, "geoip/"+strings.Repeat("0", 64)+".country-2026.12.1.mmdb"); err == nil {
+		t.Fatal("a wrong hash was served")
 	}
 	stale := filepath.Join(dir, "targets", "geoip", "0000.old.mmdb")
 	_ = os.MkdirAll(filepath.Dir(stale), 0o755)
