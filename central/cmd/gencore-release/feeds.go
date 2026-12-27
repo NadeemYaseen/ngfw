@@ -68,6 +68,7 @@ func refreshFeeds(ctx context.Context, repoDir string, feeds []feedSource, clien
 	if err != nil {
 		return err
 	}
+	defer r.Close()
 	var failed []string
 	changed := false
 	for _, f := range feeds {

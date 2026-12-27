@@ -38,6 +38,7 @@ func refreshRulesets(ctx context.Context, repoDir string, feeds []feedSource, cl
 	if err != nil {
 		return err
 	}
+	defer r.Close()
 	var failed []string
 	changed := false
 	for _, f := range feeds {

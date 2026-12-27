@@ -58,6 +58,7 @@ func refreshURLCategories(ctx context.Context, repoDir, source string, cats []st
 	if err != nil {
 		return err
 	}
+	defer r.Close()
 	var failed []string
 	changed := false
 	for _, cat := range cats {

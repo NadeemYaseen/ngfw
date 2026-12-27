@@ -2,6 +2,7 @@ package tufrepo
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sigstore/sigstore/pkg/signature"
 	"github.com/theupdateframework/go-tuf/v2/metadata"
 )
 
@@ -19,6 +21,7 @@ import (
 // (ADR-0022 §7). Layout under Dir:
 //
 //	keys/root-1.key … root-N.key, keys/targets.key, keys/<class>.key   (development keys only)
+//	keys/store.json          or: the key store holding them, e.g. a PKCS#11 token (ADR-0168)
 //	metadata/<N>.root.json   every root version (the chain devices walk)
 //	metadata/targets.json, metadata/<class>.json   latest versions
 //
@@ -29,6 +32,9 @@ type Repo struct {
 	Targets   *metadata.Metadata[metadata.TargetsType]
 	Delegated map[string]*metadata.Metadata[metadata.TargetsType]
 	Now       func() time.Time
+	// Keys signs; nil: the repository's own (keys/store.json, else its key files), opened when
+	// first needed.
+	Keys KeyStore
 }
 
 // InitOptions configures Init.
@@ -38,6 +44,9 @@ type InitOptions struct {
 	// RootKeys and RootThreshold default to 3 and 2 (ADR-0019).
 	RootKeys, RootThreshold int
 	Now                     func() time.Time
+	// Store keeps the keys in a key store instead of files (written to keys/store.json). Its
+	// keys are made in the key ceremony; Init only reads their public keys.
+	Store *StoreConfig
 }
 
 func (r *Repo) now() time.Time {
@@ -47,7 +56,29 @@ func (r *Repo) now() time.Time {
 	return time.Now().UTC()
 }
 
-func (r *Repo) keyPath(name string) string { return filepath.Join(r.Dir, "keys", name+".key") }
+// keys returns the key store, opening the repository's own on first use.
+func (r *Repo) keys() (KeyStore, error) {
+	if r.Keys != nil {
+		return r.Keys, nil
+	}
+	k, err := openStore(r.Dir)
+	if err != nil {
+		return nil, err
+	}
+	r.Keys = k
+	return k, nil
+}
+
+// Close releases the key store (a token session).
+func (r *Repo) Close() error {
+	if r.Keys == nil {
+		return nil
+	}
+	err := r.Keys.Close()
+	r.Keys = nil
+	return err
+}
+
 func (r *Repo) metaPath(name string) string {
 	return filepath.Join(r.Dir, "metadata", name)
 }
@@ -73,29 +104,52 @@ func Init(dir string, opts InitOptions) (*Repo, error) {
 	}
 	r := &Repo{Dir: dir, Delegated: map[string]*metadata.Metadata[metadata.TargetsType]{}, Now: opts.Now}
 	now := r.now()
+	if opts.Store != nil {
+		b, err := json.MarshalIndent(opts.Store, "", "  ")
+		if err != nil {
+			return nil, err
+		}
+		if r.Keys, err = OpenKeyStore(*opts.Store); err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(filepath.Join(dir, "keys", StoreFile), append(b, '\n'), 0o600); err != nil {
+			return nil, err
+		}
+	} else {
+		r.Keys = FileKeys{Dir: filepath.Join(dir, "keys")}
+	}
 
-	newKey := func(name string) (*Key, error) {
-		k, err := GenerateKey()
+	type key struct {
+		signer signature.Signer
+		pub    *metadata.Key
+		id     string
+	}
+	newKey := func(name string) (*key, error) {
+		s, err := r.Keys.Generate(name)
+		if err != nil {
+			return nil, fmt.Errorf("tufrepo: key %s: %w", name, err)
+		}
+		pub, err := PublicKey(s)
 		if err != nil {
 			return nil, err
 		}
-		b, err := k.PEM()
+		id, err := pub.ID()
 		if err != nil {
 			return nil, err
 		}
-		return k, os.WriteFile(r.keyPath(name), b, 0o600)
+		return &key{s, pub, id}, nil
 	}
 
 	root := metadata.Root(now.Add(Expiry[RoleRoot]).Truncate(time.Second))
 	root.Signed.ConsistentSnapshot = true
-	var rootKeys []*Key
+	var rootKeys []*key
 	for i := 1; i <= opts.RootKeys; i++ {
 		k, err := newKey("root-" + strconv.Itoa(i))
 		if err != nil {
 			return nil, err
 		}
 		rootKeys = append(rootKeys, k)
-		if err := root.Signed.AddKey(k.Public(), RoleRoot); err != nil {
+		if err := root.Signed.AddKey(k.pub, RoleRoot); err != nil {
 			return nil, err
 		}
 	}
@@ -104,7 +158,7 @@ func Init(dir string, opts InitOptions) (*Repo, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := root.Signed.AddKey(tk.Public(), RoleTargets); err != nil {
+	if err := root.Signed.AddKey(tk.pub, RoleTargets); err != nil {
 		return nil, err
 	}
 	for _, role := range []string{RoleSnapshot, RoleTimestamp} {
@@ -113,7 +167,7 @@ func Init(dir string, opts InitOptions) (*Repo, error) {
 		}
 	}
 	for _, k := range rootKeys {
-		if _, err := root.Sign(k.Signer()); err != nil {
+		if _, err := root.Sign(k.signer); err != nil {
 			return nil, err
 		}
 	}
@@ -126,17 +180,17 @@ func Init(dir string, opts InitOptions) (*Repo, error) {
 		if err != nil {
 			return nil, err
 		}
-		targets.Signed.Delegations.Keys[k.ID()] = k.Public()
+		targets.Signed.Delegations.Keys[k.id] = k.pub
 		targets.Signed.Delegations.Roles = append(targets.Signed.Delegations.Roles, metadata.DelegatedRole{
-			Name: class, KeyIDs: []string{k.ID()}, Threshold: 1, Terminating: true, Paths: DelegationPaths(class),
+			Name: class, KeyIDs: []string{k.id}, Threshold: 1, Terminating: true, Paths: DelegationPaths(class),
 		})
 		d := metadata.Targets(now.Add(Expiry[class]).Truncate(time.Second))
-		if _, err := d.Sign(k.Signer()); err != nil {
+		if _, err := d.Sign(k.signer); err != nil {
 			return nil, err
 		}
 		r.Delegated[class] = d
 	}
-	if _, err := targets.Sign(tk.Signer()); err != nil {
+	if _, err := targets.Sign(tk.signer); err != nil {
 		return nil, err
 	}
 	r.Targets = targets
@@ -241,7 +295,11 @@ func (r *Repo) RemoveTarget(path string) error {
 func (r *Repo) Resign(role string) error { return r.resign(role) }
 
 func (r *Repo) resign(role string) error {
-	k, err := LoadKey(r.keyPath(role))
+	ks, err := r.keys()
+	if err != nil {
+		return err
+	}
+	k, err := ks.Signer(role)
 	if err != nil {
 		return fmt.Errorf("tufrepo: signing key for %s: %w", role, err)
 	}
@@ -250,13 +308,13 @@ func (r *Repo) resign(role string) error {
 		r.Targets.Signed.Version++
 		r.Targets.Signed.Expires = r.now().Add(Expiry[role]).Truncate(time.Second)
 		r.Targets.ClearSignatures()
-		_, err = r.Targets.Sign(k.Signer())
+		_, err = r.Targets.Sign(k)
 	case IsClass(role):
 		d := r.Delegated[role]
 		d.Signed.Version++
 		d.Signed.Expires = r.now().Add(Expiry[role]).Truncate(time.Second)
 		d.ClearSignatures()
-		_, err = d.Sign(k.Signer())
+		_, err = d.Sign(k)
 	default:
 		return fmt.Errorf("tufrepo: cannot re-sign %q here", role)
 	}
@@ -295,17 +353,26 @@ func (r *Repo) RotateOnline(online *metadata.Key) error {
 		}
 	}
 	next.Signatures = nil
+	ks, err := r.keys()
+	if err != nil {
+		return err
+	}
 	for i := 1; ; i++ {
-		k, err := LoadKey(r.keyPath("root-" + strconv.Itoa(i)))
+		k, err := ks.Signer("root-" + strconv.Itoa(i))
 		if errors.Is(err, fs.ErrNotExist) {
 			break
 		}
 		if err != nil {
 			return err
 		}
-		if _, err := next.Sign(k.Signer()); err != nil {
+		if _, err := next.Sign(k); err != nil {
 			return err
 		}
+	}
+	// Root keys on officers' tokens: a token left out is a missing signature, and devices refuse
+	// a root under the threshold (of the current root, and of the new one: the same keys).
+	if n, want := len(next.Signatures), cur.Signed.Roles[RoleRoot].Threshold; n < want {
+		return fmt.Errorf("tufrepo: %d of the %d root signatures needed (root keys not available)", n, want)
 	}
 	r.Roots = append(r.Roots, next)
 	return r.save()

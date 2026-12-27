@@ -143,3 +143,13 @@ does not exist yet, so the OS installer must be testable without RAUC.
   - UI-08: rollout pages.
   - UI-02: appliance updates page.
   - TEL-08: GeoIP through TUF instead of a direct download.
+
+## Addendum 2026-12-27: the PKCS#11 signer (ADR-0168)
+
+The signer interface of decision 7 is `tufrepo.KeyStore`. Its implementations:
+
+- the development file keys;
+- a PKCS#11 store (`pkg/tufrepo/pkcs11keys`), which keeps root, targets and the class keys on
+  tokens.
+
+A repository names its store in `keys/store.json`. Central's online key is unchanged.

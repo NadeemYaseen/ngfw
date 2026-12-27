@@ -25,6 +25,23 @@ Update at the end of every working session. Newest entry first.
 
 ## 2026-12-27: IPv6 flow records (patch 0015), file transfer records, domain feeds via updates
 
+- **CEN-05 done: TUF release keys on PKCS#11 tokens** (ADR-0168).
+  - `tufrepo.KeyStore` replaces the hard-wired key files. A repository with `keys/store.json`
+    signs only through its store.
+  - `pkg/tufrepo/pkcs11keys` uses miekg/pkcs11 (BSD-3-Clause, cgo), and only `gencore-release`
+    links it; the agent and Central stay cgo-free.
+  - Keys are found by label, on a default token or on each root officer's own token. Init makes
+    them on the token, non-extractable: Ed25519, or ECDSA P-256 for tokens without EdDSA.
+  - Every signature is verified before it is used. PINs come from the environment or the
+    terminal. A new root is refused below the threshold, for file keys too.
+  - `gencore-release init --pkcs11-*` creates such a repository; the ceremony document has a
+    new part 6.
+  - Tested here on SoftHSM2 2.6.1 in a Debian trixie container, with `-race`: both key types;
+    add, resign, a new root with one officer away; the refusal under the threshold;
+    non-extractable keys; each step accepted by Central's verification.
+  - CI now installs SoftHSM2 and makes these tests required. That has not run in CI yet (not
+    pushed).
+  - Left for SEC-02: the ceremony and the tokens (Q12).
 - **DP-11 done: the upstream contributions process** (ADR-0167).
   - The carried VPP patches are Apache-2.0, like the code they change, and kept ready for
     upstream.

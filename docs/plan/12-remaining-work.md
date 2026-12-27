@@ -14,7 +14,7 @@ rather than edit it by hand next time.
 
 ## 1. Summary
 
-On 2026-12-27 the task table has **165 tasks: 102 done, 45 doing, 17 todo, 1 blocked**
+On 2026-12-27 the task table has **165 tasks: 103 done, 44 doing, 17 todo, 1 blocked**
 (LAB-01). The group table below is from the last regeneration (93 done, 53 doing) and has not
 been redistributed since. Each task
 is placed in the milestone where `11-delivery-plan.md` names it. Tasks the plan does not name
@@ -129,7 +129,7 @@ has not started.
 | SEC-04 | Management-plane hardening | done | S | commit-confirmed lockout recovery checked on the lab (2026-12-25) |
 | DOC-01 | Docs site | doing | M | The HCL (OS-07, needs hardware); the versioned site and API reference done 2026-12-27 |
 
-### Carried over: M2 / 0.5 (24 left)
+### Carried over: M2 / 0.5 (23 left)
 
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
@@ -150,7 +150,6 @@ has not started.
 | IDS-12 | Alert-driven blocking | doing | M | Cut time measured below 1 s (lab-checked 2026-12-07 to the second) |
 | TEL-07 | Client analytics | doing | M | Rule check on the lab and a customer network (classification in the list, DHCP rules and OUI makers done) |
 | ENG-05 | Threat feed pipeline | doing | M | Tor exits after licence check; production feeds key (SEC-02) (domain feeds done 2026-12-27) |
-| CEN-05 | Release service | doing | M | PKCS#11 signer (SEC-02) (step-up re-auth, ADR-0159, and S3 store, ADR-0163, done 2026-12-27) |
 | PERF-03 | gdpi overhead measurement | todo | M | All; hardware |
 | PERF-04 | Suricata memif IPS benchmark | todo | M | All; hardware; decides IDS-09 |
 | PERF-05 | 72 h soak | doing | S | Hardware run (virtual-lab verdict passed 2026-12-15) |

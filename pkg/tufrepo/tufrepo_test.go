@@ -227,7 +227,7 @@ func TestTrustedRejects(t *testing.T) {
 	m.publish(t, r, t0)
 
 	// A feeds file signed with the rulesets key.
-	rk, err := LoadKey(r.keyPath(ClassRulesets))
+	rk, err := FileKeys{Dir: filepath.Join(r.Dir, "keys")}.Signer(ClassRulesets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +237,7 @@ func TestTrustedRejects(t *testing.T) {
 	feeds.Signed.Targets["feeds/tor-exits.txt"] = tf
 	feeds.Signed.Version++
 	feeds.ClearSignatures()
-	if _, err := feeds.Sign(rk.Signer()); err != nil {
+	if _, err := feeds.Sign(rk); err != nil {
 		t.Fatal(err)
 	}
 	b, _ := feeds.ToBytes(false)

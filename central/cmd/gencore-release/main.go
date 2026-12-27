@@ -1,10 +1,14 @@
 // Command gencore-release maintains the release-side TUF repository (root, targets and the class
 // delegations) and publishes it to Gencore Central (ADR-0019, ADR-0022 §7).
 //
-// Keys are Ed25519 files under <repo>/keys. They are for development and CI only: production
-// root and delegation keys live in HSMs (SEC-02), and production roots never list file keys.
+// Keys are Ed25519 files under <repo>/keys for development and CI. A production repository keeps
+// root, targets and the class keys on PKCS#11 tokens (ADR-0168, SEC-02): init --pkcs11-module
+// writes keys/store.json, and every later command signs on the token. A token's PIN comes from
+// GENCORE_PKCS11_PIN_<LABEL>, GENCORE_PKCS11_PIN (the main token) or the terminal.
 //
 //	gencore-release init     --repo DIR --online-key central-key.json
+//	gencore-release init     --repo DIR --online-key K --pkcs11-module /usr/lib/softhsm/libsofthsm2.so --pkcs11-token release \
+//	                         [--pkcs11-key-token root-2=officer-2 ...] [--pkcs11-key-type ed25519|ecdsa-p256]
 //	gencore-release add      --repo DIR --path os/edge/gencoreos-2026.12.0.raucb --file F --version 2026.12.0 --compatible gencore-edge --reboot
 //	gencore-release remove   --repo DIR --path P
 //	gencore-release resign   --repo DIR --role targets|os|rulesets|feeds|geoip
@@ -43,6 +47,7 @@ import (
 	"github.com/theupdateframework/go-tuf/v2/metadata"
 
 	"github.com/gencore/ngfw/pkg/tufrepo"
+	"github.com/gencore/ngfw/pkg/tufrepo/pkcs11keys"
 )
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
@@ -61,12 +66,30 @@ func run(args []string, stdout, stderr io.Writer) int {
 	switch args[0] {
 	case "init":
 		online := fs.String("online-key", "", "Central's online public key (GET /api/v1/releases/online-key)")
+		var hsm pkcs11keys.Config
+		hsm.KeyTokens = map[string]string{}
+		fs.StringVar(&hsm.Module, "pkcs11-module", "", "keep the keys on PKCS#11 tokens: the token's module")
+		fs.StringVar(&hsm.Token, "pkcs11-token", "", "label of the token holding the keys")
+		fs.Var(keyTokenFlag(hsm.KeyTokens), "pkcs11-key-token", "name=label: a key on another token (repeatable; root-1..root-3 for the officers)")
+		fs.StringVar(&hsm.KeyType, "pkcs11-key-type", "", "ed25519 (default) or ecdsa-p256 for keys made on the token")
+		fs.StringVar(&hsm.KeyPrefix, "pkcs11-key-prefix", "", "label prefix of the keys (default gencore-tuf-)")
 		if fs.Parse(args[1:]) != nil {
 			return 2
 		}
-		var k *metadata.Key
-		if k, err = loadPublicKey(*online); err == nil {
-			_, err = tufrepo.Init(*repoDir, tufrepo.InitOptions{Online: k})
+		opts := tufrepo.InitOptions{}
+		if hsm.Module != "" {
+			b, merr := json.Marshal(hsm)
+			if merr != nil {
+				err = merr
+				break
+			}
+			opts.Store = &tufrepo.StoreConfig{Kind: pkcs11keys.Kind, Config: b}
+		}
+		var r *tufrepo.Repo
+		if opts.Online, err = loadPublicKey(*online); err == nil {
+			if r, err = tufrepo.Init(*repoDir, opts); err == nil {
+				err = r.Close()
+			}
 		}
 		if err == nil {
 			fmt.Fprintf(stdout, "repository created in %s; ship %s in appliance images\n", *repoDir, filepath.Join(*repoDir, "metadata", "1.root.json"))
@@ -90,7 +113,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		var r *tufrepo.Repo
 		if r, err = tufrepo.Open(*repoDir); err == nil {
-			err = r.RemoveTarget(*path)
+			err = errors.Join(r.RemoveTarget(*path), r.Close())
 		}
 	case "resign":
 		role := fs.String("role", "", "targets or a class")
@@ -99,7 +122,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		var r *tufrepo.Repo
 		if r, err = tufrepo.Open(*repoDir); err == nil {
-			err = r.Resign(*role)
+			err = errors.Join(r.Resign(*role), r.Close())
 		}
 	case "rotate-online":
 		online := fs.String("online-key", "", "Central's new online public key")
@@ -112,6 +135,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			if k, err = loadPublicKey(*online); err == nil {
 				err = r.RotateOnline(k)
 			}
+			err = errors.Join(err, r.Close())
 		}
 	case "publish":
 		centralURL := fs.String("central", "", "Central operator API base URL")
@@ -174,6 +198,20 @@ func run(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
+// keyTokenFlag is --pkcs11-key-token name=label.
+type keyTokenFlag map[string]string
+
+func (f keyTokenFlag) String() string { return fmt.Sprint(map[string]string(f)) }
+
+func (f keyTokenFlag) Set(v string) error {
+	name, label, ok := strings.Cut(v, "=")
+	if !ok || name == "" || label == "" {
+		return fmt.Errorf("want name=label, not %q", v)
+	}
+	f[name] = label
+	return nil
+}
+
 func splitList(s string) []string {
 	var out []string
 	for _, p := range strings.Split(s, ",") {
@@ -218,6 +256,7 @@ func add(repoDir, path, file string, c tufrepo.Custom, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
+	defer r.Close()
 	if err := c.Validate(path); err != nil {
 		return err
 	}
@@ -241,6 +280,7 @@ func list(repoDir string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
+	defer r.Close()
 	fmt.Fprintf(stdout, "root v%d (expires %s), targets v%d (expires %s)\n", r.Root().Signed.Version, r.Root().Signed.Expires.Format(time.DateOnly), r.Targets.Signed.Version, r.Targets.Signed.Expires.Format(time.DateOnly))
 	var paths []string
 	all := map[string]*metadata.TargetFiles{}
@@ -310,6 +350,7 @@ func publish(ctx context.Context, c *client, repoDir string, stdout io.Writer) e
 	if err != nil {
 		return err
 	}
+	defer r.Close()
 	var st struct {
 		Roles []struct{ Role string }
 	}

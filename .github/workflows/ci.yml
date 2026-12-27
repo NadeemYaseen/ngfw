@@ -15,7 +15,10 @@ jobs:
       # are compiled with an older Go and refuse to lint a newer module. Config: .golangci.yml.
       - uses: golangci/golangci-lint-action@v8
         with: { version: v2.15.0, install-mode: goinstall }
+      # SoftHSM2 for the release tool's PKCS#11 signer tests (ADR-0168); required, not skipped.
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq softhsm2
       - run: go test -race -count=1 -coverprofile=cover.out ./...
+        env: { GENCORE_REQUIRE_PKCS11: "1" }
       - run: go build -trimpath -o bin/gencore-agent ./agent/cmd/gencore-agent
       - name: tool tests (soak report verdicts)
         run: python3 -m unittest discover -s tools/soak -p '*_test.py'

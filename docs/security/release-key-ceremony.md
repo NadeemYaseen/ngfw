@@ -127,6 +127,49 @@ SHA-256 sums for the log. Deliver the signed bundle; appliances refuse the unsig
 authority is published like a new SSH key (part 4): a release signed under the old authority
 carries an image whose keyring holds both.
 
+## 6. TUF repository keys on tokens (ADR-0168)
+
+This part is used once Central's release service carries update metadata (ADR-0022) and the
+tokens exist (ADR-0019 §5: Nitrokey HSM 2 or YubiHSM 2, OPEN-QUESTIONS Q12). Until then the
+release tool's file keys sign, and only in development and CI.
+
+**Tokens:**
+
+- the release token, on the release runner: targets and the four class keys (os, rulesets,
+  feeds, geoip);
+- three root tokens, one per root officer, kept by them: root-1, root-2 and root-3. Two of the
+  three sign a root (ADR-0019 §1).
+
+**Create the repository (once, all officers present):**
+
+1. Initialise each token with its own PIN and SO PIN (the vendor's tool).
+2. On the offline computer, with every token inserted, run:
+
+   ```sh
+   gencore-release init --repo repo --online-key central-online-key.json \
+     --pkcs11-module <the token's PKCS#11 library> --pkcs11-token release \
+     --pkcs11-key-token root-1=officer-1 --pkcs11-key-token root-2=officer-2 \
+     --pkcs11-key-token root-3=officer-3
+   ```
+
+   - The keys are made on the tokens and cannot be exported. Each officer types their PIN when
+     asked.
+   - Add `--pkcs11-key-type ecdsa-p256` for tokens without Ed25519. The Nitrokey HSM 2 is one.
+   - `repo/keys/` then holds only `store.json`: the module, the token labels and no secret.
+3. Write in the log:
+   - the key IDs that `metadata/1.root.json` lists;
+   - the SHA-256 of `1.root.json`, which appliance images ship as their trust anchor.
+
+**Every release, on the release runner:**
+
+- `add`, `resign`, `feeds`, `urlcat` and `rulesets` sign on the release token.
+- The runner gets the token's PIN from `GENCORE_PKCS11_PIN`, kept in its protected environment.
+
+**Yearly root signing, or a new online key** (`rotate-online`):
+
+- Two officers bring their tokens. The tool signs with the root tokens present.
+- It refuses to write a root with fewer signatures than the threshold.
+
 ## Ceremony log
 
 Keep a dated log, signed by the key holder and the witness:
@@ -136,4 +179,6 @@ Keep a dated log, signed by the key holder and the witness:
 - where drives A and B are stored;
 - for each release signed, the version and the SHA-256 of the bundle and of its `.sig`;
 - the fingerprint of the GencoreOS update authority, and for each image release the SHA-256 of
-  the unsigned and the signed `.raucb`.
+  the unsigned and the signed `.raucb`;
+- for the TUF repository (part 6): the key IDs of each root, and which officer's token holds
+  each root key.
