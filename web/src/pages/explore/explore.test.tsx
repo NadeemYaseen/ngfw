@@ -802,9 +802,34 @@ describe('Client detail', () => {
           ],
           categories: [{ category: 'gambling', bytes: 2048, flows: 4, blocked: 4 }],
         }),
+      'GET /api/v1/analytics/clients/10.0.0.5/email': () =>
+        json({
+          ip: '10.0.0.5',
+          window: '6h',
+          messages: [
+            {
+              ts: 1766490000000,
+              server: '203.0.113.25',
+              port: 25,
+              mail_from: 'alice@corp.example',
+              rcpt_to: ['bob@partner.example'],
+              from: 'Alice <alice@corp.example>',
+              to: ['bob@partner.example'],
+              cc: [],
+              subject: 'Quarterly figures',
+              attachments: ['q4.pdf'],
+            },
+          ],
+        }),
     })
     const user = userEvent.setup()
     renderAt('/clients/10.0.0.5?window=6h')
+    // E-mail from clear-text SMTP (TEL-14, ADR-0149).
+    const mail = await screen.findByRole('table', { name: 'E-mail' })
+    expect(await within(mail).findByText('Quarterly figures')).toBeInTheDocument()
+    expect(within(mail).getByText('bob@partner.example')).toBeInTheDocument()
+    expect(within(mail).getByText('q4.pdf')).toBeInTheDocument()
+    expect(within(mail).getByText('203.0.113.25:25')).toBeInTheDocument()
     // Web activity: sites with their URL categories and blocked connections (TEL-14).
     const web = await screen.findByRole('table', { name: 'Web activity' })
     expect(await within(web).findByText('casino.example')).toBeInTheDocument()

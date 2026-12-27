@@ -25,6 +25,7 @@ const (
 	TableDNS    = "dns_events"
 	TableTLS    = "tls_events"
 	TableHTTP   = "http_events"
+	TableEmail  = "email_events"
 )
 
 // Options configures the consumer.
@@ -102,7 +103,7 @@ func New(opts Options) *Consumer {
 		opts.EventPolicy = telemetry.Policy{MaxRows: 10000, FlushEvery: 2 * time.Second, DropNewest: true}
 	}
 	c := &Consumer{opts: opts, log: opts.Logger.With("component", "eve", "socket", opts.Socket)}
-	c.mLines = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "gencore_eve_events_total", Help: "EVE records by event_type (alert, dns, tls, http, other)."}, []string{"type"})
+	c.mLines = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "gencore_eve_events_total", Help: "EVE records by event_type (alert, dns, tls, http, smtp, other)."}, []string{"type"})
 	c.mErrors = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "gencore_eve_errors_total", Help: "EVE problems by reason (parse, too_long, push, conn_limit, spool, spool_dropped, partial, cursor)."}, []string{"reason"})
 	c.mConns = prometheus.NewGauge(prometheus.GaugeOpts{Name: "gencore_eve_connections", Help: "Open Suricata EVE connections."})
 	if opts.Registerer != nil {
@@ -115,7 +116,7 @@ func New(opts Options) *Consumer {
 func (c *Consumer) Name() string { return "eve" }
 
 type tables struct {
-	alerts, dns, tls, http *telemetry.Table
+	alerts, dns, tls, http, email *telemetry.Table
 }
 
 func (c *Consumer) tables(p *telemetry.Pipeline) (*tables, error) {
@@ -131,6 +132,9 @@ func (c *Consumer) tables(p *telemetry.Pipeline) (*tables, error) {
 		return nil, err
 	}
 	if t.http, err = p.Table(TableHTTP, c.opts.EventPolicy); err != nil {
+		return nil, err
+	}
+	if t.email, err = p.Table(TableEmail, c.opts.EventPolicy); err != nil {
 		return nil, err
 	}
 	return &t, nil
@@ -301,6 +305,9 @@ func (c *Consumer) handle(line []byte, tb *tables, device string) {
 	case ev.EventType == "http" && ev.HTTP != nil:
 		c.mLines.WithLabelValues("http").Inc()
 		push(tb.http, httpRow(&ev, device, now))
+	case ev.EventType == "smtp" && (ev.SMTP != nil || ev.Email != nil):
+		c.mLines.WithLabelValues("smtp").Inc()
+		push(tb.email, emailRow(&ev, device, now))
 	default:
 		// flow/netflow come from IPFIX; stats/anomaly/fileinfo have no table in schema v1.
 		c.mLines.WithLabelValues("other").Inc()

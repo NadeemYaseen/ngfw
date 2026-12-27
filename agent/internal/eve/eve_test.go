@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -66,7 +67,7 @@ func setup(t *testing.T) (*Consumer, *telemetry.Pipeline, *tables, *captureSink)
 }
 
 func flushAll(p *telemetry.Pipeline) {
-	for _, tbl := range []string{TableAlerts, TableDNS, TableTLS, TableHTTP} {
+	for _, tbl := range []string{TableAlerts, TableDNS, TableTLS, TableHTTP, TableEmail} {
 		p.Flush(context.Background(), tbl)
 	}
 }
@@ -78,6 +79,37 @@ func decode[T any](t *testing.T, s string) T {
 		t.Fatalf("%v: %s", err, s)
 	}
 	return v
+}
+
+// smtpJSON is a record Suricata 8.0.8 wrote for a captured SMTP session (2026-12-26), with the
+// smtp output's custom list (subject, message-id) and addresses changed to documentation ones.
+const smtpJSON = `{"timestamp":"2026-12-26T23:52:34.865915+0000","flow_id":616894627151746,"pcap_cnt":21,"event_type":"smtp","src_ip":"192.168.1.20","src_port":40556,"dest_ip":"203.0.113.25","dest_port":25,"proto":"TCP","ip_v":4,"pkt_src":"wire/pcap","tx_id":0,"smtp":{"helo":"ws12.corp.example","mail_from":"<alice@corp.example>","rcpt_to":["<bob@partner.example>","<carol@partner.example>","<dave@corp.example>"]},"email":{"from":"Alice <alice@corp.example>","to":["bob@partner.example","carol@partner.example"],"cc":["dave@corp.example"],"status":"PARSE_DONE","attachment":["q4.pdf"],"subject":"Quarterly figures"}}`
+
+// TestEmailMapping (ADR-0149): the envelope without angle brackets, the headers as written.
+func TestEmailMapping(t *testing.T) {
+	c, p, tb, sink := setup(t)
+	if err := c.Consume(strings.NewReader(smtpJSON+"\n"+`{"event_type":"smtp"}`+"\n"), tb, "dev-1"); err != nil {
+		t.Fatal(err)
+	}
+	flushAll(p)
+	rows := sink.get(TableEmail)
+	if len(rows) != 1 {
+		t.Fatalf("email rows = %d (a record without smtp or email is not one)", len(rows))
+	}
+	e := decode[EmailRow](t, rows[0])
+	if e.TS != "2026-12-26T23:52:34.865Z" || e.FlowID != 616894627151746 || e.SrcAddr != "::ffff:192.168.1.20" || e.DstAddr != "::ffff:203.0.113.25" || e.DstPort != 25 {
+		t.Errorf("addressing = %+v", e)
+	}
+	if e.Helo != "ws12.corp.example" || e.MailFrom != "alice@corp.example" || !slices.Equal(e.RcptTo, []string{"bob@partner.example", "carol@partner.example", "dave@corp.example"}) {
+		t.Errorf("envelope = %+v", e)
+	}
+	if e.HdrFrom != "Alice <alice@corp.example>" || len(e.HdrTo) != 2 || !slices.Equal(e.HdrCc, []string{"dave@corp.example"}) ||
+		e.Subject != "Quarterly figures" || !slices.Equal(e.Attachments, []string{"q4.pdf"}) || e.Status != "PARSE_DONE" || e.MessageID != "" {
+		t.Errorf("headers = %+v", e)
+	}
+	if got := testutil.ToFloat64(c.mLines.WithLabelValues("smtp")); got != 1 {
+		t.Errorf("events{smtp} = %v", got)
+	}
 }
 
 func TestMapping(t *testing.T) {
@@ -249,7 +281,7 @@ func TestUnixSocketConsumer(t *testing.T) {
 }
 
 func FuzzHandle(f *testing.F) {
-	for _, s := range []string{alertJSON, dnsV3JSON, dnsV2JSON, tlsJSON, httpJSON, `{}`, `{"event_type":"dns","dns":{}}`} {
+	for _, s := range []string{alertJSON, dnsV3JSON, dnsV2JSON, tlsJSON, httpJSON, smtpJSON, `{}`, `{"event_type":"dns","dns":{}}`} {
 		f.Add([]byte(s))
 	}
 	c := New(Options{Logger: slog.New(slog.DiscardHandler)})

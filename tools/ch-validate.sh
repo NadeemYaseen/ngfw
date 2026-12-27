@@ -77,4 +77,9 @@ VALUES (now64(3), now64(3), now64(3), 'dev-c', 'lan', 'wan', 'fwd', 4, 6, toIPv6
 docker exec -i $name clickhouse-client -n < central/migrations/clickhouse/016_country_stats_1m.sql
 got=$(docker exec $name clickhouse-client -q "SELECT country, sum(bytes), sum(flows) FROM gencore.country_stats_1m WHERE device_id = 'dev-c' GROUP BY country ORDER BY country FORMAT TSV")
 [ "$got" = "$(printf 'GB\t200\t1\nUS\t9500\t1')" ] || { echo "country_stats_1m: got '$got'"; exit 1; }
+# email_events (017): a row as the agent writes it (eve.EmailRow, JSONEachRow).
+echo '{"ts":"2026-12-26T23:52:34.865Z","device_id":"dev-m","session_id":0,"flow_id":7,"src_addr":"::ffff:192.168.1.20","src_port":40556,"dst_addr":"::ffff:203.0.113.25","dst_port":25,"helo":"ws12","mail_from":"alice@corp.example","rcpt_to":["bob@partner.example"],"hdr_from":"Alice <alice@corp.example>","hdr_to":["bob@partner.example"],"hdr_cc":[],"subject":"Q4","message_id":"","attachments":["q4.pdf"],"status":"PARSE_DONE"}' |
+  docker exec -i $name clickhouse-client -q "INSERT INTO gencore.email_events FORMAT JSONEachRow"
+got=$(docker exec $name clickhouse-client -q "SELECT mail_from, rcpt_to[1], subject, attachments[1] FROM gencore.email_events WHERE device_id = 'dev-m' AND src_addr = toIPv6('192.168.1.20') FORMAT TSV")
+[ "$got" = "$(printf 'alice@corp.example\tbob@partner.example\tQ4\tq4.pdf')" ] || { echo "email_events: got '$got'"; exit 1; }
 echo "ClickHouse schema OK"

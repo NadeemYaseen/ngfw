@@ -575,6 +575,85 @@
         "x-gencore-permission": "analytics:read"
       }
     },
+    "/api/v1/analytics/clients/{ip}/email": {
+      "get": {
+        "operationId": "analytics.client_email",
+        "summary": "One client's e-mail: the messages it sent in clear text",
+        "description": "Messages the client sent over SMTP that Suricata could read (no STARTTLS), newest first: server, envelope sender and recipients, From/To/Cc, subject and attachment names (TEL-14, ADR-0149). Encrypted mail is not listed; its connections show the server only. Needs an IDS/IPS profile on the client's zone. Covers at most the 30 days e-mail events are kept.",
+        "tags": [
+          "analytics"
+        ],
+        "parameters": [
+          {
+            "description": "Client address (IPv4 or IPv6)",
+            "in": "path",
+            "name": "ip",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "15m, 1h, 6h, 24h (default), 7d or 30d",
+            "in": "query",
+            "name": "window",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Case-insensitive substring of the sender, a recipient or the subject",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Most messages returned (default 200, max 1000)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailActivity"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "analytics:read"
+      }
+    },
     "/api/v1/analytics/clients/{ip}/web": {
       "get": {
         "operationId": "analytics.client_web",
@@ -10726,6 +10805,80 @@
       "ESPUpdateResult": {
         "properties": {
           "output": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "Email": {
+        "properties": {
+          "ts": {
+            "type": "integer"
+          },
+          "server": {
+            "type": "string",
+            "description": "The mail server's address"
+          },
+          "port": {
+            "type": "integer"
+          },
+          "mail_from": {
+            "type": "string",
+            "description": "Envelope sender (MAIL FROM)"
+          },
+          "rcpt_to": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Envelope recipients (RCPT TO)"
+          },
+          "from": {
+            "type": "string",
+            "description": "The From header as written"
+          },
+          "to": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "cc": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "attachments": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Attachment file names"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "EmailActivity": {
+        "properties": {
+          "ip": {
+            "type": "string"
+          },
+          "window": {
+            "type": "string"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/Email"
+            },
+            "type": "array"
+          },
+          "detail_window": {
             "type": "string"
           }
         },

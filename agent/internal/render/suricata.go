@@ -343,6 +343,11 @@ func (s Suricata) Render(c *Context) (*Output, error) {
 	w("            extended: yes")
 	w("        - http:")
 	w("            extended: yes")
+	// E-mail metadata (TEL-14, ADR-0149): the envelope and From/To/Cc/attachments come by
+	// default; Subject and Message-ID only through the custom header list (Suricata 8.0.8,
+	// checked on a captured session).
+	w("        - smtp:")
+	w("            custom: [subject, message-id]")
 	// Vectorscan (Hyperscan) pattern matching, as Suricata's tuning guide recommends: the full
 	// ET Open loads in 449 MB instead of over 720 MB with the default matcher (lab, ADR-0037
 	// addendum). Its compiled databases are cached so restarts skip most of the compile.

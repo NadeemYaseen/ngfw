@@ -122,6 +122,10 @@ func (f *fakeAnalytics) ClientDetail(_ context.Context, ip, window string) (*ana
 	return &analytics.ClientDetail{IP: ip, Window: window, BytesUp: 10}, f.err
 }
 
+func (f *fakeAnalytics) ClientEmail(_ context.Context, ip, window, text string, limit int) (*analytics.EmailActivity, error) {
+	return &analytics.EmailActivity{IP: ip, Window: window, Messages: []analytics.Email{}}, nil
+}
+
 func (f *fakeAnalytics) ClientWeb(_ context.Context, ip, window, text, category string, limit int) (*analytics.WebActivity, error) {
 	f.window = window
 	if category == "Bad" {

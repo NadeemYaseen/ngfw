@@ -47,6 +47,8 @@ func (f *fakeCH) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"data":[{"ts":1000,"bytes":1000}]}`))
 	case strings.Contains(query, "FROM user_stats_1m"):
 		_, _ = w.Write([]byte(`{"data":[{"bytes":1000,"flows":5}]}`))
+	case strings.Contains(query, "FROM email_events"):
+		_, _ = w.Write([]byte(`{"data":[{"ts":2000,"server":"::ffff:203.0.113.25","port":25,"mail_from":"alice@corp.example","rcpt_to":["bob@partner.example"],"from":"Alice <alice@corp.example>","to":["bob@partner.example"],"cc":null,"subject":"Q4","attachments":["q4.pdf"]}]}`))
 	case strings.Contains(query, "AS site"):
 		_, _ = w.Write([]byte(`{"data":[{"site":"casino.example","hosts":["www.casino.example"],"categories":["gambling"],"first":1000,"last":2000,"bytes":500,"flows":3,"blocked":3}]}`))
 	case strings.Contains(query, "ARRAY JOIN web_categories"):
@@ -154,6 +156,26 @@ func TestClientWeb(t *testing.T) {
 	}
 	if _, err := c.ClientWeb(context.Background(), "10.20.0.7", "24h", "", "x'); DROP", 0); !errors.Is(err, ErrBadFilter) {
 		t.Fatalf("bad category: %v", err)
+	}
+}
+
+// TestClientEmail (ADR-0149): the sender's messages; addresses unmapped, empty lists not null,
+// the window cut to the 30 days kept.
+func TestClientEmail(t *testing.T) {
+	ch := &fakeCH{}
+	c := client(t, ch)
+	e, err := c.ClientEmail(context.Background(), "192.168.1.20", "365d", "Bob@", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(e.Messages) != 1 || e.Messages[0].Server != "203.0.113.25" || e.Messages[0].Subject != "Q4" || e.Messages[0].Cc == nil || e.DetailWindow != "30d" {
+		t.Fatalf("email = %+v", e)
+	}
+	if p := ch.params[0]; p["minutes"] != "43200" || p["text"] != "bob@" || p["ip"] != "::ffff:192.168.1.20" || p["limit"] != "200" {
+		t.Fatalf("params = %v", p)
+	}
+	if _, err := c.ClientEmail(context.Background(), "", "24h", "", 0); !errors.Is(err, ErrBadFilter) {
+		t.Fatalf("no ip: %v", err)
 	}
 }
 

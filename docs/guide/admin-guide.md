@@ -2079,7 +2079,12 @@ for. Live rates need the data plane with DPI.
   first and last visit, volume, and how many connections the policy blocked. Search by name or
   pick a category. Sites are known by the name the browser connected to: for HTTPS the page
   addresses (URLs) are not visible. Categories are recorded for sites visited while an
-  application group names web categories.
+  application group names web categories;
+- its **e-mail**: messages it sent over unencrypted SMTP, newest first: sender and recipients
+  (the SMTP envelope), subject, attachment names and the mail server. Search by sender,
+  recipient or subject. The intrusion detection reads them, so the client's zone needs an IDS
+  or IPS profile. Most mail today is encrypted (STARTTLS, SMTPS, webmail); such messages are
+  not listed, and their connections show only the server.
 
 For periods longer than 30 days, destinations, risks, fingerprints and web activity cover the last 30 days
 (connection details are kept that long); the traffic figures cover the whole period.
@@ -2222,7 +2227,7 @@ Notes:
 | --- | --- | --- |
 | Flow records | 30 days | each connection's record, and session ends |
 | Sessions | 90 days | correlated sessions |
-| Web activity | 30 days | DNS queries, TLS handshakes, HTTP requests |
+| Web activity | 30 days | DNS queries, TLS handshakes, HTTP requests, unencrypted e-mail (sender, recipients, subject) |
 | Alerts | 180 days | IDS/IPS and layer-2 alerts |
 | NAT log | 180 days | address translations |
 | Per-minute statistics | 365 days | traffic by client, application and user, per minute |

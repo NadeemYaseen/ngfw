@@ -58,6 +58,7 @@ import type {
   ThreatFeedsInfo,
   URLCategoriesInfo,
   WebActivity,
+  EmailActivity,
   Session,
   SessionInfo,
   SetupStatus,
@@ -282,6 +283,10 @@ export const analytics = {
   clientWeb: (ip: string, window: string, q: string, category: string) =>
     api<WebActivity>(`${base}/analytics/clients/${encodeURIComponent(ip)}/web`, {
       query: { window, q: q || undefined, category: category || undefined },
+    }),
+  clientEmail: (ip: string, window: string, q: string) =>
+    api<EmailActivity>(`${base}/analytics/clients/${encodeURIComponent(ip)}/email`, {
+      query: { window, q: q || undefined },
     }),
 }
 

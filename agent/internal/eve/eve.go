@@ -32,7 +32,29 @@ type Event struct {
 	DNS              *DNS            `json:"dns"`
 	TLS              *TLS            `json:"tls"`
 	HTTP             *HTTP           `json:"http"`
+	SMTP             *SMTP           `json:"smtp"`
+	Email            *Email          `json:"email"`
 	Metadata         json.RawMessage `json:"metadata"`
+}
+
+// SMTP is eve.smtp: the envelope (field names as Suricata 8.0.8 writes them, checked on a
+// captured session 2026-12-26).
+type SMTP struct {
+	Helo     string   `json:"helo"`
+	MailFrom string   `json:"mail_from"`
+	RcptTo   []string `json:"rcpt_to"`
+}
+
+// Email is eve.email: the message headers Suricata's MIME parser read. Subject and
+// Message-ID need the smtp output's custom list (render.Suricata).
+type Email struct {
+	From       string   `json:"from"`
+	To         []string `json:"to"`
+	Cc         []string `json:"cc"`
+	Subject    string   `json:"subject"`
+	MessageID  string   `json:"message_id"`
+	Status     string   `json:"status"`
+	Attachment []string `json:"attachment"`
 }
 
 // Alert is eve.alert.
@@ -186,6 +208,66 @@ type HTTPRow struct {
 	BytesResp   uint64 `json:"bytes_resp"`
 	Category    string `json:"category"`
 	Blocked     uint8  `json:"blocked"`
+}
+
+// EmailRow mirrors gencore.email_events (migration 017, ADR-0149).
+type EmailRow struct {
+	TS          string   `json:"ts"`
+	DeviceID    string   `json:"device_id"`
+	SessionID   uint64   `json:"session_id"`
+	FlowID      uint64   `json:"flow_id"`
+	SrcAddr     string   `json:"src_addr"`
+	SrcPort     uint16   `json:"src_port"`
+	DstAddr     string   `json:"dst_addr"`
+	DstPort     uint16   `json:"dst_port"`
+	Helo        string   `json:"helo"`
+	MailFrom    string   `json:"mail_from"`
+	RcptTo      []string `json:"rcpt_to"`
+	HdrFrom     string   `json:"hdr_from"`
+	HdrTo       []string `json:"hdr_to"`
+	HdrCc       []string `json:"hdr_cc"`
+	Subject     string   `json:"subject"`
+	MessageID   string   `json:"message_id"`
+	Attachments []string `json:"attachments"`
+	Status      string   `json:"status"`
+}
+
+// maxAddrs bounds the recipients and attachments kept per message.
+const maxAddrs = 100
+
+func emailRow(ev *Event, device string, now time.Time) EmailRow {
+	r := EmailRow{
+		TS: ts(ev.Timestamp, now), DeviceID: device, FlowID: ev.FlowID, SrcAddr: ip6(ev.SrcIP), SrcPort: ev.SrcPort, DstAddr: ip6(ev.DestIP), DstPort: ev.DestPort,
+		RcptTo: []string{}, HdrTo: []string{}, HdrCc: []string{}, Attachments: []string{},
+	}
+	if s := ev.SMTP; s != nil {
+		r.Helo, r.MailFrom = clip(s.Helo, 255), clip(envelope(s.MailFrom), 320)
+		r.RcptTo = clipList(s.RcptTo, envelope)
+	}
+	if e := ev.Email; e != nil {
+		r.HdrFrom, r.Subject, r.MessageID, r.Status = clip(e.From, maxString), clip(e.Subject, maxString), clip(e.MessageID, 255), clip(e.Status, 32)
+		r.HdrTo, r.HdrCc, r.Attachments = clipList(e.To, nil), clipList(e.Cc, nil), clipList(e.Attachment, nil)
+	}
+	return r
+}
+
+// envelope strips the angle brackets of an SMTP path ("<a@b>").
+func envelope(s string) string {
+	return strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(s), "<"), ">")
+}
+
+func clipList(in []string, fn func(string) string) []string {
+	out := make([]string, 0, min(len(in), maxAddrs))
+	for _, s := range in {
+		if len(out) == maxAddrs {
+			break
+		}
+		if fn != nil {
+			s = fn(s)
+		}
+		out = append(out, clip(s, 320))
+	}
+	return out
 }
 
 // Limits applied while mapping, so a hostile payload cannot inflate rows.

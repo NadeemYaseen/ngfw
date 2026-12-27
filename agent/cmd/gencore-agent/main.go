@@ -2393,7 +2393,7 @@ func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Regist
 	}
 	alerts := policy
 	alerts.DropNewest = false
-	for _, table := range []string{"ids_alerts", "dns_events", "tls_events", "http_events"} {
+	for _, table := range []string{"ids_alerts", "dns_events", "tls_events", "http_events", "email_events"} {
 		if _, err := p.Table(table, alerts); err != nil {
 			return nil, err
 		}

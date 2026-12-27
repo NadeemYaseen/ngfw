@@ -73,6 +73,8 @@ outputs:
             extended: yes
         - http:
             extended: yes
+        - smtp:
+            custom: [subject, message-id]
 mpm-algo: hs
 spm-algo: hs
 detect:

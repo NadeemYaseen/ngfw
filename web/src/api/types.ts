@@ -906,6 +906,30 @@ export interface WebActivity {
   detail_window?: string
 }
 
+/** A message a client sent over clear-text SMTP (TEL-14, ADR-0149). */
+export interface EmailMessage {
+  ts: number
+  server: string
+  port: number
+  /** envelope sender and recipients (MAIL FROM, RCPT TO) */
+  mail_from: string
+  rcpt_to: string[]
+  /** headers as written */
+  from: string
+  to: string[]
+  cc: string[]
+  subject: string
+  attachments: string[]
+}
+
+/** GET /analytics/clients/{ip}/email. */
+export interface EmailActivity {
+  ip: string
+  window: string
+  messages: EmailMessage[]
+  detail_window?: string
+}
+
 /** A URL category the UI offers (UT1, ADR-0089). */
 export interface URLCatalogEntry {
   name: string
