@@ -167,3 +167,17 @@ Built as decided, with these refinements:
   - an on-alert UDP flow: the 5 packets held in the window plus the 3 after the alert, and
     nothing of a second flow on the same rule without an alert;
   - capd's segment exports a pcap that holds the server's answer.
+
+## Addendum 2026-12-27: IPv6 sessions in the capture index
+
+The segment index read IPv4 headers only. IPv6 sessions were kept, but listed as 0.0.0.0 with
+protocol 0 and could not be found by address. The lab check over IPv6 found this.
+
+- **Index format.** The index is now `GCIDX02`: 72-byte entries, with addresses in 16 bytes
+  (IPv4 as IPv4-mapped).
+  - capd reads IPv6 headers, stepping over the extension headers (hop-by-hop, routing,
+    destination options, fragment) to the ports. A later fragment has no ports.
+  - Segments in `GCIDX01` (48-byte entries) are still read, so captures from before the update
+    stay listed.
+- **Address filter.** It compares parsed addresses, so an IPv6 address matches in any spelling,
+  with or without a port.

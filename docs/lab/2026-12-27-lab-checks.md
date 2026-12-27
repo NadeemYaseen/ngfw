@@ -297,6 +297,41 @@ This is the general weakness of policing for TCP. The guide's limitation (sectio
 with the shaper (7.3) as the exact alternative. Not measured: the split over VPP's workers,
 which would need a VPP restart with another worker count.
 
+## CAP-01: alert-triggered capture over IPv6
+
+`tools/lab/capture-v6-check.sh` sets up IPv6 (fd00:1::/64 on lan, fd00:2::/64 on wan), a capture
+profile `cv6-on-alert` (`on_alert_only`), a Detect profile and a rule lan -> wan tcp 8083 with
+both. It requests a clean file, then an attack response (`uid=0(root)`).
+
+**Defect found (in 0.0.2):** gdpi kept the IPv6 alerting connection (`show gdpi capture`: 10
+records from the window, 1 alert). capd listed it with source and destination `0.0.0.0` and
+protocol 0, because its packet index read IPv4 headers only. A search by the client's IPv6
+address found nothing.
+
+**Fix:**
+
+- The index (`.idx`) is now `GCIDX02`, with 72-byte entries and 16-byte addresses. Segments in
+  the old `GCIDX01` format are still read.
+- capd reads IPv6 headers, stepping over the extension headers to the ports; later fragments
+  get no ports.
+- The address filter compares parsed addresses, so any spelling of an IPv6 address finds its
+  sessions.
+- Tests:
+  - `TestFlowOfIPv6`, `TestCapdIPv6Session` and `TestReadIndexV1`;
+  - IPv6 seeds for `FuzzFlowOf`, fuzzed for 30 s (2.1 million inputs, no failure).
+
+With the fix (agent `v0.0.2-343-gcb39c14-dirty`), the check passed:
+
+- the clean request was not kept;
+- one session was kept, trigger `alert`, profile `cv6-on-alert`, listed as
+  `[fd00:1::10]:39138` -> `[fd00:2::10]:8083` and found by the client's address;
+- its pcap (1,232 bytes) starts with the client's SYN, so the pre-alert window covered it, and
+  holds the payload;
+- the alert from fd00:2::10 is in the alerts API.
+
+The first run failed before the capture step, because the requests ran before IPv6 neighbor
+discovery had finished after the commit. The check now waits until a ping passes.
+
 ## Left on the lab
 
 - The appliance runs `v0.0.2-332-g5b0e9da-dirty` (B4 plus the SEC-08 Suricata package),
@@ -304,5 +339,8 @@ which would need a VPP restart with another worker count.
   `v0.0.2-338-g438505d-dirty` (the two ENG-01 fixes); the previous one is
   `/usr/local/bin/gencore-agent.prev`.
 - The OSPF configuration is removed again, and the server's BFD and dummy prefix with it.
+- Node A's agent is now `v0.0.2-343-gcb39c14-dirty` (the IPv6 capture fix as well); the binary
+  before it is `/usr/local/bin/gencore-agent.prev2`.
+- The configuration of every check above was restored after it.
 - The lab VMs `gencore-appliance`, `gencore-client` and `gencore-server` are running;
   `gencore-appliance2` is off.

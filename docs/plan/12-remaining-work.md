@@ -14,7 +14,7 @@ rather than edit it by hand next time.
 
 ## 1. Summary
 
-On 2026-12-27 the task table has **165 tasks: 108 done, 39 doing, 17 todo, 1 blocked**
+On 2026-12-27 the task table has **165 tasks: 109 done, 38 doing, 17 todo, 1 blocked**
 (LAB-01). The group table below is from the last regeneration (93 done, 53 doing) and has not
 been redistributed since. Each task
 is placed in the milestone where `11-delivery-plan.md` names it. Tasks the plan does not name
@@ -49,7 +49,7 @@ passed its two-appliance lab failover on 2026-12-26. M4 has started: the session
 "Left" is taken from the task's own notes ("Open:", "Next:", "Left:"). "All" means the task
 has not started.
 
-### M3 / 0.9 beta (10 left)
+### M3 / 0.9 beta (9 left)
 
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
@@ -60,7 +60,6 @@ has not started.
 | SEC-07 | Vulnerability disclosure policy, CVE monitoring SLA | doing | S | Owner's reporting address and PGP key; triage of the first findings (ClickHouse CVE-2026-111497) |
 | OS-09 | Cloud images (AWS, Azure, GCP) with cloud-init | todo | M | All; OPEN-Q11 (at GA or later) |
 | DOC-03 | Datasheet, whitepaper, positioning | todo | M | All; datasheet numbers need PERF-02 (hardware) |
-| CAP-01 | Capture profiles and pre-alert ring in gdpi | doing | L | Lab check of alert-triggered capture with Suricata |
 | IDS-10 | Optional Zeek sensor | doing | M | The sandboxed unit and the bundled package on an appliance; throughput (lab) |
 | CEN-10 | Central scale test (1,000 agents) | doing | M | Dedicated-hardware run, 200k flows/s ingest, with and without the JetStream buffer (ADR-0164; phase 3; not named in the plan) |
 

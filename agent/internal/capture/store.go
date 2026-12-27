@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"slices"
 	"sync"
@@ -157,11 +158,16 @@ func endpointIs(ep, addr string) bool {
 	if ep == addr {
 		return true
 	}
-	// "a.b.c.d:port"
-	for i := len(ep) - 1; i >= 0; i-- {
-		if ep[i] == ':' {
-			return ep[:i] == addr
-		}
+	want, err := netip.ParseAddr(addr)
+	if err != nil {
+		return false
+	}
+	// "a.b.c.d:port", "[v6]:port", or an address alone (neither TCP nor UDP).
+	if ap, err := netip.ParseAddrPort(ep); err == nil {
+		return ap.Addr().Unmap() == want.Unmap()
+	}
+	if a, err := netip.ParseAddr(ep); err == nil {
+		return a.Unmap() == want.Unmap()
 	}
 	return false
 }

@@ -25,6 +25,14 @@ Update at the end of every working session. Newest entry first.
 
 ## 2026-12-27: IPv6 flow records (patch 0015), file transfer records, domain feeds via updates
 
+- **CAP-01 done: alert-triggered capture over IPv6** (`tools/lab/capture-v6-check.sh`; ADR-0060
+  addendum).
+  - Defect found (in 0.0.2): capd's index read IPv4 only, so IPv6 sessions were listed as
+    0.0.0.0 and could not be found by address.
+  - Fixed: index format GCIDX02 with 16-byte addresses (old segments still read); IPv6 headers
+    with extension headers; address matching by parsed address. Unit tests and fuzzing added.
+  - The lab check then passed: one alert session, its endpoints, the pcap from the SYN with the
+    payload.
 - **DP-08 done: lab probe of one TCP connection through a rule limit** (`tools/lab/policer-rtt-probe.sh`;
   ADR-0057 addendum).
   - At 5 Mbit/s: about 50% of the limit at 0 ms, 52-71% at 1 ms, 96% at 5 and 20 ms.

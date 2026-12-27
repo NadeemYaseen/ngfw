@@ -123,6 +123,7 @@ gfw v2 enforcing, session sync over lan), and then:
 | `multiwan-check.sh`, `multiwan-probe.py` | Multi-WAN acceptance with a second WAN on VLAN 100: weights, failover of running flows, stickiness, recovery (ha-probe.py is the echo) |
 | `queues-check.sh` | Queues per client: an every-client queue and a single-client exception under load (DP-16) |
 | `policer-rtt-probe.sh` | One TCP connection through a rule limit against the round trip, NAT on and off (DP-08) |
+| `capture-v6-check.sh` | Alert-triggered capture of an IPv6 connection with Suricata: the session, its endpoints, the pcap from the SYN (CAP-01) |
 | `ospf-bfd-check.sh` | OSPF with BFD against the server's FRR: adjacency, BFD, learned route, failure detection time, recovery |
 | `Makefile.inc` | `lab-*` targets |
 

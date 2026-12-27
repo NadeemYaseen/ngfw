@@ -24,17 +24,22 @@ import (
 //	                  interface (as packets on it arrive), then enhanced packet blocks; when
 //	                  capd.json has encrypt_to, encrypted as crypt.go describes (offsets in
 //	                  the index are then offsets in the plaintext)
-//	<start>.idx       idxMagic, then an idxEntry per packet, in file order
+//	<start>.idx       idxMagic, then an idxEntry per packet, in file order (idxMagicV1:
+//	                  segments written before IPv6 addresses were indexed, read as well)
 //	<start>.sum.json  the sessions in the segment, written when it is closed
 //
 // The pcapng file is written before its idx entries, so a reader that sees an entry finds the
 // packet (once the writer flushed; entries past the end of the file are skipped).
 
 const (
-	idxMagic     = "GCIDX01\x00"
-	idxEntrySize = 48
-	linkTypeRaw  = 101 // LINKTYPE_RAW: the packet starts at the IP header
-	epbHdrSize   = 28
+	// idxMagic's entries hold 16-byte addresses (IPv4 as IPv4-mapped IPv6), so IPv6 sessions
+	// carry their addresses and ports (CAP-01). idxMagicV1's held IPv4 only, in 48 bytes.
+	idxMagic       = "GCIDX02\x00"
+	idxEntrySize   = 72
+	idxMagicV1     = "GCIDX01\x00"
+	idxEntrySizeV1 = 48
+	linkTypeRaw    = 101 // LINKTYPE_RAW: the packet starts at the IP header
+	epbHdrSize     = 28
 )
 
 // Session is one captured session in a segment or, merged, across segments.
@@ -67,7 +72,7 @@ type Summary struct {
 type idxEntry struct {
 	session, offset, ts uint64
 	origlen, caplen     uint32
-	src, dst            [4]byte
+	src, dst            [16]byte // IPv4 as IPv4-mapped
 	sport, dport        uint16
 	proto, trigger      uint8
 	profile, dir        uint8
@@ -81,35 +86,89 @@ func (e *idxEntry) put(b []byte) {
 	le.PutUint32(b[24:], e.origlen)
 	le.PutUint32(b[28:], e.caplen)
 	copy(b[32:], e.src[:])
-	copy(b[36:], e.dst[:])
-	le.PutUint16(b[40:], e.sport)
-	le.PutUint16(b[42:], e.dport)
-	b[44], b[45], b[46], b[47] = e.proto, e.trigger, e.profile, e.dir
+	copy(b[48:], e.dst[:])
+	le.PutUint16(b[64:], e.sport)
+	le.PutUint16(b[66:], e.dport)
+	b[68], b[69], b[70], b[71] = e.proto, e.trigger, e.profile, e.dir
 }
 
 func (e *idxEntry) get(b []byte) {
 	le := binary.LittleEndian
 	e.session, e.offset, e.ts = le.Uint64(b[0:]), le.Uint64(b[8:]), le.Uint64(b[16:])
 	e.origlen, e.caplen = le.Uint32(b[24:]), le.Uint32(b[28:])
-	copy(e.src[:], b[32:36])
-	copy(e.dst[:], b[36:40])
+	copy(e.src[:], b[32:48])
+	copy(e.dst[:], b[48:64])
+	e.sport, e.dport = le.Uint16(b[64:]), le.Uint16(b[66:])
+	e.proto, e.trigger, e.profile, e.dir = b[68], b[69], b[70], b[71]
+}
+
+// getV1 reads an entry of an idxMagicV1 index (IPv4 addresses).
+func (e *idxEntry) getV1(b []byte) {
+	le := binary.LittleEndian
+	e.session, e.offset, e.ts = le.Uint64(b[0:]), le.Uint64(b[8:]), le.Uint64(b[16:])
+	e.origlen, e.caplen = le.Uint32(b[24:]), le.Uint32(b[28:])
+	e.src = netip.AddrFrom4([4]byte(b[32:36])).As16()
+	e.dst = netip.AddrFrom4([4]byte(b[36:40])).As16()
 	e.sport, e.dport = le.Uint16(b[40:]), le.Uint16(b[42:])
 	e.proto, e.trigger, e.profile, e.dir = b[44], b[45], b[46], b[47]
 }
 
-// flowOf reads the 5-tuple of an IPv4 packet as the initiator sent it (dir 1: the responder
-// sent this one).
-func flowOf(data []byte, dir uint8) (src, dst [4]byte, sport, dport uint16, proto uint8) {
-	if len(data) < 20 || data[0]>>4 != 4 {
+// IPv6 extension headers flowOf steps over to find the transport header (RFC 8200 §4).
+const (
+	ip6HopByHop = 0
+	ip6Routing  = 43
+	ip6Fragment = 44
+	ip6DestOpts = 60
+)
+
+// flowOf reads the 5-tuple of an IPv4 or IPv6 packet as the initiator sent it (dir 1: the
+// responder sent this one). Addresses are 16 bytes, IPv4 as IPv4-mapped; an unreadable packet
+// gives the zero tuple. Ports are read only from a TCP or UDP header in the captured bytes, and
+// not from a fragment after the first.
+func flowOf(data []byte, dir uint8) (src, dst [16]byte, sport, dport uint16, proto uint8) {
+	var l4 int
+	switch {
+	case len(data) >= 20 && data[0]>>4 == 4:
+		src = netip.AddrFrom4([4]byte(data[12:16])).As16()
+		dst = netip.AddrFrom4([4]byte(data[16:20])).As16()
+		proto = data[9]
+		l4 = int(data[0]&0xf) * 4
+		if binary.BigEndian.Uint16(data[6:])&0x1fff != 0 {
+			l4 = -1 // a later fragment: no transport header
+		}
+	case len(data) >= 40 && data[0]>>4 == 6:
+		copy(src[:], data[8:24])
+		copy(dst[:], data[24:40])
+		proto, l4 = data[6], 40
+		// At most a few extension headers; each step moves forward, so this ends.
+		for i := 0; i < 8 && l4 >= 0; i++ {
+			switch proto {
+			case ip6HopByHop, ip6Routing, ip6DestOpts:
+				if len(data) < l4+2 {
+					l4 = -1
+					break
+				}
+				proto, l4 = data[l4], l4+(int(data[l4+1])+1)*8
+			case ip6Fragment:
+				if len(data) < l4+8 {
+					l4 = -1
+					break
+				}
+				if binary.BigEndian.Uint16(data[l4+2:])&0xfff8 != 0 {
+					proto, l4 = data[l4], -1 // a later fragment
+					break
+				}
+				proto, l4 = data[l4], l4+8
+			default:
+				i = 8
+			}
+		}
+	default:
 		return
 	}
-	copy(src[:], data[12:16])
-	copy(dst[:], data[16:20])
-	proto = data[9]
-	ihl := int(data[0]&0xf) * 4
-	if (proto == 6 || proto == 17) && len(data) >= ihl+4 {
-		sport = binary.BigEndian.Uint16(data[ihl:])
-		dport = binary.BigEndian.Uint16(data[ihl+2:])
+	if (proto == 6 || proto == 17) && l4 >= 0 && len(data) >= l4+4 {
+		sport = binary.BigEndian.Uint16(data[l4:])
+		dport = binary.BigEndian.Uint16(data[l4+2:])
 	}
 	if dir == 1 {
 		src, dst, sport, dport = dst, src, dport, sport
@@ -118,7 +177,7 @@ func flowOf(data []byte, dir uint8) (src, dst [4]byte, sport, dport uint16, prot
 }
 
 func (e *idxEntry) endpoints() (string, string) {
-	a, b := netip.AddrFrom4(e.src), netip.AddrFrom4(e.dst)
+	a, b := netip.AddrFrom16(e.src).Unmap(), netip.AddrFrom16(e.dst).Unmap()
 	if e.proto != 6 && e.proto != 17 {
 		return a.String(), b.String()
 	}
@@ -339,19 +398,25 @@ func readIndex(base string, size int64, fn func(*idxEntry)) error {
 		}
 		return err
 	}
-	if string(magic[:]) != idxMagic {
+	size1, get := idxEntrySize, (*idxEntry).get
+	switch string(magic[:]) {
+	case idxMagic:
+	case idxMagicV1:
+		size1, get = idxEntrySizeV1, (*idxEntry).getV1
+	default:
 		return fmt.Errorf("%s.idx: not a capture index", base)
 	}
-	var b [idxEntrySize]byte
+	var buf [idxEntrySize]byte
+	b := buf[:size1]
 	var e idxEntry
 	for {
-		if _, err := io.ReadFull(r, b[:]); err != nil {
+		if _, err := io.ReadFull(r, b); err != nil {
 			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 				return nil
 			}
 			return err
 		}
-		e.get(b[:])
+		get(&e, b)
 		if int64(e.offset)+epbHdrSize+int64(e.caplen) > size {
 			continue
 		}

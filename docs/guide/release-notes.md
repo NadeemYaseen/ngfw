@@ -4,6 +4,10 @@
 
 ### What is new and fixed
 
+- **Fixed: captured IPv6 connections had no addresses.** Diagnostics › Captured sessions listed
+  them with the address 0.0.0.0, and a search by an IPv6 address found nothing. They now show
+  their addresses and ports and are found by either address. The packets were always kept;
+  connections captured before the update keep the old listing.
 - **New: the DHCP relay runs beside the appliance's own DHCP server.** The data plane now relays
   only on the interfaces you choose for the relay, and the appliance's DHCPv4 and DHCPv6
   servers answer on the others. Before, the relay was not applied while a server of the same
