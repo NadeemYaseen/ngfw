@@ -152,3 +152,24 @@ network namespace. Suricata 8.0.8 captures with af-packet.
     and VPP counts `gso packet drop`. The test failed in three runs out of three.
   - CI's live job sets no Suricata image and its VPP has gsteer, so the test runs locally:
     start a dev VPP with `gsteer_plugin.so` disabled.
+
+## Addendum 2026-12-27: one copy between two inspected zones (IDS-11)
+
+When two zones are both inspected, a connection between them crosses two inspected interfaces.
+
+- **gsteer, which every bundle ships and installs, copies each packet once.** The copy is
+  made at the interface where the packet arrives, and the packet is marked
+  (`GSTEER_BUFFER_F_DONE`). The egress hook then skips it at the other interface.
+  `TestLiveIPSCopyOnce` checks this: two zones in copy mode, 20 pings between them, and gsteer
+  sends exactly 40 copies, one per request and one per reply. Duplicates would make 80.
+- **SPAN, the fallback for a VPP without gsteer, cannot do the same.** It mirrors whole
+  interfaces, and an uninspected interface (a NAT outside interface, at least) forces both
+  rx and tx on each inspected one. Traffic between two inspected interfaces is therefore
+  mirrored twice.
+
+  Mirroring rx alone would lose the replies that come from uninspected interfaces. Mirroring
+  the uninspected interfaces' rx would show Suricata traffic the firewall drops (SPAN runs
+  before the ACL), and traffic of zones nobody asked to inspect.
+
+  So the fallback keeps rx and tx, and the renderer logs once that the traffic between the
+  mirrored interfaces reaches Suricata twice, naming the interfaces and gsteer as the remedy.

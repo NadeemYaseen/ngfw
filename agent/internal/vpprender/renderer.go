@@ -131,6 +131,7 @@ type Renderer struct {
 	noQueues  atomic.Bool   // warned that queues are configured but gdpi predates them
 	noGFW     atomic.Bool   // warned that deny logging is configured but VPP has no gfw plugin
 	noGfwV2   atomic.Bool   // warned that gfw v2 is configured but VPP has none
+	spanDup   atomic.Bool   // warned that the SPAN fallback mirrors traffic between inspected interfaces twice
 	noLLDP    atomic.Bool   // warned that LLDP is configured but VPP has no lldp plugin
 	noVRRP    atomic.Bool   // warned that HA is configured but VPP has no vrrp plugin
 	noShape   atomic.Bool   // warned that shapers are configured but VPP has no gshape plugin
@@ -382,6 +383,12 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config, commit 
 		}
 		if probs := lowerInspection(want, cur.NoSteer); probs != nil {
 			return ops, probs
+		}
+		// SPAN mirrors whole interfaces: a connection between two of them reaches Suricata at
+		// both, twice. gsteer copies each packet once (TestLiveIPSCopyOnce).
+		if len(want.IDS.Mirror) > 1 && !r.spanDup.Swap(true) {
+			r.log.Warn("IDS mirrors several interfaces with SPAN because VPP has no gsteer plugin (gencore-vpp-plugin-gsteer): traffic between them reaches Suricata twice",
+				"interfaces", sortedKeys(want.IDS.Mirror))
 		}
 		if probs := lowerCustomApps(want, cur.NoCustomApps); probs != nil {
 			return ops, probs
