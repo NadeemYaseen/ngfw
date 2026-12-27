@@ -660,6 +660,28 @@ describe('Policy pages', () => {
     expect(screen.getByText(/UT1, CC BY-SA 4.0/)).toBeInTheDocument()
   })
 
+  it('adds web categories for reports only', async () => {
+    const patches = setup(true, true, {
+      policy: { ...policy, app_objects: [{ name: 'betting', web_categories: ['gambling'] }] },
+      security: { url_categories: { report: ['games'] } },
+    })
+    const user = userEvent.setup()
+    renderAt('/policy/objects')
+    await user.click(await screen.findByRole('tab', { name: 'Web categories' }))
+    const table = await screen.findByRole('table', { name: 'Web categories' })
+    expect(await within(table).findByText('games')).toBeInTheDocument()
+    expect(within(table).getByText('reports only')).toBeInTheDocument()
+    await user.selectOptions(await screen.findByLabelText('Add a category for reports'), 'adult')
+    await user.click(screen.getByRole('button', { name: 'Add' }))
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0]).toEqual([
+      { op: 'add', path: '/security/url_categories/report', value: ['adult', 'games'] },
+    ])
+    await user.click(screen.getByRole('button', { name: 'Stop reporting by games' }))
+    await waitFor(() => expect(patches).toHaveLength(2))
+    expect(patches[1]).toEqual([{ op: 'remove', path: '/security/url_categories/report' }])
+  })
+
   it('adds an application group on the Applications tab', async () => {
     const patches = setup()
     const user = userEvent.setup()

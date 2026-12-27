@@ -335,3 +335,15 @@ func TestManagerDomainFeedFromUpdates(t *testing.T) {
 		t.Fatalf("not built from the installed copy: %q %x", path, id)
 	}
 }
+
+func TestWantedIncludesReport(t *testing.T) {
+	cfg := &appconfig.Config{Policy: &policy.Policy{AppObjects: []policy.AppObject{{Name: "bad", WebCategories: []string{"gambling", "adult"}}}}}
+	cfg.Security.URLCategories.Report = []string{"social_networks", "gambling"}
+	if got := Wanted(cfg); !slices.Equal(got, []string{"adult", "gambling", "social_networks"}) {
+		t.Fatalf("wanted %v", got)
+	}
+	cfg.Policy = nil
+	if got := Wanted(cfg); !slices.Equal(got, []string{"gambling", "social_networks"}) {
+		t.Fatalf("report only: %v", got)
+	}
+}

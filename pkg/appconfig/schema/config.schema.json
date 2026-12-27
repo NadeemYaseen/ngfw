@@ -3601,6 +3601,13 @@
         "interval": {
           "$ref": "#/$defs/Duration",
           "description": "Refresh interval (e.g. 24h); minimum 1h"
+        },
+        "report": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Categories (UT1 list names) to categorise traffic by in web activity and reports, without blocking; with the categories app objects name, at most 64"
         }
       },
       "additionalProperties": false,

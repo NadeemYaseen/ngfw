@@ -927,3 +927,24 @@ func TestLDAP(t *testing.T) {
 	c.Identity.LDAP = nil
 	mustHave(t, Validate(c), "access.group", "/identity/access_control/portal/directory_groups/0")
 }
+
+func TestReportCategories(t *testing.T) {
+	c := load(t)
+	c.Security.URLCategories.Report = []string{"social_networks", "Bad Name", "social_networks", "feed-nope"}
+	ps := Validate(c)
+	mustHave(t, ps, "sec.urlcat_report", "/security/url_categories/report/1")
+	mustHave(t, ps, "sec.duplicate", "/security/url_categories/report/2")
+	mustHave(t, ps, "sec.feed_unknown", "/security/url_categories/report/3")
+	var many []string
+	for i := range 65 {
+		many = append(many, fmt.Sprintf("cat%d", i))
+	}
+	c.Security.URLCategories.Report = many
+	mustHave(t, Validate(c), "sec.urlcat_report_max", "/security/url_categories/report")
+	c.Security.URLCategories.Report = []string{"social_networks", "games"}
+	for _, p := range Validate(c) {
+		if strings.HasPrefix(p.Path, "/security/url_categories") {
+			t.Errorf("valid report categories refused: %+v", p)
+		}
+	}
+}

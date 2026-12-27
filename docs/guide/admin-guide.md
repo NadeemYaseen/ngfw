@@ -1347,6 +1347,13 @@ Raise the limit only if a very large LAN uses the appliance's DNS resolver.
     downloaded. Until a list arrives, the **Web categories** tab shows it as not distributed
     yet; ask your update server's operator to publish it
     (`gencore-release urlcat --category <name>`).
+  - **Categories for reports**, at the bottom of the **Web categories** tab, adds categories
+    only to see them in web activity and reports (9.4), without any rule naming them. They
+    block nothing, in the data plane or the resolver. **Add a common set** adds about twenty
+    everyday kinds (social networks, streaming, shopping, games, webmail, news and so on).
+    **adult** and **porn** are left out of the set because their lists hold millions of domains,
+    but you can add them one by one. Each is a list downloaded daily. Rule and report categories
+    together are at most 64.
 - **Bandwidth**: download and upload limits that allow rules use (7.3, *Limiting bandwidth*).
 
 An object that a rule uses cannot be deleted.
@@ -2128,8 +2135,8 @@ for. Live rates need the data plane with DPI.
 - its **web activity**: the sites it visited, newest first, with their web categories (7.2),
   first and last visit, volume, and how many connections the policy blocked. Search by name or
   pick a category. Sites are known by the name the browser connected to: for HTTPS the page
-  addresses (URLs) are not visible. Categories are recorded for sites visited while an
-  application group names web categories;
+  addresses (URLs) are not visible. A site gets the categories downloaded at the time: those
+  that application groups name and those added for reports (7.2, *Categories for reports*);
 - its **e-mail**: messages it sent over unencrypted SMTP, newest first: sender and recipients
   (the SMTP envelope), subject, attachment names and the mail server. Search by sender,
   recipient or subject. The intrusion detection reads them, so the client's zone needs an IDS
@@ -2174,8 +2181,8 @@ by site name, or narrow to a category, a zone or a user. Click a site to see the
 visited it, with the user signed in on each, linking to the client's page; click a category to
 show only its sites. The figures are counted per hour, so a period starts on the hour, and they
 are kept as long as the hourly summaries (**System › Data retention**, *Summaries*). Sites are
-named as on a client's page (the name the browser connected to); categories are recorded only
-for categories an application group names. The API is `GET /api/v1/analytics/web`.
+named as on a client's page (the name the browser connected to). Categories are those of
+application groups and those added for reports (7.2). The API is `GET /api/v1/analytics/web`.
 
 **Clients › Users** lists the users seen in the period's traffic, with their data volume,
 connections, the addresses they used and their top application. Click a user for their page:

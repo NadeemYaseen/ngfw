@@ -233,14 +233,17 @@ func (m *Manager) archivePath(n string) string { return filepath.Join(m.o.Dir, n
 func (m *Manager) feedPath(n string) string    { return filepath.Join(m.o.Dir, n+".list") }
 func (m *Manager) metaPath(n string) string    { return filepath.Join(m.o.Dir, n+".json") }
 
-// Wanted returns the categories the configuration's app objects name, sorted.
+// Wanted returns the categories the configuration's app objects name and those it reports on
+// (security.url_categories.report, TEL-14), sorted.
 func Wanted(cfg *appconfig.Config) []string {
-	var out []string
-	if cfg == nil || cfg.Policy == nil {
+	if cfg == nil {
 		return nil
 	}
-	for _, a := range cfg.Policy.AppObjects {
-		out = append(out, a.WebCategories...)
+	out := append([]string{}, cfg.Security.URLCategories.Report...)
+	if cfg.Policy != nil {
+		for _, a := range cfg.Policy.AppObjects {
+			out = append(out, a.WebCategories...)
+		}
 	}
 	slices.Sort(out)
 	out = slices.Compact(out)

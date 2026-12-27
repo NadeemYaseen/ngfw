@@ -4,6 +4,9 @@
 
 ### What is new and fixed
 
+- Web categories for reports only (Policy › Objects › Web categories): web activity and
+  reports name sites' categories without a rule blocking them; a common set adds 23 at once.
+
 - Captured sessions keep the name of the capture profile they were captured under, even after
   profiles are added, removed or renamed. Captures made before this release are still listed by
   the current profile at their position.

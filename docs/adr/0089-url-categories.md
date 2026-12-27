@@ -143,3 +143,14 @@ The "offline appliances" step of §5 is built as planned, through the threat fee
 - The manager treats the installed copy as its source: it reads it when the updater reports it
   and checks it every minute (a stat), so a new list is in the database at once. Until the first
   copy arrives, the list's state says which target is missing.
+
+## Addendum 2026-12-27: categories for reports (TEL-14)
+
+Flows are categorised at ingestion with the same database, so web activity and reports named
+only the categories rules used. Firewalls with a vendor database report every site's category.
+With UT1, each category is a list to download, so the administrator chooses them.
+`security.url_categories.report` names categories downloaded for reporting only. The category
+manager wants them alongside the rules' categories (`Wanted`), and they count toward the 64.
+They are never enforced: the data plane matches only the categories rules carry, and the
+resolver blocks only those of deny rules (`DNSCategoryPlan`). The UI offers a common set of
+about twenty everyday categories, leaving out the multi-million-domain `adult` and `porn`.

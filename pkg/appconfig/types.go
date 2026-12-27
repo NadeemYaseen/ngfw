@@ -1254,6 +1254,10 @@ type URLCategories struct {
 	Source string `json:"source,omitempty" jsonschema:"description=Base URL of the category archives (<source><category>.tar.gz); empty = Université Toulouse Capitole (UT1); update-repository = the signed lists from Central or the update server (no Internet access needed)"`
 	// Interval between refreshes; 0 means 24h. UT1 changes daily.
 	Interval Duration `json:"interval,omitempty" jsonschema:"description=Refresh interval (e.g. 24h); minimum 1h"`
+	// Report names categories downloaded for reporting only (TEL-14): flows to their sites are
+	// categorised in web activity and reports though no rule names them. They are not
+	// enforced, in the data plane or the resolver. They count toward the 64 categories.
+	Report []string `json:"report,omitempty" jsonschema:"description=Categories (UT1 list names) to categorise traffic by in web activity and reports\\, without blocking; with the categories app objects name\\, at most 64"`
 }
 
 // URLCategorySourceUpdates takes the lists from the update repository (feeds/urlcat/<category>.tar.gz,

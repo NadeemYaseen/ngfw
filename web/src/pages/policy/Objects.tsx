@@ -118,7 +118,7 @@ export function Objects() {
         {
           id: 'web',
           label: t('policy.webCategories'),
-          content: <WebCategories policy={data.policy} />,
+          content: <WebCategories policy={data.policy} config={data.config} />,
         },
         {
           id: 'sched',

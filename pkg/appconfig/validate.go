@@ -2179,6 +2179,7 @@ func (v *validator) security() {
 	if u := v.c.Security.URLCategories; u.Interval != 0 && u.Interval.Std() < time.Hour {
 		v.err(ptr("security", "url_categories", "interval"), "sec.urlcat_interval", "url_categories interval must be >= 1h")
 	}
+	v.reportCategories()
 	v.customRules()
 	seen = map[string]int{}
 	for i, f := range v.c.Security.Feeds {
@@ -3049,5 +3050,47 @@ func (v *validator) zeek() {
 		if !zones[name] {
 			v.err(ptr("security", "zeek", "zones", i), "sec.zeek_zone", "zone %q is not defined", name)
 		}
+	}
+}
+
+// reportCategories checks security.url_categories.report (TEL-14): valid names, no
+// duplicates, domain feeds that exist, and with the app objects' categories at most 64.
+func (v *validator) reportCategories() {
+	report := v.c.Security.URLCategories.Report
+	if len(report) == 0 {
+		return
+	}
+	domain := map[string]bool{}
+	for _, f := range v.c.Security.Feeds {
+		if f.Type == "domain" && !f.Disabled {
+			domain[f.Name] = true
+		}
+	}
+	all := map[string]bool{}
+	if v.c.Policy != nil {
+		for _, a := range v.c.Policy.AppObjects {
+			for _, w := range a.WebCategories {
+				all[w] = true
+			}
+		}
+	}
+	seen := map[string]bool{}
+	for i, w := range report {
+		p := ptr("security", "url_categories", "report", i)
+		switch {
+		case !policy.ValidWebCategory(w):
+			v.err(p, "sec.urlcat_report", "report category %q: a UT1 list name (lower-case letters, digits, '_' and '-')", w)
+		case seen[w]:
+			v.err(p, "sec.duplicate", "report category %q listed twice", w)
+		default:
+			if n, ok := urlcat.FeedOf(w); ok && !domain[n] {
+				v.err(p, "sec.feed_unknown", "report category %q needs an enabled domain feed %q in security.feeds", w, n)
+			}
+		}
+		seen[w] = true
+		all[w] = true
+	}
+	if len(all) > policy.MaxWebCategories {
+		v.err(ptr("security", "url_categories", "report"), "sec.urlcat_report_max", "app objects and reporting name %d web categories together; at most %d can be used", len(all), policy.MaxWebCategories)
 	}
 }

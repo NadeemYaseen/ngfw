@@ -1157,3 +1157,6 @@ func parsePort(s string) (uint16, error) {
 	}
 	return uint16(n), nil
 }
+
+// ValidWebCategory reports whether s is a web category name (a UT1 list or feed-<name>).
+func ValidWebCategory(s string) bool { return webCategoryRe.MatchString(s) }

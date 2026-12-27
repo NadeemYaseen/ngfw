@@ -46,6 +46,11 @@ Update at the end of every working session. Newest entry first.
   errors, template IDs, clock drift, the walker being disabled. Next: find whether stock
   flowprobe does it too (IPv4 only, no patch 0015), then the flow table and timer handling
   (`flowprobe_clear_state_if_index` stops timers that may have expired).
+- **TEL-14 done: categories for reports** (ADR-0089 addendum): `security.url_categories.report`
+  adds categories to the downloaded database for web activity and reports only (never
+  enforced: gdpi matches only rules' categories, the resolver only deny rules'), validated with
+  the rules' categories to at most 64. The Web categories tab adds them one by one or as a
+  common set of 23. Counts: 92 done, 54 doing, 73 left.
 - **CAP-01 finding fixed:** captured sessions keep the profile name they were captured under
   (segment summary field `profile`, used by the capture list and the index rows); older
   segments fall back to the current name at the index. CAP-01 still waits for its IPv6 lab

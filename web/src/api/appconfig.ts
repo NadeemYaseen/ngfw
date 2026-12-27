@@ -553,6 +553,8 @@ export interface ApplianceConfig {
     capture_encrypt?: boolean
     /** Control-plane policing (ADR-0041); on by default at 10000 pps. */
     control_plane?: { disabled?: boolean; rate_pps?: number }
+    /** URL category lists (ADR-0089); report: categories for web activity only (TEL-14). */
+    url_categories?: { source?: string; interval?: string; report?: string[] }
     /** Deep packet inspection: off switch and custom applications (ADR-0120). */
     dpi?: { disabled?: boolean; custom_apps?: CustomApp[] }
     [k: string]: unknown
