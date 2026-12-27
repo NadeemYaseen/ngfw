@@ -2,6 +2,8 @@ module github.com/gencore/ngfw
 
 go 1.27.0
 
+toolchain go1.27.5
+
 require (
 	github.com/coder/websocket v1.8.15
 	github.com/coreos/go-oidc/v3 v3.21.0
