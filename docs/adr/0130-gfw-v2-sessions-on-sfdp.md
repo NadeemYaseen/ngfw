@@ -270,3 +270,10 @@ while the session table and the session API (FW-05) use the SFDP session id. The
 
 Test `TestLiveSessionIDs`: in shadow mode a flow's gdpi id equals its gfw v2 session id; with
 engine v1 the id is odd.
+
+**Found by the first CI live run with the change (same day).** The test failed: gdpi used its
+own id, and `show gdpi` said "gfw plugin not loaded". VPP builds plugins with hidden
+visibility, so `dlsym` cannot see a function another plugin did not export. The function is now
+`__clib_export`. The plugin build (`Dockerfile.plugins`) checks with `nm -D` that every symbol
+resolved this way is exported, so a hidden one fails the build instead of degrading silently.
+The test passes on a dev VPP with the rebuilt plugins.

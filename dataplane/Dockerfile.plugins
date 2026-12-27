@@ -40,6 +40,13 @@ RUN cmake -S /src/plugins -B /build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_
  && DESTDIR=/stage/gdpi cmake --install /build --component gencore-vpp-plugin-gdpi \
  && DESTDIR=/stage/gsteer cmake --install /build --component gencore-vpp-plugin-gsteer \
  && DESTDIR=/stage/gshape cmake --install /build --component gencore-vpp-plugin-gshape
+# Symbols one plugin resolves in another with vlib_get_plugin_symbol (dlsym) must be exported:
+# plugins build with hidden visibility, and a hidden one makes the lookup fail at run time only
+# (FW-08: gdpi uses gfw_v2_buffer_session_id; it needs __clib_export).
+RUN for sym in gfw_plugin.so:gfw_v2_buffer_session_id; do \
+      so=$(find /stage -name "${sym%%:*}" | head -1); \
+      nm -D --defined-only "$so" | grep -qw "${sym#*:}" || { echo "${sym#*:} is not exported by $so" >&2; exit 1; }; \
+    done
 
 # Packages. libndpi ships the LGPL text, where its exact upstream source is, and Gencore's changes
 # to it (LGPL-3.0 §4: prepare.sh and configure.sh, which remove the dual-licensed files and set

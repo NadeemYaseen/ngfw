@@ -72,8 +72,9 @@ Update at the end of every working session. Newest entry first.
 - CEN-05 S3-compatible artefact store (ADR-0163): release artefacts in a bucket instead of a
   shared volume; minio-go registered.
 - FW-08 session id in flow records (ADR-0130 addendum): gdpi keys flows gfw v2 judged by the
-  SFDP session id; gdpi's own ids are odd. Syntax-checked against the 26.10 headers; the CI
-  dataplane build and `TestLiveSessionIDs` are to run.
+  SFDP session id; gdpi's own ids are odd. The first CI live run failed `TestLiveSessionIDs`:
+  the function was not exported (hidden visibility), so gdpi's lookup found nothing. It is now
+  `__clib_export`, the plugin build checks the export, and the test passes on a local dev VPP.
 - CEN-06 done (ADR-0164): optional NATS JetStream buffer between the ingest gateway and
   ClickHouse (bounded work-queue stream, content-derived ids and insert deduplication tokens,
   writers on every replica, per-message rejection; Helm `ingest.nats.*`). The benchmark is

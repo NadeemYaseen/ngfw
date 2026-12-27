@@ -1993,7 +1993,9 @@ VLIB_INIT_FUNCTION (gfw_v2_init);
  * is that connection. The record and session belong to SFDP's owning thread, which may be
  * another one: the session id is read before and after the checks, and a session freed or
  * reused meanwhile gives 0. */
-u64
+/* __clib_export: plugins are built with hidden visibility, and gdpi resolves this symbol with
+ * vlib_get_plugin_symbol (dlsym), which sees only exported symbols. */
+__clib_export u64
 gfw_v2_buffer_session_id (vlib_buffer_t *b, u8 is_ip6, u8 proto, u16 sport, u16 dport)
 {
   gfw_v2_main_t *vm2 = &gfw_v2_main;
