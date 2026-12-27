@@ -100,6 +100,43 @@ func TestURLCategoryInstaller(t *testing.T) {
 	}
 }
 
+// TestDomainFeedInstaller (ADR-0148): feeds/domains/<name>.txt goes to the URL category manager
+// as the category feed-<name>, checked with the feed parser; only feeds it takes from the
+// repository are wanted, and the IP feed installer never sees them.
+func TestDomainFeedInstaller(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "download")
+	var got []string
+	inst := Feeds{Dir: filepath.Join(dir, "feeds"), URLCategories: &URLCategories{
+		Dir: filepath.Join(dir, "urlcat"), Wants: func(c string) bool { return c == "feed-malware" },
+		OnInstalled: func(c string) { got = append(got, c) },
+	}}
+	ctx := context.Background()
+	if !inst.Wants("feeds/domains/malware.txt") || inst.Wants("feeds/domains/other.txt") || inst.Wants("feeds/domains/Bad.Name.txt") {
+		t.Fatal("Wants")
+	}
+	if (Feeds{}).Wants("feeds/domains/malware.txt") {
+		t.Fatal("a domain feed wanted without a URL category manager (it would reach the IP parser)")
+	}
+	if err := os.WriteFile(src, []byte("c2.example\nphish.example\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := inst.Install(ctx, src, Target{Path: "feeds/domains/malware.txt"}); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "urlcat", "feed-malware.list")); err != nil || string(b) != "c2.example\nphish.example\n" || len(got) != 1 || got[0] != "feed-malware" {
+		t.Fatalf("not installed: %q %v %v", b, err, got)
+	}
+	// No domain in it: refused, the copy stays.
+	_ = os.WriteFile(src, []byte("# nothing\n192.0.2.1\n"), 0o600)
+	if _, err := inst.Install(ctx, src, Target{Path: "feeds/domains/malware.txt"}); err == nil {
+		t.Fatal("a list without domains installed")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "feeds", "malware.txt")); !os.IsNotExist(err) {
+		t.Fatal("the domain feed reached the IP feed directory")
+	}
+}
+
 func TestRulesetsInstaller(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "download")

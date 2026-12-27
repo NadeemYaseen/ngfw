@@ -180,17 +180,22 @@ type Feeds struct {
 	URLCategories *URLCategories
 }
 
-// Wants implements Wanter: every threat feed; a URL category list when the appliance uses it.
+// Wants implements Wanter: every IP threat feed; a URL category list or a domain feed when the
+// appliance uses it from the repository.
 func (f Feeds) Wants(p string) bool {
-	if cat, ok := urlCategoryOf(p); ok {
+	cat, ok := urlCategoryOf(p)
+	if !ok {
+		cat, ok = domainFeedOf(p)
+	}
+	if ok {
 		return f.URLCategories != nil && f.URLCategories.Wants != nil && f.URLCategories.Wants(cat)
 	}
-	return !strings.HasPrefix(p, URLCategoryPrefix)
+	return !strings.HasPrefix(p, URLCategoryPrefix) && !strings.HasPrefix(p, DomainFeedPrefix)
 }
 
 // Install implements Installer.
 func (f Feeds) Install(ctx context.Context, file string, t Target) (bool, error) {
-	if strings.HasPrefix(t.Path, URLCategoryPrefix) {
+	if strings.HasPrefix(t.Path, URLCategoryPrefix) || strings.HasPrefix(t.Path, DomainFeedPrefix) {
 		if f.URLCategories == nil {
 			return false, fmt.Errorf("%s: this appliance takes no URL category lists", t.Path)
 		}
@@ -235,6 +240,23 @@ type URLCategories struct {
 // URLCategoryPrefix starts the target paths of URL category lists in the feeds class.
 const URLCategoryPrefix = "feeds/urlcat/"
 
+// DomainFeedPrefix starts the target paths of domain feeds (feeds/domains/<name>.txt, ADR-0148):
+// the URL category manager uses them as the category feed-<name>.
+const DomainFeedPrefix = "feeds/domains/"
+
+// domainFeedOf returns the category of a domain feed target.
+func domainFeedOf(p string) (string, bool) {
+	rest, ok := strings.CutPrefix(p, DomainFeedPrefix)
+	if !ok {
+		return "", false
+	}
+	name, ok := strings.CutSuffix(rest, ".txt")
+	if !ok || !urlcat.FeedNameRe.MatchString(name) {
+		return "", false
+	}
+	return urlcat.FeedCategory(name), true
+}
+
 func urlCategoryOf(p string) (string, bool) {
 	rest, ok := strings.CutPrefix(p, URLCategoryPrefix)
 	if !ok {
@@ -247,18 +269,25 @@ func urlCategoryOf(p string) (string, bool) {
 	return name, true
 }
 
-// Install implements Installer.
+// Install implements Installer: a UT1 archive, or a domain feed's list (stored as
+// <category>.list).
 func (u URLCategories) Install(_ context.Context, file string, t Target) (bool, error) {
 	name, ok := urlCategoryOf(t.Path)
+	scan, dst := urlcat.ScanUT1, name+".tar.gz"
 	if !ok {
-		return false, fmt.Errorf("URL category target %q is not %s<category>.tar.gz", t.Path, URLCategoryPrefix)
+		if name, ok = domainFeedOf(t.Path); ok {
+			scan, dst = urlcat.ScanFeed, name+".list"
+		}
+	}
+	if !ok {
+		return false, fmt.Errorf("URL category target %q is not %s<category>.tar.gz or %s<feed>.txt", t.Path, URLCategoryPrefix, DomainFeedPrefix)
 	}
 	f, err := os.Open(file)
 	if err != nil {
 		return false, err
 	}
 	n := 0
-	err = urlcat.ScanUT1(f, func(string) { n++ })
+	err = scan(f, func(string) { n++ })
 	_ = f.Close()
 	if err == nil && n == 0 {
 		err = errors.New("the list has no domains")
@@ -269,7 +298,7 @@ func (u URLCategories) Install(_ context.Context, file string, t Target) (bool, 
 	if err := os.MkdirAll(u.Dir, 0o750); err != nil {
 		return false, err
 	}
-	if err := copyAtomic(file, filepath.Join(u.Dir, name+".tar.gz")); err != nil {
+	if err := copyAtomic(file, filepath.Join(u.Dir, dst)); err != nil {
 		return false, err
 	}
 	if u.OnInstalled != nil {

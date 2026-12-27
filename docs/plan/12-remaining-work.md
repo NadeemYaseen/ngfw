@@ -158,7 +158,7 @@ has not started.
 | TEL-07 | Client analytics | doing | M | Classification in the clients list; DHCP option rules (DPI-08); OUI makers (Q22) |
 | TEL-14 | Web and e-mail activity | doing | M | Fleet-wide web report; unlisted categories (e-mail metadata done 2026-12-26) |
 | ENG-04 | Unbound renderer | doing | M | dnstap (per-zone feeds done 2026-12-26) |
-| ENG-05 | Threat feed pipeline | doing | M | Domain feeds through Central (domain feeds with a URL built 2026-12-26); Tor exits after licence check; production feeds key (SEC-02) |
+| ENG-05 | Threat feed pipeline | doing | M | Tor exits after licence check; production feeds key (SEC-02) (domain feeds done 2026-12-27) |
 | AGT-07 | Central link | doing | M | gRPC stream for commands; lower push latency |
 | UI-06 | Explorers | doing | L | Saved views shared across browsers |
 | UI-08 | Central mode UI | doing | XL | Form-based policy editing in Central |

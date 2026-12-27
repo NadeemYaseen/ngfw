@@ -1483,7 +1483,7 @@
   "policy.domainFeedUnused": "not used by an app object",
   "policy.domainFeedOption": "domain threat feed {name}",
   "policy.domainFeedNameHint": "Lower-case letters, digits, _ and -, up to 26. App objects name the feed as the web category feed-<name>.",
-  "policy.domainFeedUrlHint": "An https:// list of domains: one per line, a hosts file (0.0.0.0 example.com) or Adblock rules (||example.com^). A deny rule with an app object naming feed-<name> blocks these sites and their subdomains by TLS name, HTTP host and, for clients of the DNS resolver, by DNS.",
+  "policy.domainFeedUrlHint": "An https:// list of domains: one per line, a hosts file (0.0.0.0 example.com) or Adblock rules (||example.com^). A deny rule with an app object naming feed-<name> blocks these sites and their subdomains by TLS name, HTTP host and, for clients of the DNS resolver, by DNS. Empty: the list comes with Gencore's signed updates (Central or the update server).",
   "policy.threatFeedFromUpdates": "From Gencore updates",
   "policy.threatFeedUnused": "not used by an address object",
   "policy.threatFeedStale": "Last good list",

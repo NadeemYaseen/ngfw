@@ -44,7 +44,7 @@ func TestRefreshRulesets(t *testing.T) {
 	defer srv.Close()
 	ctx := context.Background()
 	now := time.Date(2026, 12, 24, 4, 0, 0, 0, time.UTC)
-	feeds := []feedSource{{"local", srv.URL + "/local.rules"}}
+	feeds := []feedSource{{name: "local", url: srv.URL + "/local.rules"}}
 	var out bytes.Buffer
 	if err := refreshRulesets(ctx, repo, feeds, srv.Client(), now, 72*time.Hour, &out); err != nil {
 		t.Fatal(err, out.String())
@@ -55,7 +55,7 @@ func TestRefreshRulesets(t *testing.T) {
 	}
 	// Unchanged; a page that is not rules keeps the last signed copy and fails.
 	out.Reset()
-	err = refreshRulesets(ctx, repo, append(feeds, feedSource{"et", srv.URL + "/html"}), srv.Client(), now.Add(time.Hour), 72*time.Hour, &out)
+	err = refreshRulesets(ctx, repo, append(feeds, feedSource{name: "et", url: srv.URL + "/html"}), srv.Client(), now.Add(time.Hour), 72*time.Hour, &out)
 	if err == nil || !strings.Contains(out.String(), "local: unchanged") || !strings.Contains(out.String(), "et: kept the last signed ruleset") {
 		t.Fatalf("second run: %v\n%s", err, out.String())
 	}

@@ -243,8 +243,7 @@ function ThreatFeedDialog({
   const { save, busy, error } = useSave(onClose)
   const dup = names.includes(name)
   const domain = type === 'domain'
-  // Domain feeds are not distributed by Central yet: they need a URL.
-  const urlOk = (url === '' && !domain) || /^https:\/\/\S+$/.test(url)
+  const urlOk = url === '' || /^https:\/\/\S+$/.test(url)
   const ivOk = interval === '' || DURATION_RE.test(interval)
   const nameOk = (domain ? DOMAIN_FEED_NAME_RE : FEED_NAME_RE).test(name)
   const ok = nameOk && !dup && urlOk && ivOk

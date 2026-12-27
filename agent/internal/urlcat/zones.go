@@ -121,7 +121,7 @@ func (m *Manager) writeZone(cat string, withList bool) error {
 	fmt.Fprintf(bw, "$ORIGIN %s.cat.gencore.\n$TTL 300\n@ SOA localhost. hostmaster.localhost. 1 3600 600 86400 300\n@ NS localhost.\n", cat)
 	if withList {
 		m.mu.Lock()
-		feed := m.cats[cat] != nil && m.cats[cat].feedURL != ""
+		feed := m.cats[cat] != nil && m.cats[cat].feed
 		m.mu.Unlock()
 		err := m.scan(cat, feed, func(d string) {
 			fmt.Fprintf(bw, "%s CNAME .\n*.%s CNAME .\n", d, d)

@@ -10,17 +10,36 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/gencore/ngfw/pkg/feedlist"
 	"github.com/gencore/ngfw/pkg/tufrepo"
+	"github.com/gencore/ngfw/pkg/urlcat"
 )
 
 // feedFlag collects --feed name=https://... values.
 type feedFlag []feedSource
 
-type feedSource struct{ name, url string }
+type feedSource struct {
+	name, url string
+	domain    bool // a domain feed (ADR-0148): feeds/domains/<name>.txt
+}
+
+// domainFeedFlag collects --domain-feed name=https://... values.
+type domainFeedFlag struct{ feeds *feedFlag }
+
+func (f domainFeedFlag) String() string { return "" }
+
+func (f domainFeedFlag) Set(v string) error {
+	name, url, ok := strings.Cut(v, "=")
+	if !ok || !urlcat.FeedNameRe.MatchString(name) || !strings.HasPrefix(url, "https://") {
+		return errors.New("--domain-feed takes name=https://url (name: lower-case letters, digits, '_', '-', up to 26)")
+	}
+	*f.feeds = append(*f.feeds, feedSource{name: name, url: url, domain: true})
+	return nil
+}
 
 var feedNameRe = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,64}$`)
 
@@ -31,7 +50,7 @@ func (f *feedFlag) Set(v string) error {
 	if !ok || !feedNameRe.MatchString(name) || !strings.HasPrefix(url, "https://") {
 		return errors.New("--feed takes name=https://url (name: letters, digits, '.', '_', '-')")
 	}
-	*f = append(*f, feedSource{name, url})
+	*f = append(*f, feedSource{name: name, url: url})
 	return nil
 }
 
@@ -43,7 +62,7 @@ func (f *feedFlag) Set(v string) error {
 // alerting.
 func refreshFeeds(ctx context.Context, repoDir string, feeds []feedSource, client *http.Client, now time.Time, resignBefore time.Duration, stdout io.Writer) error {
 	if len(feeds) == 0 {
-		return errors.New("name at least one --feed name=https://url")
+		return errors.New("name at least one --feed or --domain-feed name=https://url")
 	}
 	r, err := tufrepo.Open(repoDir)
 	if err != nil {
@@ -52,17 +71,20 @@ func refreshFeeds(ctx context.Context, repoDir string, feeds []feedSource, clien
 	var failed []string
 	changed := false
 	for _, f := range feeds {
-		nets, err := fetchNormalised(ctx, client, f.url)
+		normalise, path, unit := fetchNormalised, "feeds/"+f.name+".txt", "networks"
+		if f.domain {
+			normalise, path, unit = fetchDomains, "feeds/domains/"+f.name+".txt", "domains"
+		}
+		nets, err := normalise(ctx, client, f.url)
 		if err != nil {
 			failed = append(failed, fmt.Sprintf("%s: %v", f.name, err))
 			fmt.Fprintf(stdout, "%s: kept the last signed list (%v)\n", f.name, err)
 			continue
 		}
-		path := "feeds/" + f.name + ".txt"
-		dest := filepath.Join(repoDir, "targets", "feeds", f.name+".txt")
+		dest := filepath.Join(repoDir, "targets", filepath.FromSlash(path))
 		if old, err := os.ReadFile(dest); err == nil && bytes.Equal(old, nets) {
 			if _, signed := r.Delegated[tufrepo.ClassFeeds].Signed.Targets[path]; signed {
-				fmt.Fprintf(stdout, "%s: unchanged (%d networks)\n", f.name, bytes.Count(nets, []byte("\n")))
+				fmt.Fprintf(stdout, "%s: unchanged (%d %s)\n", f.name, bytes.Count(nets, []byte("\n")), unit)
 				continue
 			}
 		}
@@ -78,7 +100,7 @@ func refreshFeeds(ctx context.Context, repoDir string, feeds []feedSource, clien
 			return fmt.Errorf("%s: %w", f.name, err)
 		}
 		changed = true
-		fmt.Fprintf(stdout, "%s: signed version %s (%d networks)\n", f.name, version, bytes.Count(nets, []byte("\n")))
+		fmt.Fprintf(stdout, "%s: signed version %s (%d %s)\n", f.name, version, bytes.Count(nets, []byte("\n")), unit)
 	}
 	if !changed && r.Delegated[tufrepo.ClassFeeds].Signed.Expires.Before(now.Add(resignBefore)) {
 		if err := r.Resign(tufrepo.ClassFeeds); err != nil {
@@ -104,6 +126,25 @@ func fetchNormalised(ctx context.Context, client *http.Client, url string) ([]by
 		return nil, err
 	}
 	return feedlist.Format(ps), nil
+}
+
+// fetchDomains downloads a domain list and returns it as appliances read it (ADR-0148): one
+// domain per line, sorted, without duplicates, read with the appliances' parser.
+func fetchDomains(ctx context.Context, client *http.Client, url string) ([]byte, error) {
+	body, err := fetchFeed(ctx, client, url)
+	if err != nil {
+		return nil, err
+	}
+	var ds []string
+	if err := urlcat.ScanFeed(bytes.NewReader(body), func(d string) { ds = append(ds, d) }); err != nil {
+		return nil, err
+	}
+	if len(ds) == 0 {
+		return nil, errors.New("the list has no domains")
+	}
+	slices.Sort(ds)
+	ds = slices.Compact(ds)
+	return []byte(strings.Join(ds, "\n") + "\n"), nil
 }
 
 func fetchFeed(ctx context.Context, client *http.Client, url string) ([]byte, error) {

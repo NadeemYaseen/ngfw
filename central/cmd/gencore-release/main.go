@@ -11,7 +11,7 @@
 //	gencore-release rotate-online --repo DIR --online-key new-key.json
 //	gencore-release publish  --repo DIR --central https://central:8080   (token: GENCORE_RELEASE_TOKEN or --token-file)
 //	gencore-release list     --repo DIR
-//	gencore-release feeds    --repo DIR --feed feodo=https://feodotracker.abuse.ch/downloads/ipblocklist_recommended.txt [--feed ...]
+//	gencore-release feeds    --repo DIR --feed feodo=https://feodotracker.abuse.ch/downloads/ipblocklist_recommended.txt [--feed ...] [--domain-feed name=https://... ...]
 //	gencore-release urlcat   --repo DIR --category gambling,adult [--source https://mirror/]
 //	gencore-release rulesets --repo DIR --ruleset et-open=https://rules.emergingthreats.net/open/suricata-8.0/emerging.rules.tar.gz
 //
@@ -137,7 +137,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		err = publish(ctx, &client{base: strings.TrimRight(*centralURL, "/"), token: token, http: &http.Client{}}, *repoDir, stdout)
 	case "feeds":
 		var feeds feedFlag
-		fs.Var(&feeds, "feed", "name=https://url of a threat feed (repeatable)")
+		fs.Var(&feeds, "feed", "name=https://url of an IP threat feed (repeatable)")
+		fs.Var(domainFeedFlag{&feeds}, "domain-feed", "name=https://url of a domain threat feed, signed as feeds/domains/<name>.txt (repeatable)")
 		if fs.Parse(args[1:]) != nil {
 			return 2
 		}

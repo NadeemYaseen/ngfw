@@ -1263,8 +1263,8 @@ Raise the limit only if a very large LAN uses the appliance's DNS resolver.
   file (`0.0.0.0 example.com`) or Adblock rules (`||example.com^`). Name it in an
   application group as the web category `feed-<name>` (the dialog offers it), and use the group
   in a deny rule. Like a web category, it blocks the listed sites and their subdomains by TLS
-  name and HTTP host, and by DNS for clients of the appliance's resolver. Domain feeds need a
-  URL; they are not distributed through Gencore updates yet.
+  name and HTTP host, and by DNS for clients of the appliance's resolver. Without a URL, a
+  domain feed's list comes with Gencore's signed updates (Central or the update server).
 
   How the appliance handles feeds:
   - It applies each change to the list without a commit.

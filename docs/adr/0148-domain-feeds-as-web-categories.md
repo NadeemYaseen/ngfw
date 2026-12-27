@@ -59,3 +59,20 @@ How others use domain feeds:
   clients that use another resolver or DoH, and it adds a second model beside the rules.
 - **Feeds in their own gdpi table.** Rejected: the category database already does the
   matching, and its limits and status apply unchanged.
+
+## Addendum 2026-12-27: domain feeds through the update repository
+
+A domain feed without a URL takes its list from the signed update repository, as IP feeds do
+(ADR-0088 §3). This is for appliances without Internet access.
+
+- **Publisher:** `gencore-release feeds --domain-feed name=https://…` fetches the list and
+  reads it with the appliances' parser (`urlcat.ScanFeed`). It signs the list as
+  `feeds/domains/<name>.txt` in the feeds delegation: one domain per line, sorted, without
+  duplicates. A list without domains counts as a broken source and is not signed.
+- **Updater:** it hands `feeds/domains/` targets to the URL category manager, only for feeds the
+  appliance takes from the repository. It checks each list with the same parser and stores it
+  as `<category>.list`. The IP feed installer never sees them.
+- **Appliance:** the manager reads the installed copy, as it does with UT1 lists from the
+  repository. Until the copy arrives, the category's error names the target it waits for.
+
+The consequence above that domain feeds without a URL are not built no longer holds.

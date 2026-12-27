@@ -973,10 +973,10 @@ describe('Policy pages', () => {
     await user.selectOptions(within(dialog).getByLabelText('Type'), 'domain')
     const saveBtn = within(dialog).getByRole('button', { name: 'Save to candidate' })
     await user.type(within(dialog).getByLabelText('Name'), 'Malware')
-    expect(saveBtn).toBeDisabled() // lower case only, and a URL is needed
+    expect(saveBtn).toBeDisabled() // lower case only
     await user.clear(within(dialog).getByLabelText('Name'))
     await user.type(within(dialog).getByLabelText('Name'), 'malware')
-    expect(saveBtn).toBeDisabled()
+    expect(saveBtn).toBeEnabled() // without a URL: from Gencore's signed updates
     await user.type(within(dialog).getByLabelText('URL'), 'https://lists.example/malware.txt')
     await user.click(saveBtn)
     await waitFor(() => expect(patches).toHaveLength(1))

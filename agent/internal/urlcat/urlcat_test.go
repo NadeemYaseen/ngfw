@@ -300,3 +300,38 @@ func TestManagerDomainFeed(t *testing.T) {
 		t.Error("the updater is asked for a feed's list")
 	}
 }
+
+// TestManagerDomainFeedFromUpdates (ADR-0148): a domain feed without a URL reads the copy the
+// updater installed; until then it says which target it waits for; the updater is asked for it.
+func TestManagerDomainFeedFromUpdates(t *testing.T) {
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	dir := t.TempDir()
+	cfg := config("", "feed-malware")
+	cfg.Security.Feeds = []appconfig.Feed{{Name: "malware", Type: "domain"}}
+	m := New(Options{Dir: dir, Now: func() time.Time { return now }, Config: func() *appconfig.Config { return cfg }})
+	step := func() {
+		m.Set(cfg)
+		m.refreshDue(context.Background())
+		m.rebuildIfDirty()
+	}
+	step()
+	if st, _ := m.Status(); len(st) != 1 || !strings.Contains(st[0].Error, "feeds/domains/malware.txt") {
+		t.Fatalf("before the updater: %+v", st)
+	}
+	if !m.Wants("feed-malware") || m.Wants("gambling") {
+		t.Fatal("Wants")
+	}
+	if err := os.MkdirAll(m.UpdateDir(), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(m.UpdateDir(), "feed-malware.list"), []byte("c2.example\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m.Installed("feed-malware")
+	now = now.Add(time.Second)
+	step()
+	path, id := m.Current()
+	if id == 0 || !slices.Equal(lookup(t, path, "x.c2.example"), []string{"feed-malware"}) {
+		t.Fatalf("not built from the installed copy: %q %x", path, id)
+	}
+}

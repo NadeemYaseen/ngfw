@@ -62,8 +62,10 @@ type category struct {
 	err      string
 	next     time.Time
 	have     bool // a cached archive exists
-	// feedURL is set for a domain feed's category (ADR-0148): its list comes from there, every
-	// feedEvery, instead of the category source.
+	// feed marks a domain feed's category (ADR-0148): its list comes from feedURL, every
+	// feedEvery, instead of the category source; without a URL from the update repository
+	// (feeds/domains/<name>.txt).
+	feed      bool
 	feedURL   string
 	feedEvery time.Duration
 }
@@ -71,14 +73,14 @@ type category struct {
 // FeedInterval is a domain feed's refresh interval when it sets none, as for IP feeds.
 const FeedInterval = time.Hour
 
-// domainFeeds maps the categories of the enabled domain feeds with a URL to their feed.
+// domainFeeds maps the categories of the enabled domain feeds to their feed.
 func domainFeeds(cfg *appconfig.Config) map[string]appconfig.Feed {
 	out := map[string]appconfig.Feed{}
 	if cfg == nil {
 		return out
 	}
 	for _, f := range cfg.Security.Feeds {
-		if f.Type == "domain" && !f.Disabled && f.URL != "" && urlcat.FeedNameRe.MatchString(f.Name) {
+		if f.Type == "domain" && !f.Disabled && urlcat.FeedNameRe.MatchString(f.Name) {
 			out[urlcat.FeedCategory(f.Name)] = f
 		}
 	}
@@ -87,11 +89,17 @@ func domainFeeds(cfg *appconfig.Config) map[string]appconfig.Feed {
 
 // src is where a category's list comes from. m.mu is held.
 func (m *Manager) src(c *category) string {
-	if c.feedURL != "" {
+	switch {
+	case c.feed && c.feedURL == "":
+		return appconfig.URLCategorySourceUpdates
+	case c.feed:
 		return c.feedURL
 	}
 	return m.source
 }
+
+// DomainFeedTarget is a domain feed's target in the update repository (ADR-0148).
+func DomainFeedTarget(feed string) string { return "feeds/domains/" + feed + ".txt" }
 
 // scan reads the domains of a category's cached list.
 func (m *Manager) scan(name string, feed bool, fn func(string)) error {
@@ -261,7 +269,7 @@ func (m *Manager) Set(cfg *appconfig.Config) {
 	if source != m.source {
 		// Another source: its archives are other files, fetch them again.
 		for _, c := range m.cats {
-			if c.feedURL == "" {
+			if !c.feed {
 				c.next = time.Time{}
 			}
 		}
@@ -270,7 +278,8 @@ func (m *Manager) Set(cfg *appconfig.Config) {
 	for n, c := range m.cats {
 		// A category no longer used, or a feed whose URL changed (or that is gone): forgotten,
 		// and read again below from its own state.
-		if !slices.Contains(want, n) || c.feedURL != feeds[n].URL {
+		f, isFeed := feeds[n]
+		if !slices.Contains(want, n) || c.feed != isFeed || c.feedURL != f.URL {
 			delete(m.cats, n)
 		}
 	}
@@ -284,8 +293,8 @@ func (m *Manager) Set(cfg *appconfig.Config) {
 		c := &category{name: n}
 		src, path, every := source, m.archivePath(n), every
 		if f, ok := feeds[n]; ok {
-			c.feedURL, c.feedEvery = f.URL, feedEvery(f)
-			src, path, every = f.URL, m.feedPath(n), c.feedEvery
+			c.feed, c.feedURL, c.feedEvery = true, f.URL, feedEvery(f)
+			src, path, every = m.src(c), m.feedPath(n), c.feedEvery
 		}
 		var md meta
 		if b, err := os.ReadFile(m.metaPath(n)); err == nil && json.Unmarshal(b, &md) == nil {
@@ -294,7 +303,7 @@ func (m *Manager) Set(cfg *appconfig.Config) {
 				if md.Source == src {
 					c.modified = md.Modified
 					c.next = md.Checked.Add(every)
-					if c.feedURL == "" && source == appconfig.URLCategorySourceUpdates {
+					if src == appconfig.URLCategorySourceUpdates {
 						c.next = time.Time{} // only a stat of the installed copy
 					}
 				}
@@ -428,7 +437,7 @@ func (m *Manager) fetch(ctx context.Context, name string) {
 		m.mu.Unlock()
 		return
 	}
-	source, every, modified, feed := m.src(c), m.every, c.modified, c.feedURL != ""
+	source, every, modified, feed := m.src(c), m.every, c.modified, c.feed
 	if feed {
 		every = c.feedEvery
 	}
@@ -438,10 +447,10 @@ func (m *Manager) fetch(ctx context.Context, name string) {
 	var newModified string
 	var notModified bool
 	var err error
-	local := !feed && source == appconfig.URLCategorySourceUpdates
+	local := source == appconfig.URLCategorySourceUpdates
 	switch {
 	case local:
-		body, newModified, notModified, err = m.readUpdate(name, modified)
+		body, newModified, notModified, err = m.readUpdate(name, feed, modified)
 	case feed:
 		body, newModified, notModified, err = m.download(ctx, source, modified)
 	default:
@@ -497,7 +506,7 @@ func (m *Manager) Wants(category string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	c := m.cats[category]
-	return m.source == appconfig.URLCategorySourceUpdates && c != nil && c.feedURL == ""
+	return c != nil && m.src(c) == appconfig.URLCategorySourceUpdates
 }
 
 // Installed is the updater's report that a category's copy was replaced: it is read now.
@@ -515,11 +524,15 @@ func (m *Manager) UpdateDir() string { return filepath.Join(m.o.Dir, "update") }
 
 // readUpdate takes a category's list as the updater installed it; its modification time and
 // size stand in for Last-Modified.
-func (m *Manager) readUpdate(name, modified string) (body []byte, newModified string, notModified bool, err error) {
-	p := filepath.Join(m.UpdateDir(), name+".tar.gz")
+func (m *Manager) readUpdate(name string, feed bool, modified string) (body []byte, newModified string, notModified bool, err error) {
+	p, target := filepath.Join(m.UpdateDir(), name+".tar.gz"), "feeds/urlcat/"+name+".tar.gz"
+	if feed {
+		f, _ := urlcat.FeedOf(name)
+		p, target = filepath.Join(m.UpdateDir(), name+".list"), DomainFeedTarget(f)
+	}
 	st, err := os.Stat(p)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, "", false, fmt.Errorf("not distributed by the update repository yet (target feeds/urlcat/%s.tar.gz)", name)
+		return nil, "", false, fmt.Errorf("not distributed by the update repository yet (target %s)", target)
 	}
 	if err != nil {
 		return nil, "", false, err
@@ -582,7 +595,7 @@ func (m *Manager) rebuildIfDirty() bool {
 	feeds := map[string]bool{}
 	for _, n := range names {
 		mods[n] = m.cats[n].modified
-		feeds[n] = m.cats[n].feedURL != ""
+		feeds[n] = m.cats[n].feed
 	}
 	m.mu.Unlock()
 

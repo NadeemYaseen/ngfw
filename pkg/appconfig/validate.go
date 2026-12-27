@@ -2158,9 +2158,6 @@ func (v *validator) security() {
 			if !urlcat.FeedNameRe.MatchString(f.Name) {
 				v.err(fp+"/name", "sec.feed_name", "domain feed name %q: lower-case letters, digits, '_' and '-', up to 26, starting with a letter or digit", f.Name)
 			}
-			if f.URL == "" {
-				v.err(fp+"/url", "sec.feed_url_required", "domain feed %q needs a URL (domain feeds are not distributed by Central yet)", f.Name)
-			}
 		case "url":
 			if !f.Disabled {
 				v.warn(fp+"/type", "sec.feed_unused", "feed %q: url feeds are not used; a domain feed blocks whole sites by name (web category feed-<name>)", f.Name)

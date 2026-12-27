@@ -741,7 +741,6 @@ func TestFeedObjectsValidate(t *testing.T) {
 	mustHave(t, probs, "sec.feed_name", fmt.Sprintf("/security/feeds/%d/name", n-4))
 	mustHave(t, probs, "sec.feed_unused", fmt.Sprintf("/security/feeds/%d/type", n-2))
 	mustHave(t, probs, "sec.feed_name", fmt.Sprintf("/security/feeds/%d/name", n-1))
-	mustHave(t, probs, "sec.feed_url_required", fmt.Sprintf("/security/feeds/%d/url", n-1))
 	m := len(c.Policy.AddressObjects)
 	mustHave(t, probs, "sec.feed_unknown", fmt.Sprintf("/policy/address_objects/%d/values/0", m-2))
 	mustHave(t, probs, "sec.feed_not_ip", fmt.Sprintf("/policy/address_objects/%d/values/0", m-1))
