@@ -25,6 +25,9 @@ Update at the end of every working session. Newest entry first.
 
 ## 2026-12-27: IPv6 flow records (patch 0015), file transfer records, domain feeds via updates
 
+- **IDS-12 done: the cut time measured** (`tools/lab/ids-cut-check.sh`). In copy mode an alert cut
+  its connection 0.06-0.16 s after the attack response arrived (five trials, acceptance 1 s); a
+  clean connection on the same rule was unaffected.
 - **DPI-04 done: rate limits per application on the lab** (`tools/lab/app-limit-check.sh`).
   - A custom application by port reached 96-98% of 8 Mbit/s; YouTube (HTTP Host) 97% of
     4 Mbit/s.

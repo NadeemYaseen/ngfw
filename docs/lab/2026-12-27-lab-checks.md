@@ -378,6 +378,30 @@ Both runs passed. The limit is the application's: traffic of the same zones that
 application was not held to it. YouTube was recognised from a plain HTTP request; TLS (SNI) and
 QUIC traffic of real sites was not part of this check.
 
+## IDS-12: alert-driven blocking, the cut time
+
+`tools/lab/ids-cut-check.sh` gives a rule lan -> wan (tcp 8084 and 8087) a Detect profile that
+blocks the alert's flow (severity <= 3, no address block). `cut-probe.py` streams a line every
+10 ms from the server; on 8084 the line after 2 s is an attack response (`uid=0(root)`). The
+client times, on its own clock, the arrival of that line and of the last data. A clean stream
+on 8087 runs beside each trial.
+
+| Trial | Cut after the attack line | Clean stream beside it |
+| --- | --- | --- |
+| 1 | 0.163 s | 12.0 s, to its end |
+| 2 | 0.142 s | 11.99 s, to its end |
+| 3 | 0.101 s | 12.0 s, to its end |
+| 4 | 0.071 s | 12.0 s, to its end |
+| 5 | 0.061 s | 11.99 s, to its end |
+
+Median 0.10 s, maximum 0.16 s, against the acceptance of 1 s. The time is an upper bound of
+alert-to-block plus at most one 10 ms tick.
+
+- For each trial the agent logged "flow blocked by alert" (profile `cut-detect`, sid 2100498).
+- Suricata recorded about 11 alerts per attack connection, 10 ms apart: one per packet after
+  the match, until the block took effect. Their action is `allowed`, as is right in copy mode,
+  where the data plane cuts the flow and Suricata does not.
+
 ## Left on the lab
 
 - The appliance runs `v0.0.2-332-g5b0e9da-dirty` (B4 plus the SEC-08 Suricata package),

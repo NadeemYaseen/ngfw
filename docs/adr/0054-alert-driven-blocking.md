@@ -106,3 +106,11 @@ What is missing:
 - A per-flow `blocked` reason: `show gdpi` counts flows blocked by alerts and by addresses
   separately from application control.
 - New configuration (`block`, `block_exceptions`) in the schema, guide and UI.
+
+## Addendum 2026-12-27: the cut time measured
+
+`tools/lab/ids-cut-check.sh` (lab doc 2026-12-27) measured, in copy mode on the lab appliance,
+the time from an attack response reaching the client to its connection's last data. Five trials:
+
+- 0.06 s to 0.16 s (median 0.10 s), against the 1 s acceptance;
+- a clean connection on the same rule ran to its end every time.
