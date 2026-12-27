@@ -1985,3 +1985,31 @@ gfw_v2_init (vlib_main_t *vm)
 }
 
 VLIB_INIT_FUNCTION (gfw_v2_init);
+
+/* See v2.h. b->flow_id is what SFDP's lookup left there (it survives gdpi's handoff to its own
+ * thread); it is trusted only when gfw's record of that session index belongs to the session
+ * now there, was judged, and matches the packet's family, protocol and server port. A buffer
+ * that never passed SFDP holds the template's flow_id 0 and fails these checks unless session 0
+ * is that connection. The record and session belong to SFDP's owning thread, which may be
+ * another one: the session id is read before and after the checks, and a session freed or
+ * reused meanwhile gives 0. */
+u64
+gfw_v2_buffer_session_id (vlib_buffer_t *b, u8 is_ip6, u8 proto, u16 sport, u16 dport)
+{
+  gfw_v2_main_t *vm2 = &gfw_v2_main;
+  sfdp_main_t *sfdp = &sfdp_main;
+  if (vm2->mode == GFW_V2_MODE_OFF)
+    return 0;
+  u32 si = sfdp_session_from_flow_index (b->flow_id);
+  if (si >= vec_len (vm2->sessions) || pool_is_free_index (sfdp->sessions, si))
+    return 0;
+  sfdp_session_t *s = sfdp_session_at_index (si);
+  gfw_v2_session_t *r = &vm2->sessions[si];
+  u64 id = clib_atomic_load_acq_n (&s->session_id);
+  if (s->state == SFDP_SESSION_STATE_FREE || r->session_id != id || r->verdict == GFW_V2_VERDICT_NONE ||
+      r->is_ip6 != is_ip6 || r->proto != proto)
+    return 0;
+  if ((proto == IP_PROTOCOL_TCP || proto == IP_PROTOCOL_UDP) && dport != r->dport && sport != r->dport)
+    return 0;
+  return clib_atomic_load_acq_n (&s->session_id) == id ? id : 0;
+}

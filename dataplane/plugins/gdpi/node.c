@@ -413,7 +413,16 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
 	  f->in_use = 1;
 	  f->first_sw_if = vnet_buffer (b0)->sw_if_index[is_output ? VLIB_TX : VLIB_RX];
 	  f->first_output = is_output;
-	  f->session_id = ((u64) vm->thread_index << 56) | (++pt->next_session & ((1ULL << 56) - 1));
+	  /* The firewall's session id when gfw v2 judged the connection (FW-08): flow records, the
+	   * session table and captures then share one key. Else gdpi's own, odd so it never
+	   * equals an SFDP id (always even). */
+	  f->session_id = gm->fw_session_id ? gm->fw_session_id (b0, is_ip6, proto, clib_net_to_host_u16 (sport),
+								   clib_net_to_host_u16 (dport)) :
+					      0;
+	  if (!f->session_id)
+	    f->session_id = ((u64) vm->thread_index << 56) | ((++pt->next_session << 1) & ((1ULL << 56) - 1)) | 1;
+	  else
+	    pt->fw_sessions++;
 	  f->client = GDPI_CLIENT_NONE;
 	  f->wan_link = f->wan_route = GDPI_WAN_NONE;
 	  gdpi_ips_decide (gm, f);

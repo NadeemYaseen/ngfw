@@ -70,7 +70,7 @@ has not started.
 | --- | --- | --- | --- | --- |
 | DPI-11 | Move gdpi to nDPI 6.x's LGPL core | done | M | ADR-0137; 96.9% parity with 5.0 (97.6% after DPI-12), every difference listed |
 | DPI-12 | Server certificate names (TLS 1.2 and older) and DTLS | done | M | ADR-0142; 77 of the 86 flows match 5.0 again, parity 97.6% |
-| FW-08 | gfw v2 session plugin on SFDP | doing | XL | CI build and lab run in shadow mode, per-hardware table sizing; the session id in flow records (from TEL-06) |
+| FW-08 | gfw v2 session plugin on SFDP | doing | XL | CI build and lab run in shadow mode, per-hardware table sizing; CI live run of the session id in flow records (built 2026-12-27) |
 | FW-09 | gfw v2 ALGs, per-session logging, limits, HA export | done | L | Done 2026-12-25 (ADR-0145) |
 | FW-10 | Cut-over to gfw v2 | done | M | lab sign-off 2026-12-25: 28 traffic cases and 18 feature checks under v2; handoff and table sizing go to PERF-06 |
 | FW-05 | Session visibility | done | M | Done 2026-12-25 (ADR-0145, ClickHouse 015) |

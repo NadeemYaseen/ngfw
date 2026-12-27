@@ -65,7 +65,7 @@ Gencore needs an IANA Private Enterprise Number (PEN). Application: <https://www
 
 | IE id | Name | Type | Semantics |
 |---|---|---|---|
-| 1 | gencoreSessionId | unsigned64 | gfw session id; 0 when unknown (pre-session packets) |
+| 1 | gencoreSessionId | unsigned64 | gfw v2's SFDP session id (even) when gfw v2 judged the connection, else gdpi's own (odd; ADR-0130 addendum 2026-12-27); 0 when unknown (pre-session packets) |
 | 2 | gencoreAppId | unsigned32 | nDPI protocol id (master<<16 \| app) for compact joins |
 | 3 | gencoreAppName | string (≤64) | nDPI `master.app` name, e.g. `TLS.Cloudflare` |
 | 4 | gencoreAppCategory | string (≤32) | nDPI category name |

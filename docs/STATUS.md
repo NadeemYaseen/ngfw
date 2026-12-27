@@ -70,6 +70,9 @@ Update at the end of every working session. Newest entry first.
   policy package through a PolicySource context; saves are revision-checked. UI-08 is done.
 - CEN-05 S3-compatible artefact store (ADR-0163): release artefacts in a bucket instead of a
   shared volume; minio-go registered.
+- FW-08 session id in flow records (ADR-0130 addendum): gdpi keys flows gfw v2 judged by the
+  SFDP session id; gdpi's own ids are odd. Syntax-checked against the 26.10 headers; the CI
+  dataplane build and `TestLiveSessionIDs` are to run.
   **The next ADR is 0164; the next PostgreSQL migration is 031.**
 - **AGT-07 done: device wake** (ADR-0157, migration 027): instead of the gRPC stream, the
   agent holds a `GET /device/v1/wait` long-poll; PostgreSQL triggers notify

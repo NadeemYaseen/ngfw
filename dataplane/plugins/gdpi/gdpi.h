@@ -212,6 +212,7 @@ typedef struct
   u64 alert_blocked, addr_blocked; /* flows blocked by an alert, by a blocked address */
   u64 bypassed[2][GDPI_IPS_MAX_PROFILES]; /* flows bypassed by size, by application (ADR-0090) */
   u64 next_session;
+  u64 fw_sessions; /* flows that took gfw v2's session id (FW-08) */
   /* Tokens this thread leased from each budget, by bucket * 2 + direction (ADR-0057 §4). */
   f64 *qos_lease;
   u64 qos_no_budget; /* flows not limited: the budget pool was full */
@@ -437,6 +438,9 @@ typedef struct
   vlib_main_t *vlib_main;
   vnet_main_t *vnet_main;
   u16 msg_id_base;
+  /* gfw v2's session id for a buffer (FW-08), or 0; NULL when the gfw plugin is not loaded.
+   * Same signature as gfw_v2_buffer_session_id_fn in gfw/v2.h. */
+  u64 (*fw_session_id) (vlib_buffer_t *b, u8 is_ip6, u8 proto, u16 sport, u16 dport);
 } gdpi_main_t;
 
 extern gdpi_main_t gdpi_main;

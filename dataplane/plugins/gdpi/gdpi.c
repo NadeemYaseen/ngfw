@@ -471,6 +471,11 @@ gdpi_show_command_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command
 		   "  flows: %llu active (%llu inspecting), %llu created, %llu classified, "
 		   "%llu gave up, %llu expired, %llu not tracked (table full), %llu exported, %llu blocked",
 		   active, inspecting, created, classified, gave_up, expired, full, exported, blocked);
+  u64 fw_sessions = 0;
+  vec_foreach (pt, gm->per_thread)
+    fw_sessions += pt->fw_sessions;
+  vlib_cli_output (vm, "  session ids (FW-08): %llu flows keyed by the firewall's session%s", fw_sessions,
+		   gm->fw_session_id ? "" : " (gfw plugin not loaded)");
   vlib_cli_output (vm,
 		   "  blocked by alerts (ADR-0054): %llu flows by alert, %llu by address; "
 		   "%u blocked addresses",
@@ -594,6 +599,9 @@ gdpi_init (vlib_main_t *vm)
   gm->blocked_addrs = hash_create (0, sizeof (uword));
   gdpi_addr_block6_init (gm);
   gm->addr_gen = 1; /* new flows start at 0: their endpoints are checked at the first packet */
+  /* gfw v2's session ids for the flow records (FW-08). Every plugin is loaded before the init
+   * functions run; without gfw, gdpi keys flows by its own ids. */
+  gm->fw_session_id = vlib_get_plugin_symbol ("gfw_plugin.so", "gfw_v2_buffer_session_id");
   return gdpi_api_hookup (vm);
 }
 

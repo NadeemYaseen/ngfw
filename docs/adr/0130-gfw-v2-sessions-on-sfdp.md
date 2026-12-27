@@ -246,3 +246,27 @@ then that pair's default. Allows are plain permits. Test `TestGfwV2PortForwards`
 
 The judgement stays on the pre-NAT tuple, so the session's record names the public address. Moving
 NAT into the session (FW-09/FW-11) would judge the translated tuple instead.
+
+## Addendum 2026-12-27: one session id for flows, sessions and captures
+
+**Problem.** gdpi exported its own session id (thread index << 56, then a counter; ADR-0032),
+while the session table and the session API (FW-05) use the SFDP session id. The correlator
+(TEL-06) could not key a flow record by the firewall's session.
+
+**Decision.**
+
+- gfw exports `gfw_v2_buffer_session_id()`. It reads the SFDP flow index that SFDP's lookup left
+  in `b->flow_id`, which survives gdpi's handoff to its own thread. The index is trusted only when
+  gfw's record of that session index is the session now there (same `session_id`), was judged,
+  and matches the packet's family, protocol and server port. The server port is the one NAT
+  leaves alone. The session id is read before and after these checks, so a session that is freed
+  or reused on its owning thread meanwhile gives 0.
+- gdpi resolves the function by name at init (`vlib_get_plugin_symbol`). It takes the firewall's
+  id when it creates a flow, so flow records, DHCP and DNS records and captures carry it.
+- SFDP ids are always even: SFDP's counter steps by 2 and the low bit is its direction. gdpi's
+  own ids, for flows no gfw v2 session covers (engine v1, interfaces outside zones), are now odd,
+  so the two id spaces never collide.
+- `show gdpi` counts the flows keyed by the firewall's session.
+
+Test `TestLiveSessionIDs`: in shadow mode a flow's gdpi id equals its gfw v2 session id; with
+engine v1 the id is odd.

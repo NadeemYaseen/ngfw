@@ -242,6 +242,17 @@ typedef struct
 
 extern gfw_v2_main_t gfw_v2_main;
 
+/*
+ * The SFDP session id of the connection a buffer belongs to, for the plugins after gfw on the
+ * feature arc (gdpi's flow records, FW-08): set when gfw v2 judged the connection on this
+ * packet's way here, else 0. ports are host order, as the packet has them now (after NAT the
+ * server port still matches). SFDP ids are always even (the low bit is SFDP's direction), so
+ * a caller's own ids can be made odd and never collide. gdpi resolves it by name:
+ * vlib_get_plugin_symbol ("gfw_plugin.so", "gfw_v2_buffer_session_id").
+ */
+typedef u64 (gfw_v2_buffer_session_id_fn) (vlib_buffer_t *b, u8 is_ip6, u8 proto, u16 sport, u16 dport);
+gfw_v2_buffer_session_id_fn gfw_v2_buffer_session_id;
+
 clib_error_t *gfw_v2_set (u8 mode, u32 established, u32 tcp_established, u32 security, u8 alg_off);
 clib_error_t *gfw_v2_set_mode (u8 mode);
 int gfw_v2_import (vlib_main_t *vm, u8 zone, u8 is_ip6, u8 proto, const ip46_address_t *src, const ip46_address_t *dst,
