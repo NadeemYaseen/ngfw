@@ -14,14 +14,14 @@ rather than edit it by hand next time.
 
 ## 1. Summary
 
-The task table has **165 tasks: 86 done, 60 doing, 18 todo, 1 blocked** (LAB-01). Each task
+The task table has **165 tasks: 87 done, 59 doing, 18 todo, 1 blocked** (LAB-01). Each task
 is placed in the milestone where `11-delivery-plan.md` names it. Tasks the plan does not name
 go by their phase column (0 → Phase 0, 1 → M1, 2 → M2, 3 → M3, 4 → M4, 5 → 5+). Step 0 is the
 0.0.3 release, which is still a candidate.
 
 | Group | Tasks | Done | Doing | Todo | Blocked | Left |
 | --- | --- | --- | --- | --- | --- | --- |
-| Step 0 (0.0.3) | 4 | 2 | 2 | 0 | 0 | 2 |
+| Step 0 (0.0.3) | 4 | 3 | 1 | 0 | 0 | 1 |
 | Phase 0 foundations | 12 | 9 | 0 | 2 | 1 | 3 |
 | M1 / 0.1 | 57 | 36 | 15 | 6 | 0 | 21 |
 | M2 / 0.5 | 48 | 18 | 28 | 2 | 0 | 30 |
@@ -29,7 +29,7 @@ go by their phase column (0 → Phase 0, 1 → M1, 2 → M2, 3 → M3, 4 → M4,
 | M4 / 1.0 GA | 15 | 6 | 5 | 4 | 0 | 9 |
 | Phase 5+ | 2 | 1 | 0 | 1 | 0 | 1 |
 | Recurring (DP-10) | 1 | 0 | 0 | 1 | 0 | 1 |
-| **Total** | **165** | **86** | **60** | **18** | **1** | **79** |
+| **Total** | **165** | **87** | **59** | **18** | **1** | **78** |
 
 The groups add up to 164 tasks and 64 doing: one doing task in `03-tasks.md` is in no group
 (an older mismatch, found 2026-12-25; the regeneration is to place it).
@@ -91,11 +91,10 @@ has not started.
 | CEN-09 | Multi-tenancy (MSSP) | done | L | data model, RLS, scoped store, API, jobs, UI (ADR-0136); per-tenant IdPs and a cross-tenant fleet view are follow-ups |
 | DP-10 | VPP upgrade cadence | todo | S | Recurring |
 
-### Carried over: Step 0 (0.0.3, 2 left)
+### Carried over: Step 0 (0.0.3, 1 left)
 
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
-| DP-13 | PPPoE WAN client | doing | M | Lab run (VLAN uplink, reconnect after server restart); dial-on-demand (ISP DNS for the resolver done 2026-12-27) |
 | QA-04 | Upgrade and rollback matrix per release | doing | S | N-2 → N (0.0.1 → 0.0.3); then per release. The site's hand-patched 0.0.2 → master on a VMware-like VM passed 2026-12-25 |
 
 ### Carried over: Phase 0 (3 left)

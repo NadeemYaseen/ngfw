@@ -87,3 +87,21 @@ tun pair counted on the session interface; LCP echo kept the session up.
   server restarts; the appliance's own DNS through the session.
 - Patch 0002 changes the plugin's API (version 2.1.0); the govpp bindings are generated from
   the CI build's API files.
+
+## Addendum 2026-12-27: no dial-on-demand
+
+The session stays up all the time, as it does now (`persist`, `maxfail 0`). Dial-on-demand is
+not built.
+
+- **It cannot work as pppd does it.** pppd's `demand` mode brings the link up when traffic
+  reaches the kernel's `ppp0`. In this design, LAN traffic goes through VPP's pppoe plugin and
+  never reaches `ppp0`, so the trigger would never fire. A trigger would have to come from VPP:
+  a drop counter on the default route while there is no session. That would be a new feature
+  of the data plane.
+- **It is not needed.** Demand dialing is for links paid by the minute. A firewall's WAN is
+  always on, and VPN tunnels, the update check and the inbound services (port forwards, the
+  VPN servers) need it up anyway. pfSense and OPNsense still offer the option. Enterprise
+  firewalls (FortiGate, Palo Alto) treat PPPoE as an always-on link.
+- **The rest of DP-13 is done:** the session on a VLAN uplink, and reconnecting after a server
+  restart, passed in the lab on 2026-12-24 (`docs/lab/2026-12-24-lab-checks.md` §8a). The ISP's
+  DNS servers reach the resolver (ADR-0151).

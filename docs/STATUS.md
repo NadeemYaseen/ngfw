@@ -38,6 +38,9 @@ Update at the end of every working session. Newest entry first.
   Unbound's control socket every 15 s (no restart, repairs an Unbound restart), recursion while
   none are known. Checked against Unbound 1.26 (`TestRealUnbound`) and the dev VPP with a Kea
   server on the WAN side (`TestLiveDHCPLeaseDNS`). **The next ADR is 0152.**
+- **DP-13 done:** its lab run passed on 2026-12-24 (§8a); dial-on-demand is not built
+  (ADR-0051 addendum: pppd's trigger never sees the traffic VPP carries, and a firewall's WAN
+  is always on).
 - **CI live gate:** the push-triggered run of 80fd381 tested the old packages because its gate
   ran 10 s after the dataplane build was created and did not see it (the known shadow-mode
   failure, main live tests passed). The gate now also skips when the push changes `dataplane/`.
