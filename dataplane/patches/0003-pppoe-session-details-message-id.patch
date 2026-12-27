@@ -8,6 +8,7 @@ clients do not recognise: the dump always looked empty.
 
 Type: fix
 Change-Id: I0000000000000000000000000000000000000003
+Signed-off-by: Gencore <dev@invalid>
 ---
  src/plugins/pppoe/pppoe_api.c | 3 ++-
  1 file changed, 2 insertions(+), 1 deletion(-)

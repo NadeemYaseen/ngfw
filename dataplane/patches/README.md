@@ -24,11 +24,44 @@ Patches applied to the pinned VPP tree (`dataplane/VERSIONS`) before the build
 
 Rules:
 
-- One fix per file, named `NNNN-short-description.patch` (applied in name order), created with
-  `git format-patch` against the pinned `VPP_TAG`.
-- Each patch header carries the upstream Gerrit change ID once one is submitted. We aim to
-  upstream fixes under Apache-2.0 (CLAUDE.md) and drop a patch when the release containing it
-  is pinned.
-- Until then we carry the patch and rebase it on every VPP upgrade (product owner, 2026-12-02:
-  no upstream submission for now). The Change-Ids in 0001 to 0016 are placeholders.
-- A patch that no longer applies fails the build. Rebase it when `VPP_TAG` changes.
+- One fix per file, named `NNNN-short-description.patch` (applied in name order, numbered from
+  0001 without gaps), created with `git format-patch` against the pinned `VPP_TAG`.
+- The header must pass VPP's commit-message rules (`extras/scripts/check_commit_msg.sh`):
+  - `<feature id>: <summary>` as the subject, with the feature id from VPP's `MAINTAINERS`
+    (`I:` lines; det44 and nat64 are `nat`);
+  - a `Type:` line (feature, fix, refactor, improvement, style, docs, test, make or ci);
+  - a `Change-Id:` line and a `Signed-off-by:` line (the Developer Certificate of Origin).
+
+  `tools/check-patches.sh` checks this and the table above: in CI, and in the VPP build against
+  the pinned tree's `MAINTAINERS`.
+- The patches are Apache-2.0, as is the VPP code they change (ADR-0167), so any of them can be
+  offered upstream unchanged.
+- A patch that no longer applies fails the build. Rebase it when `VPP_TAG` changes (DP-10).
+- **Current policy:** we carry the patches and do not submit them (product owner, 2026-12-02).
+  The Change-Ids in 0001 to 0016 are placeholders, and the Upstream column says "to be
+  submitted".
+
+## Upstream process (DP-11)
+
+When the product owner allows a submission:
+
+1. **Account and sign-off.**
+   - A Linux Foundation ID for gerrit.fd.io, under a Gencore address.
+   - `Signed-off-by` with that name and address: it certifies the DCO for Gencore.
+2. **Prepare the change** on VPP's master, not on the pinned tag.
+   - Rebase the patch there.
+   - Install Gerrit's `commit-msg` hook, so the commit gets a real Change-Id.
+   - Run `make checkstyle` and `extras/scripts/check_commit_msg.sh`.
+   - Run the plugin's tests (`make test TEST=<plugin>`); add a test where the patch fixes a
+     behaviour that none checks. Our live test names the case.
+3. **Submit** with `git review`. The description says what was wrong and how it was found, not
+   our product's use of it.
+4. **Track it here:**
+   - put the real Change-Id in our patch's header;
+   - put the review's URL in the Upstream column, then "merged in <release>" once it is merged.
+5. **Drop the patch** when the pinned VPP release contains the merged change (DP-10 upgrade). If
+   review changes the fix, carry the reviewed version until then, so the upgrade has nothing to
+   reconcile.
+
+A patch is offered upstream when it fixes a defect or adds a general capability. A patch that
+only suits our product stays carried, with the reason in its row.

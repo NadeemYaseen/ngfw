@@ -25,6 +25,17 @@ Update at the end of every working session. Newest entry first.
 
 ## 2026-12-27: IPv6 flow records (patch 0015), file transfer records, domain feeds via updates
 
+- **DP-11 done: the upstream contributions process** (ADR-0167).
+  - The carried VPP patches are Apache-2.0, like the code they change, and kept ready for
+    upstream.
+  - The process is in `dataplane/patches/README.md`: account and DCO sign-off, rebase on
+    master, checkstyle and the plugin's tests, `git review`, tracking, and dropping the patch at
+    the DP-10 upgrade.
+  - `tools/check-patches.sh` checks the numbering, the README rows and VPP's commit-message
+    rules. It runs in CI and in the VPP build, against the pinned MAINTAINERS.
+  - It found three subjects (0010, 0012, 0014) with feature ids VPP does not know, and two
+    patches without a sign-off (0003, 0006). All are fixed.
+  - Nothing is submitted until the product owner says so (2026-12-02).
 - **ENG-02: the DHCP relay runs beside the local DHCP server** (ADR-0166, VPP patch 0016).
   - VPP's relay worked per table and, once configured, held UDP 67/547 for the whole data plane,
     so Kea got nothing (ADR-0133 §3–4).

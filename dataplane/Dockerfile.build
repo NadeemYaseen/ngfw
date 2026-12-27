@@ -20,6 +20,9 @@ RUN git clone --depth 1 --branch ${VPP_TAG} ${VPP_REPO} vpp
 WORKDIR /src/vpp
 # Gencore patches (kept minimal; each must have an upstream Gerrit change ID in its header)
 COPY dataplane/patches/ /src/patches/
+# Their headers must pass VPP's commit-message rules, feature ids from this tree's MAINTAINERS (DP-11).
+COPY tools/check-patches.sh /src/check-patches.sh
+RUN /src/check-patches.sh --maintainers /src/vpp/MAINTAINERS /src/patches
 # A patch that does not apply fails the build (it must never be skipped silently).
 RUN set -e; for p in /src/patches/*.patch; do [ -e "$p" ] || continue; echo "applying $p"; git apply --3way "$p"; done
 RUN UNATTENDED=y make install-dep install-ext-deps

@@ -191,6 +191,8 @@ jobs:
         with: { go-version-file: go.mod }
       - name: license register covers go.mod
         run: tools/check-deps-registered.sh
+      - name: carried VPP patches are well-formed (DP-11)
+        run: tools/check-patches.sh
   sbom:
     # INF-04: CycloneDX SBOM for the source tree (Go module graph + web lockfile) and a CVE gate.
     # Fails on any critical finding not listed in .grype.yaml (exceptions need a ticket + expiry).

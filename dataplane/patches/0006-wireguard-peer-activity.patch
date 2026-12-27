@@ -12,6 +12,7 @@ packet, as wg(8) shows its latest handshake.
 
 Type: improvement
 Change-Id: I0000000000000000000000000000000000000006
+Signed-off-by: Gencore <dev@invalid>
 ---
  src/plugins/wireguard/wireguard.api   | 26 +++++++++++++++-
  src/plugins/wireguard/wireguard_api.c | 43 +++++++++++++++++++++++++++

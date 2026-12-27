@@ -1,7 +1,7 @@
 From 84f1905a7b5c2503692eedf2ba29e266e6a9fc1c Mon Sep 17 00:00:00 2001
 From: Gencore <dev@invalid>
 Date: Fri, 25 Dec 2026 05:34:21 +0000
-Subject: [PATCH] det44: pass untranslated traffic, keep the feature arc
+Subject: [PATCH] nat: det44: pass untranslated traffic, keep the feature arc
 
 Type: fix
 

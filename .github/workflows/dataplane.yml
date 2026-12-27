@@ -6,9 +6,9 @@ name: dataplane
 on:
   push:
     branches: [master]
-    paths: ["dataplane/**", ".github/workflows/dataplane.yml"]
+    paths: ["dataplane/**", "tools/check-patches.sh", ".github/workflows/dataplane.yml"]
   pull_request:
-    paths: ["dataplane/**", ".github/workflows/dataplane.yml"]
+    paths: ["dataplane/**", "tools/check-patches.sh", ".github/workflows/dataplane.yml"]
   schedule: [{ cron: "0 1 * * 0" }] # Sundays 01:00 UTC
   workflow_dispatch:
 permissions: { contents: read }

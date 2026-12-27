@@ -1,7 +1,7 @@
 From fc7b12f453bfbb3ead5713af64b7b415abb65234 Mon Sep 17 00:00:00 2001
 From: gencore <dev@gencore.invalid>
 Date: Sat, 26 Dec 2026 20:29:35 +0000
-Subject: [PATCH] nat64: translate only the NAT64 prefix and pool, after the
+Subject: [PATCH] nat: nat64: translate only the NAT64 prefix and pool, after the
  input ACL
 
 nat64 could not share an interface with anything else:

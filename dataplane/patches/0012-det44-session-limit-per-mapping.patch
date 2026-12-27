@@ -1,7 +1,7 @@
 From 461599cae3d4a029fc3732ce52362e850a2483f0 Mon Sep 17 00:00:00 2001
 From: gencore <dev@gencore.invalid>
 Date: Fri, 25 Dec 2026 19:20:26 +0000
-Subject: [PATCH] det44: session limit per mapping
+Subject: [PATCH] nat: det44: session limit per mapping
 
 A det44 host may hold DET44_SES_PER_USER (1000) sessions, a compile-time
 constant. A CGNAT operator needs a lower, configurable limit per
