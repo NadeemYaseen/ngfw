@@ -33,8 +33,9 @@ func TestLiveDenyLog(t *testing.T) {
 	}
 	// Capture gfw's stream from the start, so its templates are in it.
 	_ = sh("pkill -x tcpdump; rm -f /tmp/gfw.pcap")
+	// -s and -B: a burst of export packets must not overflow the capture ring (live_flows6_test.go).
 	if out, err := exec.CommandContext(ctx, "docker", "exec", "-d", ctr, "ip", "netns", "exec", "dataplane",
-		"tcpdump", "-U", "--immediate-mode", "-i", "any", "-w", "/tmp/gfw.pcap", "udp and src port 4741").CombinedOutput(); err != nil {
+		"tcpdump", "-U", "--immediate-mode", "-s", "2048", "-B", "8192", "-i", "any", "-w", "/tmp/gfw.pcap", "udp and src port 4741").CombinedOutput(); err != nil {
 		t.Fatalf("tcpdump: %v %s", err, out)
 	}
 	t.Cleanup(func() { _ = exec.Command("docker", "exec", ctr, "pkill", "-x", "tcpdump").Run() })

@@ -36,8 +36,12 @@ func TestLiveFlowRecordsBothFamilies(t *testing.T) {
 		_ = exec.Command("docker", "exec", ctr, "sh", "-c", "ip -n h1 -6 addr flush dev veth-ap scope global; ip -n h2 -6 addr flush dev veth-bp scope global").Run()
 	})
 	_ = sh("pkill -x tcpdump; rm -f /tmp/flows.pcap")
+	// A small snapshot length and a larger buffer: at the default 256 KiB snapshot the capture
+	// ring holds about eight packets, and the exporter sends its templates in one burst (seven
+	// gdpi, two flowprobe), so the last of them (the IPv6 template or data) was dropped by the
+	// kernel. Export packets are at most the path MTU.
 	if out, err := exec.CommandContext(ctx, "docker", "exec", "-d", ctr, "ip", "netns", "exec", "dataplane",
-		"tcpdump", "-U", "--immediate-mode", "-i", "any", "-w", "/tmp/flows.pcap", "udp and dst port 4739").CombinedOutput(); err != nil {
+		"tcpdump", "-U", "--immediate-mode", "-s", "2048", "-B", "8192", "-i", "any", "-w", "/tmp/flows.pcap", "udp and dst port 4739").CombinedOutput(); err != nil {
 		t.Fatalf("tcpdump: %v %s", err, out)
 	}
 	t.Cleanup(func() { _ = exec.Command("docker", "exec", ctr, "pkill", "-x", "tcpdump").Run() })
