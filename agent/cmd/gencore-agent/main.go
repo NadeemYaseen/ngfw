@@ -502,6 +502,7 @@ func run(args []string, stdout, stderr *os.File) int {
 		go applyAtStartup(ctx, log, store.Running,
 			func(actx context.Context, c *appconfig.Config) error { return pipeline.Apply(actx, c, c) },
 			5*time.Second, time.Minute)
+		go repairEngines(ctx, log, store, pipeline, bus, engineRepairEvery)
 	}
 
 	components := 2

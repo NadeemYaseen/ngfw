@@ -57,3 +57,18 @@ problem with quotes.
   renderer (AGT-03) is a separate engine-like stage using govpp instead of files.
 - The token checks duplicate some `pkg/appconfig` validation on purpose: the validator protects the
   operator experience, the renderer protects the engine.
+
+## Addendum 2026-12-27: drift repair and restarts
+
+- **Drift repair.** Every 5 minutes the agent applies the running configuration to the engines
+  again (`Pipeline.Repair`), holding the configuration store's commit lock
+  (`Store.WithRunning`), so a commit cannot race it.
+  - A file that differs from what its engine renders is written back, and the engine
+    reloaded.
+  - An engine that should run but does not is started. Before, a crashed engine that systemd
+    gave up on was only reported by the health check (QA-05).
+  - Drift is logged and published as `engines.drift_repaired`.
+  - On the lab appliance, timesyncd's drop-in was changed and the unit stopped by hand. The
+    next pass, 260 s later, wrote the file back and started the unit.
+- **Restart instead of reload.** An engine can ask for one per change (`RestartChecker`).
+  Unbound does so when its `module-config` changes (ADR-0094 addendum 2026-12-27).

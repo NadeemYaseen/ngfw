@@ -40,3 +40,45 @@ func applyAtStartup(ctx context.Context, log *slog.Logger, running func() (*appc
 		wait = min(2*wait, most)
 	}
 }
+
+// engineRepairEvery is how often the engines are checked against the running configuration.
+const engineRepairEvery = 5 * time.Minute
+
+type runningHolder interface {
+	WithRunning(f func(*appconfig.Config))
+}
+
+type engineRepairer interface {
+	Repair(ctx context.Context, running *appconfig.Config) ([]string, error)
+}
+
+type publisher interface {
+	Publish(typ string, data any)
+}
+
+// repairEngines checks the engines against the running configuration every interval (AGT-04),
+// as the data-plane renderer repairs VPP's drift: a file changed or removed by hand is written
+// back and its engine reloaded, and an engine that should run is started. The commit lock is
+// held meanwhile, so a commit cannot race it.
+func repairEngines(ctx context.Context, log *slog.Logger, store runningHolder, p engineRepairer, bus publisher, every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		store.WithRunning(func(c *appconfig.Config) {
+			rctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+			defer cancel()
+			drifted, err := p.Repair(rctx, c)
+			if len(drifted) > 0 {
+				bus.Publish("engines.drift_repaired", map[string]any{"files": drifted})
+			}
+			if err != nil {
+				log.Warn("the engines could not be brought in line with the running configuration", "err", err)
+			}
+		})
+	}
+}

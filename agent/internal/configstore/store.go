@@ -357,6 +357,14 @@ func (s *Store) Running() (*appconfig.Config, Version) {
 	return clone(s.running), s.versionMeta(s.idx.Running)
 }
 
+// WithRunning calls f with a copy of the running configuration while holding the commit lock,
+// so no commit, rollback or reset changes it until f returns (engine drift repair, AGT-04).
+func (s *Store) WithRunning(f func(*appconfig.Config)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f(clone(s.running))
+}
+
 // RunningMeta returns the running version metadata without copying the document.
 func (s *Store) RunningMeta() Version {
 	s.mu.Lock()

@@ -262,20 +262,35 @@ func (p *Pipeline) DryRun(ctx context.Context, desired *appconfig.Config) (appco
 // Apply implements configstore.Applier. previous is unused: engines are reconciled against the
 // files on disk, which makes Apply idempotent and lets the store use it for rollback.
 func (p *Pipeline) Apply(ctx context.Context, desired, _ *appconfig.Config) error {
+	return p.apply(ctx, desired, nil)
+}
+
+// Repair applies the running configuration again (AGT-04): an engine file that differs from
+// what it renders (edited or removed by hand) is written back and its engine reloaded, and an
+// engine that should run but does not is started. It returns the files it wrote back. The
+// caller holds the configuration still (configstore.Store.WithRunning), so a commit cannot
+// race it.
+func (p *Pipeline) Repair(ctx context.Context, running *appconfig.Config) ([]string, error) {
+	var drifted []string
+	err := p.apply(ctx, running, &drifted)
+	return drifted, err
+}
+
+func (p *Pipeline) apply(ctx context.Context, desired *appconfig.Config, drifted *[]string) error {
 	// The startup apply runs in the background (it can wait for VPP's interfaces) while commits
 	// may arrive: one apply at a time.
 	p.applyMu.Lock()
 	defer p.applyMu.Unlock()
 	c := p.context(desired)
 	for _, e := range p.opts.Engines {
-		if err := p.applyEngine(ctx, c, e); err != nil {
+		if err := p.applyEngine(ctx, c, e, drifted); err != nil {
 			return fmt.Errorf("render: %s: %w", e.Name(), err)
 		}
 	}
 	return nil
 }
 
-func (p *Pipeline) applyEngine(ctx context.Context, c *Context, e Engine) error {
+func (p *Pipeline) applyEngine(ctx context.Context, c *Context, e Engine, drifted *[]string) error {
 	out, err := e.Render(c)
 	if err != nil {
 		return err
@@ -358,6 +373,14 @@ func (p *Pipeline) applyEngine(ctx context.Context, c *Context, e Engine) error 
 				_ = p.opts.Files.Remove(b.path)
 			}
 		}
+	}
+	if drifted != nil {
+		paths := make([]string, len(changed))
+		for i, f := range changed {
+			paths[i] = f.Path
+		}
+		p.log.Warn("engine configuration differs from the running configuration; writing it back", "engine", e.Name(), "files", paths)
+		*drifted = append(*drifted, paths...)
 	}
 	if err := p.opts.Files.Write(changed); err != nil {
 		restore()

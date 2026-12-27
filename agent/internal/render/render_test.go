@@ -438,3 +438,32 @@ func TestUnboundModuleChangeRestarts(t *testing.T) {
 	step("cache size changed", bigger, false)
 	step("respip removed", cfg, true)
 }
+
+// TestRepairWritesBackDrift: Repair writes back a file changed by hand, reloads its engine and
+// reports the file; with nothing changed it reports nothing and only makes sure units run.
+func TestRepairWritesBackDrift(t *testing.T) {
+	cfg := example(t)
+	run := &fakeRunner{}
+	p, root := pipeline(t, run, true)
+	ctx := context.Background()
+	if err := p.Apply(ctx, cfg, cfg); err != nil {
+		t.Fatal(err)
+	}
+	run.reset()
+	if drifted, err := p.Repair(ctx, cfg); err != nil || len(drifted) != 0 || run.has("systemctl reload-or-restart ") != 0 || run.has("systemctl start ") != 3 {
+		t.Fatalf("no drift: %v %v calls %v", drifted, err, run.calls)
+	}
+	path := filepath.Join(root, "etc/kea/kea-dhcp4.conf")
+	want, _ := os.ReadFile(path)
+	if err := os.WriteFile(path, []byte("{}"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	run.reset()
+	drifted, err := p.Repair(ctx, cfg)
+	if err != nil || len(drifted) != 1 || drifted[0] != "/etc/kea/kea-dhcp4.conf" || run.has("systemctl reload-or-restart kea-dhcp4-server.service") != 1 {
+		t.Fatalf("drift: %v %v calls %v", drifted, err, run.calls)
+	}
+	if got, _ := os.ReadFile(path); string(got) != string(want) {
+		t.Fatal("kea-dhcp4.conf not written back")
+	}
+}

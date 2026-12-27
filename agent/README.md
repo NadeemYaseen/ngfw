@@ -184,7 +184,17 @@ generated in Go (ADR-0011), validated on staged
 copies during validate/commit (`vtysh --dryrun`, `kea-dhcp4 -t`, `unbound-checkconf`; a missing
 tool is an error when `renderers.strict`), written only when changed and reloaded through
 systemd; a failed reload restores the previous file. At startup the running configuration is
-re-applied. Reference output: `internal/render/testdata/`.
+re-applied.
+
+Every 5 minutes, holding the commit lock, the agent applies the running configuration to the
+engines again:
+
+- a file changed or removed by hand is written back, and its engine reloaded;
+- an engine that should run is started;
+- drift is logged and published as `engines.drift_repaired`.
+
+An Unbound change of `module-config` restarts Unbound rather than reloading it (ADR-0094
+addendum). Reference output: `internal/render/testdata/`.
 
 ## Data plane renderer (AGT-03, ADR-0026)
 
