@@ -14,7 +14,7 @@ rather than edit it by hand next time.
 
 ## 1. Summary
 
-On 2026-12-27 the task table has **165 tasks: 105 done, 42 doing, 17 todo, 1 blocked**
+On 2026-12-27 the task table has **165 tasks: 106 done, 41 doing, 17 todo, 1 blocked**
 (LAB-01). The group table below is from the last regeneration (93 done, 53 doing) and has not
 been redistributed since. Each task
 is placed in the milestone where `11-delivery-plan.md` names it. Tasks the plan does not name
@@ -99,14 +99,13 @@ has not started.
 | LAB-02 | TRex install and profiles | todo | S | All; needs LAB-01 |
 | LAB-03 | Out-of-band management, PXE | todo | S | All; needs LAB-01 |
 
-### Carried over: M1 / 0.1 (15 left)
+### Carried over: M1 / 0.1 (14 left)
 
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
 | OS-07 | Hardware compatibility list, NIC matrix | todo | S | All; hardware |
 | DP-03 | Baseline benchmarks | todo | M | All; hardware |
 | DP-05 | L2 features | doing | M | Filtering bridge, physical LACP check (on hold, no budget) |
-| DP-18 | Multi-WAN | doing | L | Step 5: lab acceptance with two WANs |
 | DP-19 | IKEv2 remote access | doing | M | Four native clients on the lab; RADIUS servers; user certificates |
 | FW-02 | gfw compiler | doing | L | Reduction measured on real country data (aggregation built 2026-12-26; dynamic-route zones done) |
 | FW-03 | NAT compiler | doing | M | CI build of VPP patch 0014 (NAT64, built 2026-12-26) and a lab check with real clients |

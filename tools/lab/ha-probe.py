@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Connection probe for the HA failover test (tools/lab/ha-failover.sh, AGT-11).
 
-  ha-probe.py server <port>
+  ha-probe.py server <port> [address]
       TCP and UDP echo on <port>. Each reply carries the source address and port the server saw,
-      so the client can tell whether the NAT translation changed.
+      so the client can tell whether the NAT translation changed. With an address that is not
+      the one routing back to the client would choose (one on lo, multiwan-check.sh), bind to
+      it: a UDP socket bound to 0.0.0.0 answers from the outgoing interface's address, which
+      the client and NAT do not take as the reply.
 
   ha-probe.py client <host> <port> <seconds> <interval>
       Keeps one TCP connection and one UDP flow to the server for <seconds>, sending a numbered
@@ -40,6 +43,7 @@ class UDPEcho(socketserver.BaseRequestHandler):
 class TServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
     allow_reuse_address = True
     daemon_threads = True
+    request_queue_size = 64  # many connections at once (multiwan-check.sh); the default is 5
 
 
 class UServer(socketserver.ThreadingMixIn, socketserver.UDPServer):
@@ -47,9 +51,9 @@ class UServer(socketserver.ThreadingMixIn, socketserver.UDPServer):
     daemon_threads = True
 
 
-def server(port):
-    t = TServer(("0.0.0.0", port), TCPEcho)
-    u = UServer(("0.0.0.0", port), UDPEcho)
+def server(port, address="0.0.0.0"):
+    t = TServer((address, port), TCPEcho)
+    u = UServer((address, port), UDPEcho)
     threading.Thread(target=u.serve_forever, daemon=True).start()
     t.serve_forever()
 
@@ -139,8 +143,8 @@ def client(host, port, seconds, interval):
 
 
 def main():
-    if len(sys.argv) == 3 and sys.argv[1] == "server":
-        server(int(sys.argv[2]))
+    if len(sys.argv) in (3, 4) and sys.argv[1] == "server":
+        server(int(sys.argv[2]), *sys.argv[3:])
     elif len(sys.argv) == 6 and sys.argv[1] == "client":
         client(sys.argv[2], int(sys.argv[3]), float(sys.argv[4]), float(sys.argv[5]))
     else:

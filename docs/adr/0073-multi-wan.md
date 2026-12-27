@@ -252,3 +252,18 @@ it.
   and no kernel route reached the dev VPP. Running linux-nl exposed a VPP pppoe defect that
   matters for PPPoE links: a redial kept the old session's rewrite on adjacencies a route held
   (VPP patch 0007, `dataplane/patches/README.md`).
+
+## Addendum 2026-12-27: step 5 (lab acceptance)
+
+The acceptance of §6 step 5 passed on the KVM lab (`tools/lab/multiwan-check.sh`; lab doc
+2026-12-27), in four runs. The second WAN was a VLAN on the same virtual link.
+
+- **Weights:** a link of weight 3 took 73.3% to 76.3% of 1000 connections (75% +- 5).
+- **Failover:** a running UDP flow moved to the other link 2.2 s to 2.5 s after its link was cut
+  (within 3 s). New connections took only the healthy link.
+- **Stickiness:** TCP connections on the other link ran through the failure and the recovery
+  without a break or an address change, and the moved UDP flow did not move back.
+- **Recovery:** new connections used both links again.
+
+Not exercised: the failure of the weight-1 link (each run cut the link the UDP flow happened to
+use, which was the weight-3 link), a DHCP or PPPoE link, and policy routes over real links.

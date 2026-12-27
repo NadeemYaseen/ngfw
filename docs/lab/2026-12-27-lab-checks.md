@@ -179,6 +179,51 @@ How the time was measured:
 - So the figure is BFD's 0.9 s plus about half a second of measurement. Without BFD it would be
   the 40 s dead interval.
 
+## DP-18: multi-WAN acceptance with two WANs
+
+`tools/lab/multiwan-check.sh` (ADR-0073 §6 step 5) builds the second WAN as VLAN 100 on the
+wan link:
+
+- the appliance's `wan2`, 10.3.0.1/24, against the server's `wan.100`, 10.3.0.10/24;
+- the server's 198.51.100.10 on `lo` stands for the Internet, reachable over either link;
+- links: isp1 on `wan` (weight 1) and isp2 on `wan2` (weight 3), each monitored by pinging its
+  gateway with the defaults (500 ms rounds, down after 4 lost, up after 10 good).
+
+The echo server is `ha-probe.py`, now bound to the Internet address (a UDP socket on 0.0.0.0
+answers from the outgoing interface's address, which neither the client nor NAT take as the
+reply). The client side is the new `multiwan-probe.py`.
+
+Results of the four complete runs (agent `v0.0.2-338-g438505d-dirty`):
+
+| Check (acceptance) | Run 2 | Run 3 | Run 5 | Run 6 |
+| --- | --- | --- | --- | --- |
+| isp2's share of 1000 connections (75% +- 5) | 76.3% | 76.0% | 73.3% | 76.1% |
+| UDP flow's move to the other link (within 3 s) | 2.51 s | 2.51 s | 2.31 s | 2.21 s |
+| New connections during the failure on the other link | 100/100 | 100/100 | 100/100 | 100/100 |
+| New connections after recovery use both links | yes | yes | yes | yes |
+| TCP on the surviving link: no break, same address | 2 of 2 | 4 of 4 | 3 of 3 | 5 of 5 |
+| UDP flow stays on its new link through the recovery | yes | yes | yes | yes |
+
+Notes:
+
+- The failover time is about 2 s of detection (4 lost rounds of 500 ms), plus up to a round,
+  plus the NAT session reset.
+- TCP connections on the failed link stall, as designed (ADR-0073 §1): the server would see a
+  new address.
+- In every run the UDP flow happened to be on isp2, so the server failed isp2 (the VLAN link).
+  isp1's failure was not exercised.
+- Runs 1 and 4 stopped at the failover step, on faults of the check itself:
+  - run 1: the probe wrote its status only once every flow had a reply, and the UDP flow had
+    none (the echo binding above);
+  - run 4: the wait found the previous run's status file, and the probe's removal of it raced
+    the read. The file is now removed before the probe starts.
+- Run 4 also had one failed connection of 1000 in the weight step, which is unexplained. Its
+  cause was not recorded; the probe now records the stage, time and source port of a failure.
+  Runs 5 and 6 had no failure in 2600 connections.
+- At the start of the flows, one of 17 simultaneous TCP connections in run 3 got its first
+  reply after 1 s, a SYN retransmission. The echo's listen backlog (Python's default, 5) is
+  the likely cause; it is now 64, and runs 5 and 6 had no such delay.
+
 ## Left on the lab
 
 - The appliance runs `v0.0.2-332-g5b0e9da-dirty` (B4 plus the SEC-08 Suricata package),

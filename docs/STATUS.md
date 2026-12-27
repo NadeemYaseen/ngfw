@@ -25,6 +25,20 @@ Update at the end of every working session. Newest entry first.
 
 ## 2026-12-27: IPv6 flow records (patch 0015), file transfer records, domain feeds via updates
 
+- **DP-18 done: multi-WAN lab acceptance** (`tools/lab/multiwan-check.sh`; ADR-0073 addendum;
+  lab doc 2026-12-27). The second WAN is VLAN 100 on the wan link.
+  - Four complete runs passed. The weight-3 link took 73.3-76.3% of 1000 connections.
+  - A running UDP flow moved within 2.2-2.5 s of its link being cut; new connections took only
+    the healthy link.
+  - TCP on the other link was unbroken, with no address change, through the failure and the
+    recovery; the moved flow did not move back.
+  - Not exercised: the weight-1 link's failure, DHCP or PPPoE links.
+  - The two early stops were faults of the check, now fixed: the UDP echo's binding and a
+    status-file race.
+  - Run 4 had one unexplained failed connection of 1000. Its details were not recorded; they
+    are now, and there was none in 2600 since.
+- CI: govulncheck failed on standard library advisories fixed in Go 1.27.5; go.mod now pins
+  `toolchain go1.27.5` (625c7db).
 - **ENG-01 done: OSPF with BFD checked in the lab** (`tools/lab/ospf-bfd-check.sh`; lab doc
   2026-12-27).
   - Against the lab server's FRR 10.3: adjacency Full, BFD up, the route in VPP.
