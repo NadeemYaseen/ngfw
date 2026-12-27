@@ -3101,6 +3101,123 @@
         "x-gencore-audited": true
       }
     },
+    "/api/v1/auth/views/{view}": {
+      "get": {
+        "operationId": "auth.views_get",
+        "summary": "The caller's saved views of an explorer",
+        "description": "Named filter sets of an explorer (sessions, flows), kept on the appliance per administrator so they follow them to another browser (UI-06, ADR-0155).",
+        "tags": [
+          "auth"
+        ],
+        "parameters": [
+          {
+            "description": "Explorer id, for example sessions or flows",
+            "in": "path",
+            "name": "view",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedViews"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "self",
+        "x-gencore-session-only": true
+      },
+      "put": {
+        "operationId": "auth.views_put",
+        "summary": "Replace the caller's saved views of an explorer",
+        "description": "At most 50 views, names up to 60 characters and unique, up to 24 filters each. An empty list removes them. Not configuration: nothing is committed.",
+        "tags": [
+          "auth"
+        ],
+        "parameters": [
+          {
+            "description": "Explorer id, for example sessions or flows",
+            "in": "path",
+            "name": "view",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavedViews"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedViews"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "self",
+        "x-gencore-session-only": true
+      }
+    },
     "/api/v1/captures": {
       "get": {
         "operationId": "captures.list",
@@ -16318,6 +16435,21 @@
           "privacy_password"
         ]
       },
+      "SavedViews": {
+        "properties": {
+          "views": {
+            "items": {
+              "$ref": "#/components/schemas/View"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "views"
+        ]
+      },
       "Schedule": {
         "properties": {
           "name": {
@@ -18204,6 +18336,27 @@
         },
         "additionalProperties": false,
         "type": "object"
+      },
+      "View": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 60
+          },
+          "params": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "description": "Filter names and values (at most 24)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "params"
+        ]
       },
       "WANLink": {
         "properties": {

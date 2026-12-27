@@ -34,6 +34,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/keyring"
 	"github.com/gencore/ngfw/agent/internal/ldapdir"
 	"github.com/gencore/ngfw/agent/internal/livestats"
+	"github.com/gencore/ngfw/agent/internal/prefs"
 	"github.com/gencore/ngfw/agent/internal/radius"
 	"github.com/gencore/ngfw/agent/internal/routestate"
 	"github.com/gencore/ngfw/agent/internal/secrets"
@@ -52,13 +53,15 @@ type Options struct {
 	KeyStatus func() keyring.Status
 	Sessions  *auth.Sessions
 	APIKeys   *auth.APIKeys
-	Lockout   *auth.Lockout   // nil → auth.NewLockout(5, 15m)
-	TOTP      *auth.TOTPGuard // nil → auth.NewTOTPGuard()
-	Audit     *audit.Log
-	Bus       *events.Bus
-	Health    *health.Registry // optional; GET /system/health reports "no checks" without it
-	Logger    *slog.Logger
-	Now       func() time.Time
+	// Views keeps each administrator's saved explorer views (ADR-0155); nil: not offered.
+	Views   *prefs.Views
+	Lockout *auth.Lockout   // nil → auth.NewLockout(5, 15m)
+	TOTP    *auth.TOTPGuard // nil → auth.NewTOTPGuard()
+	Audit   *audit.Log
+	Bus     *events.Bus
+	Health  *health.Registry // optional; GET /system/health reports "no checks" without it
+	Logger  *slog.Logger
+	Now     func() time.Time
 
 	// MaxBodyBytes limits request bodies (default 4 MiB; configuration documents are ~100 KiB).
 	MaxBodyBytes int64

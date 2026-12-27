@@ -75,6 +75,17 @@ func (s *Server) routeTable() []Route {
 		{Method: http.MethodPut, Path: "/api/v1/auth/password", OperationID: "auth.change_password", Tag: tagAuth, Permission: PermSelf, SessionOnly: true, Audit: true,
 			Summary: "Change the caller's password (revokes the caller's other sessions)", Request: ChangePasswordRequest{}, Handler: s.handleChangePassword},
 
+		{Method: http.MethodGet, Path: "/api/v1/auth/views/{view}", OperationID: "auth.views_get", Tag: tagAuth, Permission: PermSelf, SessionOnly: true,
+			Summary:     "The caller's saved views of an explorer",
+			Description: "Named filter sets of an explorer (sessions, flows), kept on the appliance per administrator so they follow them to another browser (UI-06, ADR-0155).",
+			Params:      []Param{{Name: "view", In: "path", Description: "Explorer id, for example sessions or flows", Schema: map[string]any{"type": "string"}}},
+			Response:    SavedViews{}, Handler: s.handleViewsGet},
+		{Method: http.MethodPut, Path: "/api/v1/auth/views/{view}", OperationID: "auth.views_put", Tag: tagAuth, Permission: PermSelf, SessionOnly: true,
+			Summary:     "Replace the caller's saved views of an explorer",
+			Description: "At most 50 views, names up to 60 characters and unique, up to 24 filters each. An empty list removes them. Not configuration: nothing is committed.",
+			Params:      []Param{{Name: "view", In: "path", Description: "Explorer id, for example sessions or flows", Schema: map[string]any{"type": "string"}}},
+			Request:     SavedViews{}, Response: SavedViews{}, Handler: s.handleViewsPut},
+
 		{Method: http.MethodGet, Path: "/api/v1/auth/mfa", OperationID: "auth.mfa_status", Tag: tagAuth, Permission: PermSelf,
 			Summary: "The caller's second-factor status", Response: MFAStatus{}, Handler: s.handleMFAStatus},
 		{Method: http.MethodPost, Path: "/api/v1/auth/mfa/enroll", OperationID: "auth.mfa_enroll", Tag: tagAuth, Permission: PermSelf, SessionOnly: true, Audit: true,

@@ -976,6 +976,12 @@ export interface DNSBlockCount {
 }
 
 /** GET /analytics/dns/blocks. */
+/** A named set of explorer filters, kept per administrator on the appliance (ADR-0155). */
+export interface SavedView {
+  name: string
+  params: Record<string, string>
+}
+
 /** One site across all clients (GET /analytics/web, TEL-14). */
 export interface WebReportSite {
   site: string

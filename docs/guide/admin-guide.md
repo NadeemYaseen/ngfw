@@ -2227,7 +2227,9 @@ built from: each direction of the connection per export interval, with:
 Search there by server name or JA4. Records are kept 30 days.
 
 **Saved views**: in Sessions and Flow records, **Save view** keeps the current filters under a
-name. Pick it from **Saved views** to apply it again. Saved views are kept in this browser.
+name. Pick it from **Saved views** to apply it again. Saved views are kept on the appliance for
+each administrator, so they are there in any browser you sign in from. Views an earlier release
+kept in a browser move to the appliance the first time you open the explorer there.
 
 Typical questions it answers:
 

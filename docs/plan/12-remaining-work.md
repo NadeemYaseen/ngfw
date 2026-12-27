@@ -14,7 +14,7 @@ rather than edit it by hand next time.
 
 ## 1. Summary
 
-The task table has **165 tasks: 89 done, 57 doing, 18 todo, 1 blocked** (LAB-01). Each task
+The task table has **165 tasks: 90 done, 56 doing, 18 todo, 1 blocked** (LAB-01). Each task
 is placed in the milestone where `11-delivery-plan.md` names it. Tasks the plan does not name
 go by their phase column (0 → Phase 0, 1 → M1, 2 → M2, 3 → M3, 4 → M4, 5 → 5+). Step 0 is the
 0.0.3 release, which is still a candidate.
@@ -24,12 +24,12 @@ go by their phase column (0 → Phase 0, 1 → M1, 2 → M2, 3 → M3, 4 → M4,
 | Step 0 (0.0.3) | 4 | 3 | 1 | 0 | 0 | 1 |
 | Phase 0 foundations | 12 | 9 | 0 | 2 | 1 | 3 |
 | M1 / 0.1 | 57 | 36 | 15 | 6 | 0 | 21 |
-| M2 / 0.5 | 48 | 20 | 26 | 2 | 0 | 28 |
+| M2 / 0.5 | 48 | 21 | 25 | 2 | 0 | 27 |
 | **M3 / 0.9 beta (current)** | 25 | 14 | 9 | 2 | 0 | **11** |
 | M4 / 1.0 GA | 15 | 6 | 5 | 4 | 0 | 9 |
 | Phase 5+ | 2 | 1 | 0 | 1 | 0 | 1 |
 | Recurring (DP-10) | 1 | 0 | 0 | 1 | 0 | 1 |
-| **Total** | **165** | **89** | **57** | **18** | **1** | **76** |
+| **Total** | **165** | **90** | **56** | **18** | **1** | **75** |
 
 The groups add up to 164 tasks and 64 doing: one doing task in `03-tasks.md` is in no group
 (an older mismatch, found 2026-12-25; the regeneration is to place it).
@@ -130,7 +130,7 @@ has not started.
 | SEC-08 | Hardening of network-facing services | doing | M | Agent privilege (OS-06 B; A done), Suricata profile |
 | DOC-01 | Docs site | doing | M | Static versioned site, rendered API reference, HCL (OS-07) |
 
-### Carried over: M2 / 0.5 (28 left)
+### Carried over: M2 / 0.5 (27 left)
 
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
@@ -155,7 +155,6 @@ has not started.
 | TEL-14 | Web and e-mail activity | doing | M | Categories of sites the URL database does not list (web report across clients done 2026-12-27) |
 | ENG-05 | Threat feed pipeline | doing | M | Tor exits after licence check; production feeds key (SEC-02) (domain feeds done 2026-12-27) |
 | AGT-07 | Central link | doing | M | gRPC stream for commands; lower push latency |
-| UI-06 | Explorers | doing | L | Saved views shared across browsers |
 | UI-08 | Central mode UI | doing | XL | Form-based policy editing in Central |
 | CEN-04 | Policy and config service | doing | XL | Shared object libraries across packages; staged/canary group rollout |
 | CEN-05 | Release service | doing | M | PKCS#11 signer (SEC-02), step-up re-auth for `allow_downgrade`, S3 store |

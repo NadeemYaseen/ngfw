@@ -13,7 +13,7 @@ Update at the end of every working session. Newest entry first.
 - **Where the roadmap is:** M3 / 0.9 beta work is in progress (TEL-15 and CEN-03 done; FW-14,
   FW-15 and DP-20 built). M1 and M2 are largely built; most of their "doing" tasks wait for a
   lab check, a device run or hardware. M4 (session engine on SFDP) has not started. ADRs
-  0001–0154.
+  0001–0155.
 - **Task table** (`docs/plan/03-tasks.md`, 163 tasks): 62 done, 62 doing, 38 todo, 1 blocked
   (LAB-01: no reference hardware will be bought, OPEN-Q2). What is left, by milestone, with an
   effort estimate: `docs/plan/12-remaining-work.md`. Order and gates:
@@ -46,6 +46,12 @@ Update at the end of every working session. Newest entry first.
   errors, template IDs, clock drift, the walker being disabled. Next: find whether stock
   flowprobe does it too (IPv4 only, no patch 0015), then the flow table and timer handling
   (`flowprobe_clear_state_if_index` stops timers that may have expired).
+- **UI-06 done: saved views on the appliance** (ADR-0155): per administrator in
+  `<data_dir>/views.json` (`agent/internal/prefs`), `GET`/`PUT /api/v1/auth/views/{view}`
+  (session only, any role, not configuration, not audited), limits 50 views / 24 filters; a
+  removed administrator's views are pruned when the config applies; the UI moves browser-kept
+  views to the appliance once. Counts in 12-remaining: 90 done, 56 doing, 75 left. **The next
+  ADR is 0156.**
 - **TEL-07: MAC address makers** (ADR-0154; OPEN-QUESTIONS 22 answered by industry practice:
   IEEE asserts no copyright in the OUI listing and does not restrict distribution, as quoted
   in Debian's `ieee-data`; not read on an IEEE page). `pkg/oui` embeds the MA-L listing
@@ -53,7 +59,7 @@ Update at the end of every working session. Newest entry first.
   step 2). The client page shows the MAC address maker. It votes for the device's maker with
   weight 1 only for makers of whole devices (a list in devclass), so chip makers such as Intel
   or Espressif don't become the maker. The Clients list shows the maker. Registered in the
-  licence policy. **The next ADR is 0155.**
+  licence policy.
 - **TEL-14: web report across all clients.** `GET /api/v1/analytics/web` reads sites_1h (24 h to
   365 days): sites by traffic with categories, client and user counts, blocked connections;
   category totals; filters by site text, category, zone and user; with `site=`, the clients that

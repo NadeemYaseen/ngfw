@@ -60,6 +60,7 @@ import type {
   WebActivity,
   EmailActivity,
   DNSBlocks,
+  SavedView,
   WebReport,
   FileActivity,
   Session,
@@ -79,6 +80,14 @@ import type {
 const base = '/api/v1'
 
 export const auth = {
+  /** The caller's saved views of an explorer (UI-06, ADR-0155). */
+  views: (view: string) =>
+    api<{ views: SavedView[] }>(`${base}/auth/views/${encodeURIComponent(view)}`),
+  putViews: (view: string, views: SavedView[]) =>
+    api<{ views: SavedView[] }>(`${base}/auth/views/${encodeURIComponent(view)}`, {
+      method: 'PUT',
+      body: { views },
+    }),
   setupStatus: () => api<SetupStatus>(`${base}/auth/setup`, { quiet401: true }),
   setup: (username: string, password: string) =>
     api<void>(`${base}/auth/setup`, {

@@ -77,6 +77,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/openvpn"
 	"github.com/gencore/ngfw/agent/internal/osslot"
 	"github.com/gencore/ngfw/agent/internal/pppoe"
+	"github.com/gencore/ngfw/agent/internal/prefs"
 	"github.com/gencore/ngfw/agent/internal/radius"
 	"github.com/gencore/ngfw/agent/internal/radv"
 	"github.com/gencore/ngfw/agent/internal/render"
@@ -726,6 +727,10 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 	if err != nil {
 		return nil, err
 	}
+	views, err := prefs.Open(filepath.Join(cfg.DataDir, "views.json"))
+	if err != nil {
+		return nil, err
+	}
 	auditLog, err := audit.Open(filepath.Join(cfg.DataDir, "audit"), audit.Options{OnAppend: func(e audit.Entry) {
 		fwd.Send(syslogfwd.AuditMessage(e.Time, e.Seq, e.Action, string(e.Result), e.Actor.Name, e.Actor.Role, e.Actor.Method, e.SourceIP, e.Target, e.Status, e.String()))
 	}})
@@ -802,6 +807,7 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		},
 		Sessions:        auth.NewSessions(cfg.API.SessionTTL.Std(), cfg.API.IdleTimeout.Std()),
 		APIKeys:         keys,
+		Views:           views,
 		Lockout:         auth.NewLockout(cfg.API.LockoutThreshold, cfg.API.LockoutDuration.Std()),
 		Audit:           auditLog,
 		Bus:             bus,

@@ -4,6 +4,9 @@
 
 ### What is new and fixed
 
+- Saved views of Sessions and Flow records are kept on the appliance for each administrator,
+  so they are there in any browser.
+
 - Clients show their maker from the MAC address (IEEE's register), on the client page and in
   the Clients list's device column.
 

@@ -6,10 +6,12 @@ import (
 	"net/http"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gencore/ngfw/agent/internal/audit"
 	"github.com/gencore/ngfw/agent/internal/auth"
+	"github.com/gencore/ngfw/agent/internal/prefs"
 	"github.com/gencore/ngfw/agent/internal/secrets"
 	"github.com/gencore/ngfw/pkg/appconfig"
 )
@@ -424,4 +426,47 @@ func (s *Server) handleAPIKeyDelete(_ http.ResponseWriter, r *http.Request, _ *P
 	id := r.PathValue("id")
 	auditDetail(r, "key_id", id)
 	return nil, s.opts.APIKeys.Delete(id)
+}
+
+// SavedViews are an administrator's saved views of one explorer (ADR-0155).
+type SavedViews struct {
+	Views []prefs.View `json:"views" jsonschema:"required"`
+}
+
+func (s *Server) viewsStore(r *http.Request) (*prefs.Views, string, error) {
+	if s.opts.Views == nil {
+		return nil, "", errf(http.StatusServiceUnavailable, "views.unavailable", "saved views are not available")
+	}
+	view := r.PathValue("view")
+	if !prefs.ValidView(view) {
+		return nil, "", errf(http.StatusBadRequest, "request.bad_path", "explorer id %q is not valid", view)
+	}
+	return s.opts.Views, view, nil
+}
+
+func (s *Server) handleViewsGet(_ http.ResponseWriter, r *http.Request, p *Principal) (any, error) {
+	st, view, err := s.viewsStore(r)
+	if err != nil {
+		return nil, err
+	}
+	return SavedViews{Views: st.Get(p.User, view)}, nil
+}
+
+func (s *Server) handleViewsPut(_ http.ResponseWriter, r *http.Request, p *Principal) (any, error) {
+	st, view, err := s.viewsStore(r)
+	if err != nil {
+		return nil, err
+	}
+	var req SavedViews
+	if err := decodeJSON(r, &req, false); err != nil {
+		return nil, err
+	}
+	if err := st.Put(p.User, view, req.Views); err != nil {
+		if errors.Is(err, prefs.ErrInvalid) {
+			return nil, errf(http.StatusUnprocessableEntity, "views.invalid", "%s", strings.TrimPrefix(err.Error(), "prefs: invalid saved views: "))
+		}
+		s.log.Warn("saving views failed", "user", p.User, "err", err)
+		return nil, errf(http.StatusInternalServerError, "views.store_failed", "the saved views could not be stored")
+	}
+	return SavedViews{Views: st.Get(p.User, view)}, nil
 }

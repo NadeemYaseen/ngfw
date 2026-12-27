@@ -581,14 +581,31 @@ describe('Flow records', () => {
       client_user: '',
       exporter: 'vpp',
     }
+    // Views are kept on the appliance; one saved in this browser by an earlier release moves there.
+    localStorage.setItem(
+      'gc.savedViews.sessions',
+      JSON.stringify([{ name: 'guests', params: { zone: 'guest' } }]),
+    )
+    const views: Record<string, unknown> = { sessions: [], flows: [] }
+    const viewRoute = ({ method, url, body }: { method: string; url: URL; body: unknown }) => {
+      const v = url.pathname.split('/').at(-1) ?? ''
+      if (method === 'PUT') views[v] = (body as { views: unknown }).views
+      return json({ views: views[v] })
+    }
     const { calls } = mockApi({
       ...base,
       'GET /api/v1/analytics/sessions': () => json({ sessions: [session] }),
       'GET /api/v1/analytics/flows': () =>
         json({ flows: [flow, { ...flow, direction: 'rev', ts: 1 }] }),
+      'GET /api/v1/auth/views/sessions': viewRoute,
+      'PUT /api/v1/auth/views/sessions': viewRoute,
+      'GET /api/v1/auth/views/flows': viewRoute,
+      'PUT /api/v1/auth/views/flows': viewRoute,
     })
     const user = userEvent.setup()
     renderAt('/clients?view=sessions')
+    await waitFor(() => expect(localStorage.getItem('gc.savedViews.sessions')).toBeNull())
+    expect(views.sessions).toEqual([{ name: 'guests', params: { zone: 'guest' } }])
     const sessions = await screen.findByRole('table', { name: 'Sessions' })
     await user.click(
       await within(sessions).findByRole('link', { name: 'Flow records of 10.20.10.5:51000' }),
@@ -603,9 +620,12 @@ describe('Flow records', () => {
     // Save these filters, clear them, and apply the saved view again.
     await user.type(screen.getByLabelText('Save these filters as'), 'laptop 51000')
     await user.click(screen.getByRole('button', { name: 'Save view' }))
-    expect(JSON.parse(localStorage.getItem('gc.savedViews.flows') ?? '[]')[0].params.ip).toBe(
-      '10.20.10.5',
+    await waitFor(() =>
+      expect((views.flows as Array<{ params: Record<string, string> }>)[0]?.params.ip).toBe(
+        '10.20.10.5',
+      ),
     )
+    expect(localStorage.getItem('gc.savedViews.flows')).toBeNull()
     await user.clear(screen.getByLabelText('Address'))
     await user.clear(screen.getByLabelText('Port'))
     await waitFor(() =>

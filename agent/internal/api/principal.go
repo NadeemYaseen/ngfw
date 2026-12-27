@@ -68,6 +68,16 @@ func (s *Server) view() *view {
 	if ttl := cfg.System.API.SessionTTL.Std(); ttl > 0 {
 		s.opts.Sessions.SetTTL(ttl)
 	}
+	if s.opts.Views != nil && len(v.users) > 0 {
+		// A removed administrator's saved views go with them (only local users sign in).
+		keep := make(map[string]bool, len(v.users))
+		for name := range v.users {
+			keep[name] = true
+		}
+		if err := s.opts.Views.Prune(keep); err != nil {
+			s.log.Warn("pruning saved views failed", "err", err)
+		}
+	}
 	s.cached = v
 	return v
 }
