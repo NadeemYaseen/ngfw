@@ -49,6 +49,11 @@ fi
 for d in telemetry rulesets captures; do
   [ -d "$failed/$d" ] && [ ! -e "$state/$d" ] && mv "$failed/$d" "$state/$d"
 done
+# A release before OS-06 B4 (ADR-0165) ran capd as root without capabilities, which cannot write
+# a directory the agent's user owns: what moved back becomes root's again.
+if ! grep -q '^User=gencore-agent' /etc/systemd/system/gencore-capd.service 2>/dev/null; then
+  chown -R root:root "$state"
+fi
 
 if ls "$snap"/debs/*.deb >/dev/null 2>&1; then
   mapfile -t debs < <(ls "$snap"/debs/*.deb | grep -vE '/(vpp-dbg|vpp-dev|libvppinfra-dev|vpp-plugin-devtools)_')

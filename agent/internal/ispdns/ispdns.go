@@ -10,8 +10,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/gencore/ngfw/agent/internal/ctlsock"
 	"log/slog"
-	"net"
 	"net/netip"
 	"slices"
 	"strings"
@@ -21,7 +21,7 @@ import (
 )
 
 // DefaultSocket is Unbound's control socket (render.Unbound writes control-interface).
-const DefaultSocket = "/run/unbound.ctl"
+const DefaultSocket = ctlsock.Unbound
 
 // Options configure a Controller.
 type Options struct {
@@ -164,8 +164,7 @@ func parseForwards(reply string) ([]netip.Addr, error) {
 func (c *Controller) control(ctx context.Context, cmd string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	var d net.Dialer
-	conn, err := d.DialContext(ctx, "unix", c.opts.Socket)
+	conn, err := ctlsock.Dial(ctx, c.opts.Socket)
 	if err != nil {
 		return "", fmt.Errorf("unbound control socket: %w", err)
 	}

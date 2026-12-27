@@ -14,7 +14,7 @@ rather than edit it by hand next time.
 
 ## 1. Summary
 
-On 2026-12-27 the task table has **165 tasks: 98 done, 48 doing, 18 todo, 1 blocked**
+On 2026-12-27 the task table has **165 tasks: 99 done, 47 doing, 18 todo, 1 blocked**
 (LAB-01). The group table below is from the last regeneration (93 done, 53 doing) and has not
 been redistributed since. Each task
 is placed in the milestone where `11-delivery-plan.md` names it. Tasks the plan does not name
@@ -111,7 +111,6 @@ has not started.
 
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
-| OS-06 | systemd hardening of all services | doing | S | Step B: B4 (groups for the control sockets, TPM and journal; `User=gencore`; lab) (ADR-0158; B1 to B3 built and passed on the lab 2026-12-27) |
 | OS-07 | Hardware compatibility list, NIC matrix | todo | S | All; hardware |
 | DP-03 | Baseline benchmarks | todo | M | All; hardware |
 | DP-05 | L2 features | doing | M | Filtering bridge, physical LACP check (on hold, no budget) |
@@ -129,7 +128,7 @@ has not started.
 | QA-03 | Conformance and VPN/routing interop | todo | L | All; needs third-party devices |
 | SEC-02 | Key ceremony and signing policy | doing | S | The ceremony itself (owner, Q23) |
 | SEC-04 | Management-plane hardening | done | S | commit-confirmed lockout recovery checked on the lab (2026-12-25) |
-| SEC-08 | Hardening of network-facing services | doing | M | Agent privilege (OS-06 B; A done), Suricata profile |
+| SEC-08 | Hardening of network-facing services | doing | M | Suricata profile (agent privilege done: OS-06, ADR-0165) |
 | DOC-01 | Docs site | doing | M | The HCL (OS-07, needs hardware); the versioned site and API reference done 2026-12-27 |
 
 ### Carried over: M2 / 0.5 (24 left)

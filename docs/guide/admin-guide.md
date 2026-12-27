@@ -2809,6 +2809,7 @@ get `403 auth.reauth_required`, with the methods in `reauth_methods`. They confi
 | Inspection shows "Suricata is not passing traffic" | `sudo systemctl status gencore-suricata`, `journalctl -u gencore-suricata` |
 | The rule feed shows an error | The appliance needs HTTPS access to rules.emergingthreats.net. "not enough memory": select fewer categories in the profile, or add memory |
 | A change broke access | Wait for commit-confirmed to roll back, or log in from the console and run `sudo gencore-agent` commands from section 13 |
+| The agent logs "privd: ... denied" or "permission denied" | The agent runs as the user `gencore-agent` and asks `gencore-privd` for privileged steps; privd refuses anything outside its fixed lists. `journalctl -u gencore-privd`. To check whether privilege separation is the cause, set `AGENT_PRIVSEP=off` in `/etc/gencore/install.conf` and run `install.sh --upgrade` (the agent then runs as root), and report the messages to support |
 
 Logs:
 
@@ -2817,6 +2818,7 @@ journalctl -u gencore-agent -f        # the agent
 journalctl -u vpp                     # the data plane
 journalctl -u gencore-suricata        # Suricata
 journalctl -u gencore-capd            # the packet capture writer
+journalctl -u gencore-privd           # the agent's privileged helper
 sudo vppctl show interface            # data ports and counters
 ```
 

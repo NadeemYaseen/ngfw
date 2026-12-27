@@ -73,9 +73,55 @@ This closes the lab run left open on 2026-12-27 morning. That run had stopped be
 VPP predated patch 0015. Next for OS-06: B4 (`User=gencore`, groups for the control sockets,
 the TPM and the journal, polkit, data ownership), measured on the lab.
 
+## OS-06 B4: the agent without root (ADR-0165)
+
+The tree after `e52b1a0` with B4 was bundled as `v0.0.2-331-ge52b1a0-dirty`, with plugins
+built from the same tree. It ran on node A from `/root/b4-run2/tools/lab`.
+
+**First upgrade test: four failures**, which found three gaps.
+
+- **The rollback did not become ready.** The upgrade snapshot did not list the new unit
+  drop-in. The rolled-back release's agent therefore still ran as `gencore-agent`, without
+  privsep, and after the rollback the data was root's again.
+  Fix: the snapshot now includes `etc/systemd/system/gencore-agent.service.d` and
+  `usr/lib/tmpfiles.d/gencore.conf`.
+- **Restarts outside a commit failed.** After VPP recreated a mirror TAP, the agent restarts
+  Suricata, Zeek or the PPPoE server with `systemctl try-restart`. It still ran that directly,
+  and polkit answered "Interactive authentication required".
+  Fix: the restart goes through privd's `systemctl try-restart {unit}` command.
+- **Inline IPS check: the drop-rule request was not dropped.** The custom rule was refused:
+  `suricata -T`, run as the agent's user, could not read `/etc/suricata/classification.config`
+  (the package installs it as root 0600).
+  Fix: static-setup makes the classification and reference lists 0644. They are public data.
+
+**Second run: everything passed.**
+
+- **The upgrade test (`upgrade-test.sh`):**
+  - a fresh install of a7e8322, the root agent, passes its smoke test;
+  - an upgrade with the health gate failed on purpose rolls back, and the old release is ready
+    with the same configuration;
+  - the upgrade to B4, and a second upgrade from the kept settings, are both ready with the
+    configuration and the admin password unchanged;
+  - the smoke test passes.
+- **`privsep-check.sh --installed`** exited 0:
+  - the agent runs as `gencore-agent` (uid 995);
+  - CapEff, CapPrm and CapBnd are only CAP_NET_BIND_SERVICE;
+  - capd runs as `gencore-agent`;
+  - the smoke test passes;
+  - the feature checks pass: bandwidth limit, shaping, denied-connection log, hairpin NAT,
+    capture, alert blocking, and inline IPS (drop, the blocked alert, gsteer verdicts);
+  - ping, traceroute and the status APIs work through privd;
+  - privd refused nothing and ran 35 commands;
+  - the agent logged no privd error, and there were no "permission denied" lines in the
+    agent's or capd's log.
+- **Not exercised on the lab:** the Kea control sockets (the lab has no DHCP server
+  configured), the OpenVPN management socket and AgentX. Their connection goes through the
+  same `control.connect` path as Suricata's command socket, which the IPS checks used. It is
+  covered by `TestControlConnect`.
+
 ## Left on the lab
 
-- The appliance runs the fresh install of `a7e8322`. Its previous disk is kept as
-  `<disk>.before-fresh-install`.
+- The appliance runs the B4 bundle `v0.0.2-331-ge52b1a0-dirty`, upgraded from a fresh
+  install of `a7e8322`.
 - The lab VMs `gencore-appliance`, `gencore-client` and `gencore-server` are running;
   `gencore-appliance2` is off.

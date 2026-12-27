@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/gencore/ngfw/agent/internal/ctlsock"
 	"io"
 	"log/slog"
 	"net"
@@ -164,8 +165,7 @@ func (c *conn) request(typ uint8, payload []byte) (uint16, error) {
 }
 
 func (s *Subagent) session(ctx context.Context, ready func()) error {
-	var d net.Dialer
-	nc, err := d.DialContext(ctx, "unix", s.opts.Socket)
+	nc, err := ctlsock.Dial(ctx, s.opts.Socket)
 	if err != nil {
 		return err
 	}

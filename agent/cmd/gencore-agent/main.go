@@ -17,6 +17,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/gencore/ngfw/agent/internal/ctlsock"
 	"io"
 	"log/slog"
 	"maps"
@@ -1490,7 +1491,7 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 			return vpprender.PPPoESession{ID: s.ID, PeerMAC: s.PeerMAC, Local: s.Local, Peer: s.Peer}, ok
 		},
 		PPPoEServer:          pppoeSrv.sessions,
-		OnPPPoEServerCreated: func() { pppoeSrv.tapCreated(log, cfg.Renderers.Enabled) },
+		OnPPPoEServerCreated: func() { pppoeSrv.tapCreated(log, cfg.Renderers.Enabled, unitControl(cfg)) },
 		// Routes for the appliance's own traffic (DP-14, ADR-0026 addendum 2026-12-04).
 		HostRoutes: func(want []hostroute.Route, rules []hostroute.Rule) error {
 			if c := privdClient(cfg); c != nil {
@@ -1523,7 +1524,7 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 				unit := render.Suricata{}.Unit()
 				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 				defer cancel()
-				if err := (render.Systemd{Runner: render.ExecRunner{}}).TryRestart(ctx, unit); err != nil {
+				if err := unitControl(cfg).TryRestart(ctx, unit); err != nil {
 					log.Warn("IDS mirror recreated but the IDS engine could not be restarted", "unit", unit, "err", err)
 					return
 				}
@@ -1760,7 +1761,7 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 	// state with the node's VRRP state. The sockets are the renderers' defaults.
 	var ha *hastate.Monitor
 	dhcp := dhcpha.New(dhcpha.Options{Logger: log,
-		Sockets: []string{"/run/kea/kea4-ctrl-socket", "/run/kea/kea6-ctrl-socket"},
+		Sockets: []string{ctlsock.Kea4, ctlsock.Kea6},
 		Want: func() dhcpha.Role {
 			switch ha.Status().State {
 			case hastate.Active:
@@ -2359,7 +2360,9 @@ func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger, ids idsHooks, pppo
 		// B2: sockets in the data-plane namespace too (RADIUS, WAN monitor, router
 		// advertisements, PPPoE server, HA peer link, IPFIX collector).
 		netns.SetOpener(c.Socket)
-		log.Info("engine files, units and namespace sockets go through privd", "socket", cfg.Renderers.PrivdSocket)
+		// B4 (ADR-0165): the engines' control sockets, which keep their own owners and modes.
+		ctlsock.SetDialer(c.DialControl)
+		log.Info("engine files, units, namespace and control sockets go through privd", "socket", cfg.Renderers.PrivdSocket)
 	}
 	return render.New(opts)
 }

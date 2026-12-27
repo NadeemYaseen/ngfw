@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/gencore/ngfw/agent/internal/ctlsock"
 	"io/fs"
 	"net/netip"
 	"os"
@@ -53,7 +54,7 @@ type Suricata struct {
 }
 
 // SuricataCommandSocket is Suricata's unix command socket (the ruleset manager reloads through it).
-const SuricataCommandSocket = "/run/gencore-suricata/command.socket"
+const SuricataCommandSocket = ctlsock.SuricataCtrl
 
 // MPMCacheDir keeps Suricata's compiled pattern databases between starts.
 const MPMCacheDir = "/var/lib/gencore/suricata/cache"

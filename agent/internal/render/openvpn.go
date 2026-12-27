@@ -3,6 +3,7 @@ package render
 import (
 	"context"
 	"fmt"
+	"github.com/gencore/ngfw/agent/internal/ctlsock"
 	"net/netip"
 	"regexp"
 	"strings"
@@ -15,7 +16,7 @@ const (
 	OpenVPNDir        = "/etc/gencore/openvpn"
 	OpenVPNConfigPath = OpenVPNDir + "/server.conf"
 	// OpenVPNManagement is the management socket the agent decides logins over.
-	OpenVPNManagement = "/run/gencore/openvpn/management.sock"
+	OpenVPNManagement = ctlsock.OpenVPN
 )
 
 // OpenVPNKeys are the server's credentials and the control channel key (ADR-0113 §5).

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/gencore/ngfw/agent/internal/ctlsock"
 	"net"
 	"net/netip"
 	"path/filepath"
@@ -88,7 +89,7 @@ func (k Kea) Render(c *Context) (*Output, error) {
 	}
 	ctrl := k.ControlSocket
 	if ctrl == "" {
-		ctrl = "/run/kea/kea4-ctrl-socket"
+		ctrl = ctlsock.Kea4
 	}
 	resolverOn := map[string]bool{}
 	if r := c.Config.Network.DNS.Resolver; r != nil {

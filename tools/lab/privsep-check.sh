@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# Privilege separation on the lab appliance (OS-06 step B, ADR-0158), before the agent drops
-# root (B4): runs a build with renderers.privsep on, so that every engine file, unit action,
-# namespace socket, route, tunnel and command goes through gencore-privd, and checks that the
-# appliance still does its job. Run from the host:
+# Privilege separation on the lab appliance (OS-06 step B, ADR-0158, ADR-0165): every engine
+# file, unit action, namespace socket, route, tunnel, command and control socket goes through
+# gencore-privd, and the appliance still does its job. Run from the host:
+#   tools/lab/privsep-check.sh --installed [install.conf]
+#      the installed release as it runs (AGENT_PRIVSEP=on, B4): the agent and capd run as
+#      gencore-agent, the agent with no capability but CAP_NET_BIND_SERVICE; then 2 to 4
 #   tools/lab/privsep-check.sh <gencore-agent binary> [install.conf]
-#   1. installs the binary and gencore-privd's unit, turns privsep on (privd_user root: the
-#      agent is still root until B4), starts privd and restarts the agent
+#   1. installs the binary and gencore-privd's unit, turns privsep on with the agent as root
+#      (privd_user root), starts privd and restarts the agent
 #   2. the smoke test and the feature checks, unchanged
 #   3. the B2/B3 paths directly: a ping and a traceroute from the data plane, the routing
 #      state, the boot security and OS status, the VPN status
@@ -19,7 +21,7 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 source "$here/lab.env"
 [ -f "$here/lab.env.local" ] && source "$here/lab.env.local"
 
-bin=${1:?usage: privsep-check.sh <gencore-agent binary> [install.conf]}
+bin=${1:?usage: privsep-check.sh --installed|<gencore-agent binary> [install.conf]}
 conf=${2:-}
 fail=0
 ok()  { printf '\e[1;32m  PASS\e[0m %s\n' "$*"; }
@@ -32,9 +34,28 @@ work=$(mktemp -d)
 # shellcheck disable=SC1091
 source "$here/api.sh"
 
+since=$(rsh appliance "date '+%Y-%m-%d %H:%M:%S'")
+if [ "$bin" = --installed ]; then
+  echo "== the installed release (B4)"
+  [ "$(rsh appliance "systemctl show -p User --value gencore-agent")" = gencore-agent ] &&
+    ok "gencore-agent's unit runs it as gencore-agent" || bad "gencore-agent's unit does not set User=gencore-agent (AGENT_PRIVSEP=on?)"
+  pid=$(rsh appliance "systemctl show -p MainPID --value gencore-agent")
+  st=$(rsh appliance "cat /proc/$pid/status")
+  uid=$(awk '/^Uid:/ {print $2}' <<<"$st"); want=$(rsh appliance "id -u gencore-agent")
+  [ -n "$uid" ] && [ "$uid" = "$want" ] && ok "the agent runs as uid $uid" || bad "the agent runs as uid ${uid:-?}, not gencore-agent ($want)"
+  # CAP_NET_BIND_SERVICE is bit 10: 0x400.
+  for c in CapEff CapPrm CapBnd; do
+    v=$(awk -v k="$c:" '$1 == k {print $2}' <<<"$st")
+    [ "$((16#${v:-ffff}))" = 1024 ] && ok "$c only CAP_NET_BIND_SERVICE" || bad "$c=$v, want 0000000000000400"
+  done
+  cpid=$(rsh appliance "systemctl show -p MainPID --value gencore-capd")
+  cuid=$(rsh appliance "awk '/^Uid:/ {print \$2}' /proc/$cpid/status")
+  [ "$cuid" = "$want" ] && ok "capd runs as gencore-agent" || bad "capd runs as uid ${cuid:-?}"
+  restore() { rm -rf "$work"; }
+  trap restore EXIT
+else
 agent_bin=$(rsh appliance "systemctl show -p ExecStart --value gencore-agent | sed -n 's/.*path=\([^ ;]*\).*/\1/p'")
 agent_bin=${agent_bin:-/usr/local/bin/gencore-agent}
-since=$(rsh appliance "date '+%Y-%m-%d %H:%M:%S'")
 echo "== installing $bin as $agent_bin with renderers.privsep on"
 rcp appliance "$bin" /tmp/gencore-agent.privsep
 rcp appliance "$here/../install/units/gencore-privd.service" /tmp/gencore-privd.service
@@ -59,6 +80,8 @@ restore() {
   rm -rf "$work"
 }
 trap restore EXIT
+
+fi
 
 # Ready five checks in a row, 2 s apart (as the boot gate, ADR-0052): the health server answers
 # before the first reconcile, which can still fail.
@@ -101,6 +124,10 @@ fi
 perr=$(rsh appliance "sudo journalctl -u gencore-agent --since '$since' --no-pager -o cat | grep -i 'privd' | grep -ci 'err\|fail\|warn' || true")
 if [ "${perr:-0}" = 0 ]; then ok "agent logged no privd error"; else
   bad "agent logged $perr privd errors:"; rsh appliance "sudo journalctl -u gencore-agent --since '$since' --no-pager -o cat | grep -i privd | grep -i 'err\|fail\|warn' | cut -c1-240 | sort | uniq -c | head -20"
+fi
+denied=$(rsh appliance "sudo journalctl -u gencore-agent -u gencore-capd --since '$since' --no-pager -o cat | grep -ci 'permission denied\|operation not permitted' || true")
+if [ "${denied:-0}" = 0 ]; then ok "no permission errors in the agent's or capd's log"; else
+  bad "$denied permission errors:"; rsh appliance "sudo journalctl -u gencore-agent -u gencore-capd --since '$since' --no-pager -o cat | grep -i 'permission denied\|operation not permitted' | sed 's/^time=[^ ]* //' | cut -c1-240 | sort | uniq -c | head -20"
 fi
 cmds=$(rsh appliance "sudo journalctl -u gencore-privd --since '$since' --no-pager -o cat | grep -c 'privd: command' || true")
 echo "  privd ran $cmds commands"

@@ -26,8 +26,13 @@
   creating an API token or changing an identity provider, if they signed in more than five
   minutes ago (admin guide 10.14). API tokens are not affected.
 
-- A new service, `gencore-privd`, prepares the agent to run without root privileges. It is
-  installed and idle in this release; nothing changes for administrators.
+- The appliance agent no longer runs as root. It runs as its own system user, `gencore-agent`,
+  with one capability (the web UI's port 443). A small helper service, `gencore-privd`, does the
+  few privileged steps for it: writing the engines' configuration files, starting and stopping
+  their services, opening sockets in the data plane and running a fixed list of commands. The
+  packet capture writer runs as the same user. The upgrade hands the agent's data over to its
+  user once. For diagnosis, `AGENT_PRIVSEP=off` in `install.conf` runs the agent as root as
+  before.
 
 - Appliances managed by Gencore Central receive a deployed configuration, licence, secret or
   update offer within seconds instead of at their next heartbeat (up to a minute by default).

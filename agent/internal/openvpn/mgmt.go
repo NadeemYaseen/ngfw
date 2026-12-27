@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/gencore/ngfw/agent/internal/ctlsock"
 	"io"
 	"net"
 	"strconv"
@@ -49,8 +50,7 @@ type Mgmt struct {
 
 // Dial connects to the management socket.
 func Dial(ctx context.Context, path string) (*Mgmt, error) {
-	var d net.Dialer
-	c, err := d.DialContext(ctx, "unix", path)
+	c, err := ctlsock.Dial(ctx, path)
 	if err != nil {
 		return nil, err
 	}

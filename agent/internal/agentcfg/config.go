@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/gencore/ngfw/agent/internal/ctlsock"
 	"net"
 	"net/url"
 	"os"
@@ -137,12 +138,13 @@ type Renderers struct {
 	// KeaHookDir overrides the Kea hook library directory (architecture-specific).
 	KeaHookDir string `json:"kea_hook_dir"`
 	// Privsep sends the engines' file writes and unit actions to gencore-privd instead of doing
-	// them in the agent (OS-06 step B1, ADR-0158). Off by default until the agent drops root (B4).
+	// them in the agent (OS-06 step B, ADR-0158). Off in this default; the installer turns it on
+	// and runs the agent as PrivdUser (AGENT_PRIVSEP, B4, ADR-0165).
 	Privsep bool `json:"privsep,omitempty"`
 	// PrivdSocket is privd's socket (default /run/gencore/privd.sock).
 	PrivdSocket string `json:"privd_socket,omitempty"`
-	// PrivdUser is the only user privd serves (default gencore, the agent's user from B4; root
-	// while the agent still runs as root).
+	// PrivdUser is the only user privd serves (default gencore-agent, the agent's user from B4;
+	// root for an agent that runs as root with privsep, as tools/lab/privsep-check.sh does).
 	PrivdUser string `json:"privd_user,omitempty"`
 }
 
@@ -270,8 +272,8 @@ func Default() Config {
 			GeoIPASNFile:     "/var/lib/gencore/geoip/dbip-asn-lite.csv.gz",
 			Correlate:        true,
 		},
-		Renderers: Renderers{Root: "/", Strict: true, PrivdSocket: "/run/gencore/privd.sock", PrivdUser: "gencore"},
-		Dataplane: Dataplane{DriftInterval: Duration(time.Minute), Netns: "dataplane", CharonSocket: "/run/charon.vici",
+		Renderers: Renderers{Root: "/", Strict: true, PrivdSocket: "/run/gencore/privd.sock", PrivdUser: "gencore-agent"},
+		Dataplane: Dataplane{DriftInterval: Duration(time.Minute), Netns: "dataplane", CharonSocket: ctlsock.Charon,
 			Flows: DataplaneFlows{Active: Duration(time.Minute), Passive: Duration(5 * time.Minute)}},
 		Updates: Updates{
 			SeedRoot:       "/usr/share/gencore/tuf/root.json",

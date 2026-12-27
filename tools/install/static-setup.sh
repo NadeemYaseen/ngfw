@@ -189,10 +189,12 @@ done
 # the agent's portal socket; the agent starts it while network access control is configured.
 getent group gencore-portal >/dev/null || groupadd --system gencore-portal
 disable gencore-portal
-# The agent's privileged helper (OS-06 step B, ADR-0158) and the user the agent will run as.
+# The agent's privileged helper (OS-06 step B, ADR-0158) and the system user the agent and capd
+# run as (B4, ADR-0165): not "gencore", which is the administrators' login on many installations.
 # The agent uses privd only with renderers.privsep; privd idles otherwise. install.sh enables it
-# with the agent.
-getent passwd gencore >/dev/null || useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin gencore
+# with the agent. The user owns the agent's data in either mode (root reaches it too).
+getent passwd gencore-agent >/dev/null ||
+  useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin gencore-agent
 # OpenVPN (ADR-0113) runs from the agent's unit, not Debian's openvpn@/openvpn-server@ units,
 # which stay disabled; the agent starts it while vpn.openvpn is configured.
 disable gencore-openvpn
@@ -209,7 +211,7 @@ if [ -n "$dd" ] && [ "$dd" != /var/lib/gencore-agent ]; then
   case "$dd" in
     /*[!A-Za-z0-9_./-]*|*..*) echo "static-setup: data_dir $dd not used for capd's sandbox" >&2 ;;
     /*) mkdir -p /etc/systemd/system/gencore-capd.service.d "$dd/captures"
-        chmod 0700 "$dd/captures"
+        chmod 0700 "$dd/captures"; chown gencore-agent:gencore-agent "$dd" "$dd/captures"
         printf '[Service]\nReadWritePaths=%s/captures\n' "$dd" > /etc/systemd/system/gencore-capd.service.d/10-data-dir.conf ;;
   esac
 fi
@@ -218,6 +220,12 @@ install -d -m 0755 /etc/gencore/nftables
 systemctl enable gencore-dp-filter.service >/dev/null 2>&1 || true
 # The host's own services (ADR-0070): loaded early at boot once the agent has rendered it.
 systemctl enable gencore-mgmt-filter.service >/dev/null 2>&1 || true
+
+# The agent's user checks rulesets with suricata -T (ADR-0165), which reads Suricata's
+# classification and reference lists: public data, installed root-only by the package.
+for f in /etc/suricata/classification.config /etc/suricata/reference.config; do
+  [ -f "$f" ] && chmod 0644 "$f"
+done
 
 # --- management network: no name broadcasting -------------------------------------------------
 # systemd-resolved answers LLMNR (port 5355) and mDNS on every link by default: a name-spoofing and
@@ -231,12 +239,17 @@ cat > /usr/lib/tmpfiles.d/gencore.conf <<'EOF'
 # Gencore state directories (ADR-0062: on GencoreOS /var is the data partition, empty on first
 # boot; on the software edition the installer creates them too).
 d /var/log/vpp 0755 root root -
-d /var/lib/unbound/rpz 0750 unbound unbound -
-d /var/lib/gencore/suricata/rules 0755 root root -
+# The agent's user writes the category zones and the managed ruleset (ADR-0165); Unbound reads
+# the zones through its group, Suricata (root) the rules.
+d /var/lib/unbound/rpz 0750 gencore-agent unbound -
+d /var/lib/gencore/suricata/rules 0755 gencore-agent root -
 f /var/lib/gencore/suricata/rules/local.rules 0644 root root -
 # Sandboxed writers can write only these, not create them (ADR-0069).
 d /var/lib/gencore/geoip 0755 root root -
-d /var/lib/gencore-agent 0750 root root -
-d /var/lib/gencore-agent/captures 0700 root root -
+d /var/lib/gencore-agent 0750 gencore-agent gencore-agent -
+d /var/lib/gencore-agent/captures 0700 gencore-agent gencore-agent -
+# The captive portal's socket directory, which the agent's user creates its socket in.
+d /run/gencore 0755 root root -
+d /run/gencore/portal 0750 gencore-agent gencore-portal -
 EOF
 systemd-tmpfiles --create /usr/lib/tmpfiles.d/gencore.conf

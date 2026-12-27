@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/gencore/ngfw/agent/internal/ctlsock"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -374,5 +375,70 @@ func TestNetnsOperations(t *testing.T) {
 	}
 	if err := c.SyncHostRoutes("/proc/1/ns/net", []hostroute.Route{bh}, nil); code(err) != "denied" {
 		t.Fatalf("routes in another namespace: %v", err)
+	}
+}
+
+// B4 (ADR-0165): privd connects to an engine's control socket and passes the connection; the
+// conversation then runs between the agent and the engine. Paths outside ctlsock.Paths are
+// refused.
+func TestControlConnect(t *testing.T) {
+	dir, err := os.MkdirTemp("", "ctl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	engine := filepath.Join(dir, "engine.sock")
+	l, err := net.Listen("unix", engine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	go func() {
+		for {
+			conn, err := l.Accept()
+			if err != nil {
+				return
+			}
+			buf := make([]byte, 64)
+			n, _ := conn.Read(buf)
+			_, _ = conn.Write(append([]byte("echo "), buf[:n]...))
+			_ = conn.Close()
+		}
+	}()
+	ctx := context.Background()
+	quiet := slog.New(slog.DiscardHandler)
+	def := serve(t, &Server{UID: os.Getuid(), Logger: quiet})
+	if _, err := def.DialControl(ctx, engine); code(err) != "denied" {
+		t.Fatalf("a socket outside ctlsock.Paths: %v", err)
+	}
+	c := serve(t, &Server{UID: os.Getuid(), Logger: quiet, Controls: []string{engine}})
+	conn, err := c.DialControl(ctx, engine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err := conn.Write([]byte("status")); err != nil {
+		t.Fatal(err)
+	}
+	b, err := io.ReadAll(conn)
+	if err != nil || string(b) != "echo status" {
+		t.Fatalf("answer %q %v", b, err)
+	}
+	// Through ctlsock, as the engines' clients dial.
+	ctlsock.SetDialer(c.DialControl)
+	t.Cleanup(func() { ctlsock.SetDialer(nil) })
+	conn2, err := ctlsock.Dial(ctx, engine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = conn2.Write([]byte("x"))
+	if b, _ := io.ReadAll(conn2); string(b) != "echo x" {
+		t.Fatalf("through ctlsock: %q", b)
+	}
+	_ = conn2.Close()
+	// An allowed path with nothing listening fails, not denied.
+	_ = os.Remove(engine)
+	if _, err := c.DialControl(ctx, engine); code(err) != "failed" {
+		t.Fatalf("nothing listening: %v", err)
 	}
 }

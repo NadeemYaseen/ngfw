@@ -32,6 +32,10 @@ MGMT_LISTEN=:443
 # System › Management access; everything else addressed to it is dropped (ADR-0070). off: for a
 # server that runs other services the firewall does not know about.
 MGMT_FILTER=on
+# on: the agent runs as its own user (gencore-agent) without root; a separate helper,
+# gencore-privd, does the few privileged steps for it (ADR-0158, ADR-0165). off: the agent runs
+# as root, as releases before 0.0.3 did (for diagnosis only).
+AGENT_PRIVSEP=on
 
 # --- Connection history (ClickHouse) ---
 # local: installed on this server (needs 16 GB RAM or more in total)

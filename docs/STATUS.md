@@ -25,6 +25,31 @@ Update at the end of every working session. Newest entry first.
 
 ## 2026-12-27: IPv6 flow records (patch 0015), file transfer records, domain feeds via updates
 
+- **OS-06 done: the agent runs without root** (B4, ADR-0165).
+  - The agent and capd run as the system user `gencore-agent`. ADR-0158's `gencore` is often
+    the administrators' login account, so it was not used.
+  - The installer's drop-in (`AGENT_PRIVSEP=on`, the default) leaves only
+    CAP_NET_BIND_SERVICE, with NoNewPrivileges.
+  - The engines' control sockets go through privd's new `control.connect`, which passes the
+    connected descriptor, so no engine's socket permissions changed. The agent dials through
+    `agent/internal/ctlsock`.
+  - Groups are used only where the owner intends them: vpp, gencore-portal,
+    systemd-journal, adm and tss. gdpi's capture rings are now root:vpp 0660.
+  - The user owns the agent's data. It is declared in tmpfiles.d and migrated on every
+    install and upgrade; a rollback gives it back to root.
+  - Engine try-restarts and the GencoreOS boot marker go through privd commands.
+  - Lab, node A (docs/lab/2026-12-27-lab-checks.md): the upgrade test a7e8322 → B4 passed,
+    rollback included. `privsep-check.sh --installed` passed: smoke test, feature checks,
+    the agent's CapEff and CapBnd only CAP_NET_BIND_SERVICE, no permission errors. The first
+    run found three gaps (snapshot, try-restart, Suricata's classification file mode), all
+    fixed.
+  - SEC-08 has only the Suricata profile left.
+- **CI watcher:** two of its test fixes were taken. They make the export captures in five
+  live tests lossless (`-s 2048 -B 8192`, the cause of the "one run in eight, no record" item
+  below: tcpdump dropped the template burst), and make TestLiveDHCPv6Relay wait for its
+  capture. Its gfw export fix duplicates bc63cca. Still open: TestLiveConformanceNAT fails
+  about 1 run in 4 in a full local suite ("TCP reset, then a new connection from the same
+  port"); it passes alone.
 - **IDS-05 done: file transfer metadata** (ADR-0150): Suricata's `fileinfo` records (name,
   libmagic type, size, state, SHA-256; HTTP host/URL, SMTP sender) into `file_events`
   (ClickHouse 018), API `/analytics/clients/{ip}/files`, the client page's Files card. Checked

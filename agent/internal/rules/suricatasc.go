@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/gencore/ngfw/agent/internal/ctlsock"
 	"net"
 	"time"
 )
@@ -20,8 +21,7 @@ type scConn struct {
 }
 
 func dialSC(ctx context.Context, path string) (*scConn, error) {
-	var d net.Dialer
-	c, err := d.DialContext(ctx, "unix", path)
+	c, err := ctlsock.Dial(ctx, path)
 	if err != nil {
 		return nil, err
 	}

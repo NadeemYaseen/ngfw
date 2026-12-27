@@ -13,6 +13,8 @@
 #include <sys/mman.h>
 #include <fcntl.h>
 #include <unistd.h>
+#include <grp.h>
+#include <sys/stat.h>
 
 #include <vlib/vlib.h>
 #include <vnet/vnet.h>
@@ -205,6 +207,12 @@ gdpi_capture_enable (gdpi_main_t *gm, int enable, u32 ring_mb, u32 window_mb)
   int fd = open (GDPI_CAP_SHM_PATH, O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
   if (fd < 0)
     return clib_error_return_unix (0, "open %s", GDPI_CAP_SHM_PATH);
+  /* The capture writer runs as the agent's user, in group vpp (OS-06 B4, ADR-0165): the rings
+     get VPP's own group and mode, as its API segment has (root:vpp 0660). Without the group
+     they stay root's alone. */
+  struct group *grp = getgrnam ("vpp");
+  if (grp && fchown (fd, (uid_t) -1, grp->gr_gid) == 0)
+    (void) fchmod (fd, 0660);
   if (ftruncate (fd, total) < 0)
     {
       close (fd);

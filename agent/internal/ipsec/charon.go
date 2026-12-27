@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/gencore/ngfw/agent/internal/ctlsock"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -28,7 +29,7 @@ type Charon struct {
 
 // DialCharon connects to charon's VICI socket.
 func DialCharon(socket string) (*Charon, error) {
-	s, err := vici.NewSession(vici.WithSocketPath(socket))
+	s, err := vici.NewSession(vici.WithAddr("unix", socket), vici.WithDialContext(ctlsock.DialContext))
 	if err != nil {
 		return nil, err
 	}

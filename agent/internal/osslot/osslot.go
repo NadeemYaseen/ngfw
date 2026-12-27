@@ -126,6 +126,11 @@ func (g Gate) Run(ctx context.Context) {
 		if err == nil {
 			err = os.WriteFile(g.Marker, []byte(slot+"\n"), 0o644)
 		}
+		// The agent without root (OS-06 B4, ADR-0165): the initrd's directory is root's, so the
+		// marker (only its presence counts) goes through privd's fixed command.
+		if errors.Is(err, fs.ErrPermission) && g.Exec != nil && g.Marker == DefaultMarker {
+			_, err = g.Exec.CombinedOutput(ctx, "touch", DefaultMarker)
+		}
 		if err != nil {
 			// The slot is good for GRUB, and the boot deadline also reads its attempt count.
 			g.Log.Error("slot marked good, but the boot deadline's marker could not be written", "file", g.Marker, "err", err)

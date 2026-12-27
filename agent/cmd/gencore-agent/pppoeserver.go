@@ -115,7 +115,7 @@ func (l *pppoeServerLink) sessions() []vpprender.PPPoEServerSession {
 
 // tapCreated is the VPP renderer's hook: outside a commit (VPP restarted) a running
 // pppoe-server is restarted onto the new tap; in a commit the engine pipeline does it.
-func (l *pppoeServerLink) tapCreated(log *slog.Logger, renderers bool) {
+func (l *pppoeServerLink) tapCreated(log *slog.Logger, renderers bool, units render.Systemd) {
 	l.created.Add(1)
 	if !renderers {
 		return
@@ -124,7 +124,7 @@ func (l *pppoeServerLink) tapCreated(log *slog.Logger, renderers bool) {
 		unit := render.PPPoEServer{}.Unit()
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
-		if err := (render.Systemd{Runner: render.ExecRunner{}}).TryRestart(ctx, unit); err != nil {
+		if err := units.TryRestart(ctx, unit); err != nil {
 			log.Warn("PPPoE server control tap recreated but the server could not be restarted", "unit", unit, "err", err)
 			return
 		}

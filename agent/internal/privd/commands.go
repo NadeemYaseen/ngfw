@@ -38,6 +38,7 @@ var commandTemplates = [][]string{
 	{"rauc", "info", "--output-format=json", "{bundle}"},
 	{"rauc", "install", "{bundle}"},
 	{"rauc", "status", "mark-good", "booted"},
+	{"touch", "/run/gencore-os/boot-good"}, // osslot.DefaultMarker, after mark-good (B4)
 	{"/usr/lib/gencore-os/esp-update"},
 }
 

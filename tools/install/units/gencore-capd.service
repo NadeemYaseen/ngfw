@@ -11,8 +11,12 @@ MemoryMax=256M
 Nice=10
 IOSchedulingClass=idle
 # Sandbox (ADR-0069): capd parses packets from the network, so it gets nothing beyond reading
-# gdpi's ring (/dev/shm, root 0600: root's own file, no capability needed) and writing the
-# captures directory (installer's data_dir). No network, no capabilities.
+# gdpi's ring (/dev/shm, root:vpp 0660 as VPP's API segment) and writing the captures directory
+# (installer's data_dir). No network, no capabilities, and not root: the agent's user, which
+# owns the captures and reads them (OS-06 B4, ADR-0165).
+User=gencore-agent
+Group=gencore-agent
+SupplementaryGroups=vpp
 CapabilityBoundingSet=
 NoNewPrivileges=yes
 ProtectSystem=strict

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"github.com/gencore/ngfw/agent/internal/ctlsock"
 	"net/netip"
 	"strings"
 
@@ -29,7 +30,7 @@ type SNMPD struct {
 }
 
 // SNMPDAgentXSocket is the AgentX master socket the subagent connects to.
-const SNMPDAgentXSocket = "/run/gencore-snmp/agentx"
+const SNMPDAgentXSocket = ctlsock.AgentX
 
 func (s SNMPD) Owns() []Owned { return []Owned{{Path: s.path(), Group: "Debian-snmp"}} }
 

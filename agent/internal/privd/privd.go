@@ -10,12 +10,15 @@
 package privd
 
 import (
+	"syscall"
+
 	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/gencore/ngfw/agent/internal/ctlsock"
 	"io/fs"
 	"log/slog"
 	"net"
@@ -50,6 +53,9 @@ const (
 	OpUnit   = "unit"
 	// OpSocket opens a socket in a namespace and passes it (SCM_RIGHTS) with the answer (B2).
 	OpSocket = "netns.socket"
+	// OpControl connects to an engine's control socket (ctlsock.Paths) and passes the connected
+	// descriptor with the answer (B4, ADR-0165): the engines keep their sockets' owners and modes.
+	OpControl = "control.connect"
 	// Namespace operations that a passed socket cannot do (B2): netlink through a library that
 	// opens its own sockets, tun ioctls and sysctls, and /proc/net.
 	OpHostRoutes    = "hostroute.sync"
@@ -218,6 +224,8 @@ type Server struct {
 	// mount namespace, and none of that belongs in privd's own sandbox. privd checks the
 	// command; the unit runs it as root, as the agent ran it before (ADR-0158 B3).
 	Transient bool
+	// Controls are the control sockets OpControl connects to (default ctlsock.Paths).
+	Controls []string
 }
 
 // transient wraps argv in systemd-run. RuntimeMaxSec ends the unit at the deadline even if
@@ -337,6 +345,31 @@ func (s *Server) handle(ctx context.Context, line []byte) (Response, int) {
 		fd, err := netns.Local(ctx, a.Netns, a.Kind)
 		if err != nil {
 			return fail("failed", "%v", err), -1
+		}
+		return Response{OK: true}, fd
+	}
+	if req.Op == OpControl {
+		var a PathArgs
+		if err := decodeStrict(req.Args, &a); err != nil {
+			return fail("invalid", "%s: %v", req.Op, err), -1
+		}
+		controls := s.Controls
+		if controls == nil {
+			controls = ctlsock.Paths
+		}
+		if !slices.Contains(controls, a.Path) {
+			return fail("denied", "%s: %q is not a control socket privd connects to", req.Op, a.Path), -1
+		}
+		cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		c, err := ctlsock.Local(cctx, a.Path)
+		cancel()
+		if err != nil {
+			return fail("failed", "%v", err), -1
+		}
+		fd, err := dupConn(c)
+		_ = c.Close()
+		if err != nil {
+			return fail("failed", "%s: %v", req.Op, err), -1
 		}
 		return Response{OK: true}, fd
 	}
@@ -565,4 +598,21 @@ func (s *Server) noSymlink(path string) error {
 		}
 	}
 	return nil
+}
+
+// dupConn duplicates a connection's descriptor, so that it outlives the connection's close.
+func dupConn(c net.Conn) (int, error) {
+	sc, ok := c.(syscall.Conn)
+	if !ok {
+		return -1, fmt.Errorf("not a file-backed connection")
+	}
+	raw, err := sc.SyscallConn()
+	if err != nil {
+		return -1, err
+	}
+	fd, derr := -1, error(nil)
+	if err := raw.Control(func(f uintptr) { fd, derr = unix.Dup(int(f)) }); err != nil {
+		return -1, err
+	}
+	return fd, derr
 }

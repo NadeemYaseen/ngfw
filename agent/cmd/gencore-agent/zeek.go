@@ -32,6 +32,7 @@ type zeekLink struct {
 	store     func() *configstore.Store
 	collector atomic.Pointer[zeek.Collector]
 	run       render.Runner
+	units     render.Systemd
 
 	mu        sync.Mutex
 	unit      string
@@ -40,7 +41,7 @@ type zeekLink struct {
 }
 
 func newZeekLink(cfg agentcfg.Config, log *slog.Logger) *zeekLink {
-	return &zeekLink{cfg: cfg, log: log, run: render.ExecRunner{}, unitEvery: 15 * time.Second,
+	return &zeekLink{cfg: cfg, log: log, run: render.ExecRunner{}, units: unitControl(cfg), unitEvery: 15 * time.Second,
 		vpp: func() *vpprender.Renderer { return nil }, store: func() *configstore.Store { return nil }}
 }
 
@@ -67,7 +68,7 @@ func (z *zeekLink) onTAPCreated() {
 		unit := render.Zeek{}.Unit()
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
-		if err := (render.Systemd{Runner: z.run}).TryRestart(ctx, unit); err != nil {
+		if err := z.units.TryRestart(ctx, unit); err != nil {
 			z.log.Warn("Zeek mirror recreated but Zeek could not be restarted", "unit", unit, "err", err)
 			return
 		}

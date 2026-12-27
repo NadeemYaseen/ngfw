@@ -202,3 +202,26 @@ func TestPrivdUnitHardening(t *testing.T) {
 		t.Errorf("ExecStart=%v", ex)
 	}
 }
+
+// The agent without root (OS-06 B4, ADR-0165): its own user, only the API's port. The empty
+// CapabilityBoundingSet= comes first, so the unit's root set does not stay in force.
+func TestAgentPrivsepDropIn(t *testing.T) {
+	k := unitKeys(t, "units/gencore-agent-privsep.conf")
+	if got := k["CapabilityBoundingSet"]; len(got) != 2 || got[0] != "" || got[1] != "CAP_NET_BIND_SERVICE" {
+		t.Fatalf("CapabilityBoundingSet: %q, want reset then CAP_NET_BIND_SERVICE", got)
+	}
+	for _, kv := range []string{"User=gencore-agent", "Group=gencore-agent", "AmbientCapabilities=CAP_NET_BIND_SERVICE", "NoNewPrivileges=yes"} {
+		key, val, _ := strings.Cut(kv, "=")
+		if got := k[key]; len(got) != 1 || got[0] != val {
+			t.Errorf("%s: %v, want %s", key, got, val)
+		}
+	}
+	// capd runs as the same user, which owns the captures (and reads gdpi's rings through vpp).
+	c := unitKeys(t, "units/gencore-capd.service")
+	if got := c["User"]; len(got) != 1 || got[0] != "gencore-agent" {
+		t.Errorf("capd User=%v, want gencore-agent", got)
+	}
+	if got := c["SupplementaryGroups"]; len(got) != 1 || got[0] != "vpp" {
+		t.Errorf("capd SupplementaryGroups=%v, want vpp", got)
+	}
+}

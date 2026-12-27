@@ -349,8 +349,10 @@ func (s *Service) Serve(ctx context.Context, path string, gid int) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return err
 	}
+	// The owner stays (root, or the agent's own user with privsep, which is in the group: the
+	// installer creates the directory for it, ADR-0165).
 	if gid >= 0 {
-		_ = os.Chown(filepath.Dir(path), 0, gid)
+		_ = os.Chown(filepath.Dir(path), -1, gid)
 	}
 	_ = os.Remove(path)
 	l, err := net.Listen("unix", path)
@@ -362,7 +364,7 @@ func (s *Service) Serve(ctx context.Context, path string, gid int) error {
 		return err
 	}
 	if gid >= 0 {
-		if err := os.Chown(path, 0, gid); err != nil {
+		if err := os.Chown(path, -1, gid); err != nil {
 			l.Close()
 			return err
 		}

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net"
+	"os"
 	"sync"
 	"time"
 
@@ -170,10 +171,32 @@ func (c *Client) Stop(ctx context.Context, unit string) error { return c.unit(ct
 // Socket opens a socket of kind in the namespace at path through privd (ADR-0158 B2); it is a
 // netns.Opener. Each call uses its own connection, so the descriptor arrives with its answer.
 func (c *Client) Socket(ctx context.Context, path string, kind netns.Kind) (int, error) {
+	return c.fdCall(ctx, OpSocket, SocketArgs{Netns: path, Kind: kind})
+}
+
+// DialControl connects to an engine's control socket through privd (ADR-0165); it is a
+// ctlsock.DialFunc.
+func (c *Client) DialControl(ctx context.Context, path string) (net.Conn, error) {
+	fd, err := c.fdCall(ctx, OpControl, PathArgs{Path: path})
+	if err != nil {
+		return nil, err
+	}
+	f := os.NewFile(uintptr(fd), path)
+	defer f.Close()
+	conn, err := net.FileConn(f) // its own duplicate
+	if err != nil {
+		return nil, fmt.Errorf("privd: %s %s: %w", OpControl, path, err)
+	}
+	return conn, nil
+}
+
+// fdCall makes one call whose answer carries a descriptor (SCM_RIGHTS). Each call uses its own
+// connection, so the descriptor arrives with its answer.
+func (c *Client) fdCall(ctx context.Context, op string, args any) (int, error) {
 	line, err := json.Marshal(struct {
-		Op   string     `json:"op"`
-		Args SocketArgs `json:"args"`
-	}{OpSocket, SocketArgs{Netns: path, Kind: kind}})
+		Op   string `json:"op"`
+		Args any    `json:"args"`
+	}{op, args})
 	if err != nil {
 		return -1, err
 	}
@@ -190,7 +213,7 @@ func (c *Client) Socket(ctx context.Context, path string, kind netns.Kind) (int,
 	}
 	_ = uc.SetDeadline(time.Now().Add(timeout))
 	if _, err := uc.Write(append(line, '\n')); err != nil {
-		return -1, fmt.Errorf("privd: %s: %w", OpSocket, err)
+		return -1, fmt.Errorf("privd: %s: %w", op, err)
 	}
 	buf := make([]byte, 0, 512)
 	oob := make([]byte, unix.CmsgSpace(4))
@@ -216,7 +239,7 @@ func (c *Client) Socket(ctx context.Context, path string, kind netns.Kind) (int,
 		if fd >= 0 {
 			_ = unix.Close(fd)
 		}
-		return -1, fmt.Errorf("privd: %s: bad answer: %w", OpSocket, err)
+		return -1, fmt.Errorf("privd: %s: bad answer: %w", op, err)
 	}
 	if resp.Error != nil {
 		if fd >= 0 {
@@ -225,7 +248,7 @@ func (c *Client) Socket(ctx context.Context, path string, kind netns.Kind) (int,
 		return -1, resp.Error
 	}
 	if fd < 0 {
-		return -1, fmt.Errorf("privd: %s: no descriptor in the answer", OpSocket)
+		return -1, fmt.Errorf("privd: %s: no descriptor in the answer", op)
 	}
 	unix.CloseOnExec(fd)
 	if err := unix.SetNonblock(fd, true); err != nil {

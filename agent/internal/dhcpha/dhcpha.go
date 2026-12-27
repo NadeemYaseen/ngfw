@@ -25,6 +25,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/gencore/ngfw/agent/internal/ctlsock"
 	"io"
 	"log/slog"
 	"net"
@@ -87,8 +88,7 @@ func New(o Options) *Steer {
 	}
 	if o.Dial == nil {
 		o.Dial = func(ctx context.Context, socket string) (net.Conn, error) {
-			var d net.Dialer
-			return d.DialContext(ctx, "unix", socket)
+			return ctlsock.Dial(ctx, socket)
 		}
 	}
 	if o.Now == nil {

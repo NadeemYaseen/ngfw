@@ -96,6 +96,7 @@ DNS_SERVERS=${DNS_SERVERS:-}
 NTP_SERVERS=${NTP_SERVERS:-pool.ntp.org}
 MGMT_LISTEN=${MGMT_LISTEN:-:443}
 MGMT_FILTER=${MGMT_FILTER:-on}
+AGENT_PRIVSEP=${AGENT_PRIVSEP:-on}
 # First boot without CLICKHOUSE in the answers takes the hardware plan's choice (ADR-0087).
 clickhouse_given=${CLICKHOUSE:+1}
 CLICKHOUSE=${CLICKHOUSE:-local}
@@ -197,6 +198,7 @@ if [ "$mode" = upgrade ]; then
     etc/default/grub.d/90-gencore-isolation.cfg etc/sysctl.d/80-vpp.conf \
     etc/systemd/system/gencore-hugepages.service etc/systemd/system/gencore-capd.service \
     etc/systemd/system/gencore-capd.service.d etc/systemd/resolved.conf.d/10-gencore.conf \
+    etc/systemd/system/gencore-agent.service.d usr/lib/tmpfiles.d/gencore.conf \
     usr/share/doc/gencore usr/share/gencore/release-signers usr/local/sbin/gencore-upgrade; do
     if [ -e "/$f" ]; then keep+=("$f"); else absent+=("$f"); fi
   done
@@ -616,6 +618,7 @@ renderers=false; [ "$ids" = 1 ] && renderers=true
 # The management filter (ADR-0070) keeps the host's SSH reachable: its ports as sshd has them.
 # No SSH server: none ([0]). sshd present but not readable: 22.
 case "$MGMT_FILTER" in on|off) ;; *) die "MGMT_FILTER must be on or off, not $MGMT_FILTER" ;; esac
+case "$AGENT_PRIVSEP" in on|off) ;; *) die "AGENT_PRIVSEP must be on or off, not $AGENT_PRIVSEP" ;; esac
 if command -v sshd >/dev/null 2>&1; then
   ssh_ports=$(sshd -T 2>/dev/null | awk '$1 == "port" && $2 ~ /^[0-9]+$/ {print $2}
     $1 == "listenaddress" {n = split($2, a, ":"); if (a[n] ~ /^[0-9]+$/) print a[n]}' | sort -un | paste -sd, -)
@@ -635,7 +638,8 @@ cfg = {
                 # FLOW_IDLE after the last packet: connection history lags by about that much.
                 "flows": {"active": "$FLOW_ACTIVE", "passive": "$FLOW_IDLE"},
                 "ips": {"transport": "tap"}},
-  "renderers": {"enabled": $( [ "$renderers" = true ] && echo True || echo False )},
+  "renderers": {"enabled": $( [ "$renderers" = true ] && echo True || echo False ),
+                "privsep": $( [ "$AGENT_PRIVSEP" = on ] && echo True || echo False ), "privd_user": "gencore-agent"},
   "telemetry": {"disabled": $( [ "$CLICKHOUSE" = none ] && echo True || echo False ),
                 "clickhouse_url": "$ch_url", "eve_socket": "$STATE/eve.sock"},
   "updates": {"disabled": True},
@@ -643,6 +647,23 @@ cfg = {
 print(json.dumps(cfg, indent=2))
 EOF
 chmod 0640 /etc/gencore/agent.json
+# The agent's own user (OS-06 B4, ADR-0165; static-setup.sh creates it) owns its data in either
+# mode, so switching AGENT_PRIVSEP needs nothing else. On an upgrade from a release whose agent
+# ran as root this takes over what root created; only files not yet the user's are touched.
+chgrp gencore-agent /etc/gencore /etc/gencore/agent.json
+own() { find "$@" \( ! -user gencore-agent -o ! -group gencore-agent \) -exec chown -h gencore-agent:gencore-agent {} + 2>/dev/null || true; }
+own "$STATE"
+own /var/lib/gencore/suricata/rules ! -name local.rules
+[ -d /var/lib/unbound/rpz ] && find /var/lib/unbound/rpz ! -user gencore-agent -exec chown -h gencore-agent {} + 2>/dev/null
+dropin=/etc/systemd/system/gencore-agent.service.d/20-privsep.conf
+if [ "$AGENT_PRIVSEP" = on ]; then
+  install -D -m 0644 "$here/units/gencore-agent-privsep.conf" "$dropin"
+  groups=
+  for g in vpp gencore-portal systemd-journal adm tss; do getent group "$g" >/dev/null && groups="$groups $g"; done
+  printf 'SupplementaryGroups=%s\n' "${groups# }" >> "$dropin"
+else
+  rm -f "$dropin"
+fi
 if [ "$mode" = install ]; then
   umask 077
   printf '%s\n' "$ADMIN_PASSWORD" > /etc/gencore/admin.password

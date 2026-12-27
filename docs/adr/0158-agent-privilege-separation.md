@@ -167,3 +167,14 @@ arbitrary commands contains nothing.
   - the TPM, through `/dev/tpmrm0` (group `tss`);
   - the DNS filter's journal follow (`systemd-journal`);
   - packet capture, which goes through VPP's API socket.
+
+## Addendum 2026-12-27: B4 decided in ADR-0165
+
+B4 is decided in ADR-0165 and differs from this ADR's plan in three points:
+
+- The agent's user is `gencore-agent`, not `gencore`. On many installations `gencore` is the
+  administrators' login.
+- The engines' control sockets go through a privd operation, `control.connect`, not through
+  group membership, so their owners and modes stay as the engines set them.
+- No polkit rule is needed. Reboot, time and host name already go through privd's commands
+  (B3).

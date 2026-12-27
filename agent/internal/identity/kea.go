@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/gencore/ngfw/agent/internal/ctlsock"
 	"log/slog"
 	"net"
 	"net/netip"
@@ -90,9 +91,9 @@ func (k *KeaLeases) LeaseMAC(a netip.Addr) (string, bool) { return k.leased.mac(
 // NewKeaLeases creates the source.
 func NewKeaLeases(opts KeaOptions) *KeaLeases {
 	if opts.Socket == "" {
-		opts.Socket = "/run/kea/kea4-ctrl-socket"
+		opts.Socket = ctlsock.Kea4
 		if opts.V6 {
-			opts.Socket = "/run/kea/kea6-ctrl-socket"
+			opts.Socket = ctlsock.Kea6
 		}
 	}
 	if opts.Interval <= 0 {
@@ -109,8 +110,7 @@ func NewKeaLeases(opts KeaOptions) *KeaLeases {
 	}
 	if opts.Dial == nil {
 		opts.Dial = func(ctx context.Context, socket string) (net.Conn, error) {
-			var d net.Dialer
-			return d.DialContext(ctx, "unix", socket)
+			return ctlsock.Dial(ctx, socket)
 		}
 	}
 	k := &KeaLeases{opts: opts, log: opts.Logger.With("component", "identity.kea"), seen: map[string]string{}}

@@ -147,3 +147,17 @@ func pppoeProbe(cfg agentcfg.Config) pppoe.NetnsProbe {
 	}
 	return p
 }
+
+// unitControl restarts an engine outside a commit (VPP recreated its TAP): through privd's
+// `systemctl try-restart {unit}` with privsep, as the agent's user may not control units
+// (B4, ADR-0165); here otherwise.
+func unitControl(cfg agentcfg.Config) render.Systemd {
+	return render.Systemd{Runner: combined{runnerFor(cfg)}}
+}
+
+// combined is a runner.Runner as a render.Runner.
+type combined struct{ r runner.Runner }
+
+func (c combined) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
+	return c.r.CombinedOutput(ctx, name, args...)
+}
