@@ -38,6 +38,14 @@ Update at the end of every working session. Newest entry first.
   Unbound's control socket every 15 s (no restart, repairs an Unbound restart), recursion while
   none are known. Checked against Unbound 1.26 (`TestRealUnbound`) and the dev VPP with a Kea
   server on the WAN side (`TestLiveDHCPLeaseDNS`).
+- **Open, CI live run 52040397322 (first run with the gfw fix and patch 0015):** two failures.
+  `TestLiveL2Guard` was a test race (fixed in 7805216; the broadcast counter runs ~250 packets in
+  450k ahead, also on the old packages). `TestLiveFlowRecordsBothFamilies`: the template race
+  and the 30 s record wait are fixed, but about one run in eight flowprobe exports **no record**
+  for the test's connections although their packets pass its nodes (traced). Ruled out: decode
+  errors, template IDs, clock drift, the walker being disabled. Next: find whether stock
+  flowprobe does it too (IPv4 only, no patch 0015), then the flow table and timer handling
+  (`flowprobe_clear_state_if_index` stops timers that may have expired).
 - **ENG-04 done: the DNS filter log** (ADR-0153): the agent follows Unbound's `rpz-log` lines in
   the journal (log names now `feed:<name>` / `category:<name>`) into ClickHouse `dns_blocks`
   (migration 019); `GET /api/v1/analytics/dns/blocks`; Blocked lookups on the DNS page and each
