@@ -1971,13 +1971,23 @@ func (g *GoVPP) dumpFlows(ctx context.Context, st *State) error {
 	if err != nil {
 		return fmt.Errorf("flowprobe_interface_dump: %w", err)
 	}
+	// Observed: both families recorded (patch 0015). An interface with one only is listed as
+	// false, so the diff completes it, or removes it when it is no longer wanted.
+	have := map[string]int{}
 	for _, f := range features {
-		if n := g.Name(uint32(f.SwIfIndex)); n != "" && f.Which == flowprobe.FLOWPROBE_WHICH_IP4 {
-			st.Flows.Observe[n] = true
+		if n := g.Name(uint32(f.SwIfIndex)); n != "" && (f.Which == flowprobe.FLOWPROBE_WHICH_IP4 || f.Which == flowprobe.FLOWPROBE_WHICH_IP6) {
+			have[n]++
 		}
+	}
+	for n, k := range have {
+		st.Flows.Observe[n] = k == len(flowVariants)
 	}
 	return nil
 }
+
+// flowVariants are the flowprobe variants an observed interface records: IPv4 and IPv6 flows,
+// together on one interface since patch 0015 (ADR-0029 addendum).
+var flowVariants = []flowprobe.FlowprobeWhich{flowprobe.FLOWPROBE_WHICH_IP4, flowprobe.FLOWPROBE_WHICH_IP6}
 
 // addExport creates the export link: a TAP whose host end (with the collector address) sits in
 // the dataplane netns, in a reserved table so export can never leave by a customer interface.
@@ -2035,11 +2045,26 @@ func (g *GoVPP) flowprobe(ctx context.Context, name string, add bool) error {
 	if err != nil {
 		return err
 	}
-	// flowprobe takes one variant per interface (ip4, ip6 or l2; measured: a second one is
-	// refused). Stage 1 exports IPv4 flows; IPv6 needs the l2 variant (ADR-0029 §4).
-	if _, err := flowprobe.NewServiceClient(g.conn).FlowprobeInterfaceAddDel(ctx, &flowprobe.FlowprobeInterfaceAddDel{IsAdd: add,
-		Which: flowprobe.FLOWPROBE_WHICH_IP4, Direction: flowprobe.FLOWPROBE_DIRECTION_BOTH, SwIfIndex: sw}); err != nil {
-		return fmt.Errorf("flowprobe on %s: %w", name, err)
+	// Each variant on its own: an interface may have one of them already (a partly applied
+	// change), and flowprobe refuses to add a variant twice or remove one that is not there.
+	fc := flowprobe.NewServiceClient(g.conn)
+	fs, err := fc.FlowprobeInterfaceDump(ctx, &flowprobe.FlowprobeInterfaceDump{SwIfIndex: sw})
+	if err != nil {
+		return err
+	}
+	features, err := collect(fs.Recv)
+	if err != nil {
+		return fmt.Errorf("flowprobe_interface_dump: %w", err)
+	}
+	for _, which := range flowVariants {
+		has := slices.ContainsFunc(features, func(f *flowprobe.FlowprobeInterfaceDetails) bool { return f.Which == which })
+		if has == add {
+			continue
+		}
+		if _, err := fc.FlowprobeInterfaceAddDel(ctx, &flowprobe.FlowprobeInterfaceAddDel{IsAdd: add,
+			Which: which, Direction: flowprobe.FLOWPROBE_DIRECTION_BOTH, SwIfIndex: sw}); err != nil {
+			return fmt.Errorf("flowprobe %v on %s: %w", which, name, err)
+		}
 	}
 	return nil
 }

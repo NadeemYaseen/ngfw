@@ -1,0 +1,236 @@
+From 74c154acb4d856d95d58466a340cb8335d62f789 Mon Sep 17 00:00:00 2001
+From: Gencore <dev@invalid>
+Date: Sun, 27 Dec 2026 00:46:12 +0000
+Subject: [PATCH] flowprobe: record ip4 and ip6 flows on the same interface
+
+Type: improvement
+
+An interface could have one variant only (ip4, ip6 or l2), so a dual-stack
+interface recorded one family's flows: ip4 and ip6 are on different feature
+arcs and see different packets, but the per-interface bookkeeping held a
+single variant. It is a bitmap now: ip4 and ip6 can be enabled together,
+l2 (which sees every packet) still only alone, with a direction per
+variant. The interface dump and "show flowprobe feature" list each enabled
+variant; disabling one clears only that variant's flows.
+
+The ip4 and ip6 variants also shared their template id and size slot,
+indexed by the record flags only, so with both in use (also on different
+interfaces) one family's records went out under the other's template. The
+ip6 variant's slot now has a bit of its own (FLOW_RECORD_IP6).
+
+Change-Id: I0c4e8f1a2b3d5e6f708192a3b4c5d6e7f8091a2b
+Signed-off-by: Gencore <dev@invalid>
+---
+ src/plugins/flowprobe/flowprobe.c | 104 +++++++++++++++++-------------
+ src/plugins/flowprobe/flowprobe.h |   8 ++-
+ 2 files changed, 65 insertions(+), 47 deletions(-)
+
+diff --git a/src/plugins/flowprobe/flowprobe.c b/src/plugins/flowprobe/flowprobe.c
+index 7698eb4..9ed5972 100644
+--- a/src/plugins/flowprobe/flowprobe.c
++++ b/src/plugins/flowprobe/flowprobe.c
+@@ -495,8 +495,17 @@ flowprobe_create_state_tables (u32 active_timer)
+   return error;
+ }
+ 
++/* The variant that was enabled for a flow of this key variant. */
++static_always_inline u8
++flowprobe_enabled_variant (u8 which)
++{
++  return (which == FLOW_VARIANT_L2_IP4 || which == FLOW_VARIANT_L2_IP6) ?
++	   FLOW_VARIANT_L2 :
++	   which;
++}
++
+ static clib_error_t *
+-flowprobe_clear_state_if_index (u32 sw_if_index)
++flowprobe_clear_state_if_index (u32 sw_if_index, u8 which)
+ {
+   flowprobe_main_t *fm = &flowprobe_main;
+   clib_error_t *error = 0;
+@@ -511,8 +520,9 @@ flowprobe_clear_state_if_index (u32 sw_if_index)
+ 	    {
+ 	      flowprobe_entry_t *e =
+ 		pool_elt_at_index (fm->pool_per_worker[worker_i], entry_i);
+-	      if (e->key.rx_sw_if_index == sw_if_index ||
+-		  e->key.tx_sw_if_index == sw_if_index)
++	      if ((e->key.rx_sw_if_index == sw_if_index ||
++		   e->key.tx_sw_if_index == sw_if_index) &&
++		  flowprobe_enabled_variant (e->key.which) == which)
+ 		{
+ 		  e->packetcount = 0;
+ 		  e->octetcount = 0;
+@@ -536,15 +546,21 @@ static int
+ validate_feature_on_interface (flowprobe_main_t * fm, u32 sw_if_index,
+ 			       u8 which)
+ {
+-  vec_validate_init_empty (fm->flow_per_interface, sw_if_index, ~0);
+-  vec_validate_init_empty (fm->direction_per_interface, sw_if_index, ~0);
++  u8 enabled;
+ 
+-  if (fm->flow_per_interface[sw_if_index] == (u8) ~ 0)
+-    return -1;
+-  else if (fm->flow_per_interface[sw_if_index] != which)
++  if (which >= FLOW_VARIANT_L2_IP4)
+     return 0;
+-  else
++  vec_validate_init_empty (fm->flow_per_interface, sw_if_index, 0);
++  vec_validate_init_empty (fm->direction_per_interface,
++			   (sw_if_index + 1) * FLOW_N_VARIANTS - 1, ~0);
++
++  enabled = fm->flow_per_interface[sw_if_index];
++  if (enabled & (1 << which))
+     return 1;
++  /* ip4 and ip6 see different packets; l2 sees them all. */
++  if (enabled && (which == FLOW_VARIANT_L2 || (enabled & (1 << FLOW_VARIANT_L2))))
++    return 0;
++  return -1;
+ }
+ 
+ /**
+@@ -566,8 +582,14 @@ flowprobe_interface_add_del_feature (flowprobe_main_t *fm, u32 sw_if_index,
+   u16 template_id = 0;
+   flowprobe_record_t flags = fm->record;
+ 
+-  fm->flow_per_interface[sw_if_index] = (is_add) ? which : (u8) ~ 0;
+-  fm->direction_per_interface[sw_if_index] = (is_add) ? direction : (u8) ~0;
++  if (which == FLOW_VARIANT_IP6)
++    flags |= FLOW_RECORD_IP6;
++  if (is_add)
++    fm->flow_per_interface[sw_if_index] |= 1 << which;
++  else
++    fm->flow_per_interface[sw_if_index] &= ~(1 << which);
++  fm->direction_per_interface[sw_if_index * FLOW_N_VARIANTS + which] =
++    (is_add) ? direction : (u8) ~0;
+   fm->template_per_flow[which] += (is_add) ? 1 : -1;
+   if (is_add && fm->template_per_flow[which] > 1)
+     template_id = fm->template_reports[flags];
+@@ -643,7 +665,7 @@ flowprobe_interface_add_del_feature (flowprobe_main_t *fm, u32 sw_if_index,
+ 
+   if (which != (u8) ~ 0)
+     {
+-      fm->context[which].flags = fm->record;
++      fm->context[which].flags = flags;
+     }
+ 
+   if (direction == FLOW_DIRECTION_RX || direction == FLOW_DIRECTION_BOTH)
+@@ -690,7 +712,7 @@ flowprobe_interface_add_del_feature (flowprobe_main_t *fm, u32 sw_if_index,
+ 
+   if (!is_add && fm->initialized)
+     {
+-      flowprobe_clear_state_if_index (sw_if_index);
++      flowprobe_clear_state_if_index (sw_if_index, which);
+     }
+ 
+   return 0;
+@@ -870,28 +892,19 @@ vl_api_flowprobe_interface_dump_t_handler (
+ 
+   sw_if_index = ntohl (mp->sw_if_index);
+ 
+-  if (sw_if_index == ~0)
+-    {
+-      u8 *which;
+-
+-      vec_foreach (which, fm->flow_per_interface)
+-	{
+-	  if (*which == (u8) ~0)
+-	    continue;
+-
+-	  sw_if_index = which - fm->flow_per_interface;
+-	  send_flowprobe_interface_details (
+-	    sw_if_index, *which, fm->direction_per_interface[sw_if_index], reg,
+-	    mp->context);
+-	}
+-    }
+-  else if (vec_len (fm->flow_per_interface) > sw_if_index &&
+-	   fm->flow_per_interface[sw_if_index] != (u8) ~0)
++  u32 first = 0, last = vec_len (fm->flow_per_interface);
++  if (sw_if_index != ~0)
+     {
+-      send_flowprobe_interface_details (
+-	sw_if_index, fm->flow_per_interface[sw_if_index],
+-	fm->direction_per_interface[sw_if_index], reg, mp->context);
++      first = sw_if_index;
++      last = clib_min (last, sw_if_index + 1);
+     }
++  for (sw_if_index = first; sw_if_index < last; sw_if_index++)
++    for (u8 which = 0; which < FLOW_VARIANT_L2_IP4; which++)
++      if (fm->flow_per_interface[sw_if_index] & (1 << which))
++	send_flowprobe_interface_details (
++	  sw_if_index, which,
++	  fm->direction_per_interface[sw_if_index * FLOW_N_VARIANTS + which],
++	  reg, mp->context);
+ }
+ 
+ #define vec_neg_search(v,E)         \
+@@ -913,7 +926,7 @@ flowprobe_params (flowprobe_main_t * fm, u8 record_l2,
+ {
+   flowprobe_record_t flags = 0;
+ 
+-  if (vec_neg_search (fm->flow_per_interface, (u8) ~ 0) != ~0)
++  if (vec_neg_search (fm->flow_per_interface, (u8) 0) != ~0)
+     return VNET_API_ERROR_UNSUPPORTED;
+ 
+   if (record_l2)
+@@ -1218,20 +1231,19 @@ flowprobe_show_feature_command_fn (vlib_main_t * vm,
+ 				   vlib_cli_command_t * cmd)
+ {
+   flowprobe_main_t *fm = &flowprobe_main;
+-  u8 *which;
+   u32 sw_if_index;
+ 
+-  vec_foreach (which, fm->flow_per_interface)
+-  {
+-    if (*which == (u8) ~ 0)
+-      continue;
+-
+-    sw_if_index = which - fm->flow_per_interface;
+-    vlib_cli_output (vm, " %U %U %U", format_vnet_sw_if_index_name,
+-		     vnet_get_main (), sw_if_index, format_flowprobe_feature,
+-		     which, format_flowprobe_direction,
+-		     &fm->direction_per_interface[sw_if_index]);
+-  }
++  vec_foreach_index (sw_if_index, fm->flow_per_interface)
++    for (u8 which = 0; which < FLOW_VARIANT_L2_IP4; which++)
++      {
++	if (!(fm->flow_per_interface[sw_if_index] & (1 << which)))
++	  continue;
++	vlib_cli_output (
++	  vm, " %U %U %U", format_vnet_sw_if_index_name, vnet_get_main (),
++	  sw_if_index, format_flowprobe_feature, &which,
++	  format_flowprobe_direction,
++	  &fm->direction_per_interface[sw_if_index * FLOW_N_VARIANTS + which]);
++      }
+   return 0;
+ }
+ 
+diff --git a/src/plugins/flowprobe/flowprobe.h b/src/plugins/flowprobe/flowprobe.h
+index abe9486..ecd0cda 100644
+--- a/src/plugins/flowprobe/flowprobe.h
++++ b/src/plugins/flowprobe/flowprobe.h
+@@ -29,7 +29,10 @@ typedef enum
+   FLOW_RECORD_L4 = 1 << 2,
+   FLOW_RECORD_L2_IP4 = 1 << 3,
+   FLOW_RECORD_L2_IP6 = 1 << 4,
+-  FLOW_N_RECORDS = 1 << 5,
++  /* Not a record field: keeps the ip6 variant's template apart from ip4's,
++   * which has the same fields otherwise. */
++  FLOW_RECORD_IP6 = 1 << 5,
++  FLOW_N_RECORDS = 1 << 6,
+ } flowprobe_record_t;
+ 
+ typedef enum __attribute__ ((__packed__))
+@@ -140,7 +143,10 @@ typedef struct
+   bool disabled;
+ 
+   u16 template_per_flow[FLOW_N_VARIANTS];
++  /* Per interface: a bitmap of the enabled variants (1 << variant, 0 for
++   * none); ip4 and ip6 can be enabled together, l2 only alone. */
+   u8 *flow_per_interface;
++  /* Per interface and variant: [sw_if_index * FLOW_N_VARIANTS + variant]. */
+   u8 *direction_per_interface;
+ 
+   /** convenience vlib_main_t pointer */
+-- 
+2.43.0
+

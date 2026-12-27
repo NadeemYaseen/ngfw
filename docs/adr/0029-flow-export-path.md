@@ -106,3 +106,25 @@ longer polled there (ADR-0035 addendum of the same day).
 - **Measured** on the dev VPP with flow export on and flows expired: the main thread was 100%
   busy with the stock plugin and 4% with the patched one, at 1 worker. With 2 workers the stock
   plugin showed it only when the last worker had expired flows, as on the lab appliance.
+
+## Addendum 2026-12-27: IPv6 flows (patch 0015)
+
+§4 is replaced. Every observed interface now records IPv4 and IPv6 flows, with flowprobe's
+`ip4` and `ip6` variants together.
+
+- **Why not the `l2` variant:** it sits on `device-input` and `interface-output`, ahead of
+  ethernet-input and after every IP feature. Its records would show the outside addresses of
+  NAT'd traffic and count frames the firewall drops. The `ip4` records sit where §1 to §3
+  measured them: inside addresses, each direction once. The two families' records must mean
+  the same thing.
+- **Patch 0015** lifts flowprobe's one-variant-per-interface rule, which was bookkeeping
+  only: the ip4 and ip6 nodes are on different arcs. `l2` is still refused next to them.
+  The patch also fixes a stock bug: the ip4 and ip6 variants shared one template slot, so with
+  both in use, one family's records went out under the other's template.
+- **Agent:** an interface counts as observed when both variants are on. One variant alone is
+  completed, or removed when the interface is no longer observed. The collector already decoded
+  IPv6 flow records, and `gencore.flows` stores both families.
+- **Verified** out of tree on the dev VPP (flowprobe built from v26.10 with 0005 and 0015):
+  `TestLiveFlowRecordsBothFamilies` sends a TCP connection of each family through the firewall.
+  The records decode under two templates, with the right addresses and ports, and the IPv6
+  record is 20 bytes per packet longer.
