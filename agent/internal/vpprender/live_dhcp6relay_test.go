@@ -96,9 +96,9 @@ func TestLiveDHCPv6Relay(t *testing.T) {
 	go func() { srv.Run(sctx); close(done) }()
 	t.Cleanup(func() { stop(); <-done })
 	_ = exec.CommandContext(ctx, "docker", "exec", "-d", ctr, "sh", "-c",
-		"ip netns exec h2 timeout 40 tcpdump -lni veth-bp -vv 'udp port 546 or udp port 547' > "+dir+"/tcpdump-h2.txt 2>&1").Run()
+		"ip netns exec h2 timeout 40 tcpdump --immediate-mode -lni veth-bp -vv 'udp port 546 or udp port 547' > "+dir+"/tcpdump-h2.txt 2>&1").Run()
 	_ = exec.CommandContext(ctx, "docker", "exec", "-d", ctr, "sh", "-c",
-		"ip netns exec h1 timeout 40 tcpdump -lni veth-ap -vve 'udp port 546 or udp port 547' > "+dir+"/tcpdump-h1.txt 2>&1").Run()
+		"ip netns exec h1 timeout 40 tcpdump --immediate-mode -lni veth-ap -vve 'udp port 546 or udp port 547' > "+dir+"/tcpdump-h1.txt 2>&1").Run()
 	sh("ip netns exec h1 dhcpcd -6 -b -f /dev/null -c /bin/true veth-ap >" + dir + "/dhcpcd.log 2>&1")
 
 	var out string
@@ -114,8 +114,17 @@ func TestLiveDHCPv6Relay(t *testing.T) {
 	}
 	// Kea saw a Relay-forward from eth1's address with eth1's address as link-address (VPP keeps
 	// the client's source port, as for DHCPv4) and answered to it.
-	if dump := sh("cat " + dir + "/tcpdump-h2.txt"); !strings.Contains(dump, "2001:db8:1::1.546 > 2001:db8:2::2.547") ||
-		!strings.Contains(dump, "relay-fwd (linkaddr=2001:db8:1::1") || !strings.Contains(dump, "2001:db8:2::2.547 > 2001:db8:1::1.547") {
+	// The capture's lines can trail the lease (one run in ten here they were not written yet when
+	// h1 had its address), so wait for them a little.
+	relayed := func(dump string) bool {
+		return strings.Contains(dump, "2001:db8:1::1.546 > 2001:db8:2::2.547") &&
+			strings.Contains(dump, "relay-fwd (linkaddr=2001:db8:1::1") && strings.Contains(dump, "2001:db8:2::2.547 > 2001:db8:1::1.547")
+	}
+	dump := sh("cat " + dir + "/tcpdump-h2.txt")
+	for deadline := time.Now().Add(5 * time.Second); !relayed(dump) && time.Now().Before(deadline); dump = sh("cat " + dir + "/tcpdump-h2.txt") {
+		time.Sleep(200 * time.Millisecond)
+	}
+	if !relayed(dump) {
 		t.Errorf("relayed message not as expected:\n%s", dump)
 	}
 
