@@ -17,7 +17,7 @@ import {
 import type { Column } from '../../design/components'
 import { t } from '../../i18n'
 import { problemsUnder, RowProblems, useCanEdit, useSave } from '../network/shared'
-import { usePolicy } from './common'
+import { SaveLabel, usePolicy } from './common'
 
 type Fallback = NonNullable<WANRule['fallback']>
 
@@ -207,7 +207,7 @@ function RouteDialog({
             {t('common.cancel')}
           </Button>
           <Button variant="primary" onClick={submit} disabled={busy || !ok}>
-            {t('network.saveToCandidate')}
+            <SaveLabel />
           </Button>
         </>
       }

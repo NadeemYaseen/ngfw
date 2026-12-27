@@ -2758,7 +2758,16 @@ libraries a package uses in the package editor; its rules can then name their ob
   changes.
 - A library that a package uses cannot be deleted.
 
-### 10.13 Confirming your identity for sensitive changes
+### 10.13 Editing a policy package with forms
+
+**Configuration → Policy packages → Edit policy** opens a package in the same rule, zone,
+object, NAT and WAN route pages as the appliance (ADR-0162). Pick the template whose
+interfaces and WAN links the zone and route editors should offer. Each save stores a new
+revision of the package and is validated with its object libraries. If someone else saved
+the package after you opened it, your save is refused: reload the page and make the change
+again. Deploy the group, or start a staged rollout, to send the change to the devices.
+
+### 10.14 Confirming your identity for sensitive changes
 
 Some changes in Central need a recent sign-in (ADR-0159):
 

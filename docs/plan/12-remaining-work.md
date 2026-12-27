@@ -9,7 +9,7 @@ done, DP-09 doing (ADR-0116, ADR-0117, ADR-0122). Then AGT-10 doing (HA built; t
 lab test is left). IDS-10 doing (ADR-0126; built, appliance run left). Later: TEL-10, TEL-09, CAP-03, SEC-05 and CAP-02 done; the lab checks of
 2026-12-24 closed FW-13 and TEL-13 (totals checked against `03-tasks.md`). Then DPI-08 done
 (ADR-0128) and DPI-11 added. 2026-12-25: QA-05 done (chaos suite, 9 defects fixed); FW-08
-doing (ADR-0130, gfw v2 in shadow mode). Later: FW-06 done (ADR-0134), DOC-05 done and DOC-04 doing (ADR-0132; the production licence key is left); FW-09 doing (FTP/TFTP ALGs, ADR-0138); FW-03 and ENG-02 extended (ADR-0133). Later: FW-10 doing (ADR-0139), CEN-09 and DPI-11 done (ADR-0136, ADR-0137; DPI-12 added, then done with ADR-0142), FW-11 doing (ADR-0140), AGT-11 doing (ADR-0141). The lab sign-off closed FW-10, SEC-04 and CAP-04. Then FW-09 and FW-05 done (ADR-0145); AGT-11's NAT session sync built (ADR-0146); TEL-01 and UI-05 done (the M1 count and the totals below are not updated for it). 2026-12-27: CEN-04 done (ADR-0160 staged rollouts, ADR-0161 object libraries; totals not updated). Regenerate it
+doing (ADR-0130, gfw v2 in shadow mode). Later: FW-06 done (ADR-0134), DOC-05 done and DOC-04 doing (ADR-0132; the production licence key is left); FW-09 doing (FTP/TFTP ALGs, ADR-0138); FW-03 and ENG-02 extended (ADR-0133). Later: FW-10 doing (ADR-0139), CEN-09 and DPI-11 done (ADR-0136, ADR-0137; DPI-12 added, then done with ADR-0142), FW-11 doing (ADR-0140), AGT-11 doing (ADR-0141). The lab sign-off closed FW-10, SEC-04 and CAP-04. Then FW-09 and FW-05 done (ADR-0145); AGT-11's NAT session sync built (ADR-0146); TEL-01 and UI-05 done (the M1 count and the totals below are not updated for it). 2026-12-27: CEN-04 done (ADR-0160 staged rollouts, ADR-0161 object libraries) and UI-08 done (ADR-0162); totals not updated. Regenerate it
 rather than edit it by hand next time.
 
 ## 1. Summary
@@ -152,7 +152,6 @@ has not started.
 | IDS-12 | Alert-driven blocking | doing | M | Cut time measured below 1 s (lab-checked 2026-12-07 to the second) |
 | TEL-07 | Client analytics | doing | M | Rule check on the lab and a customer network (classification in the list, DHCP rules and OUI makers done) |
 | ENG-05 | Threat feed pipeline | doing | M | Tor exits after licence check; production feeds key (SEC-02) (domain feeds done 2026-12-27) |
-| UI-08 | Central mode UI | doing | XL | Form-based policy editing in Central |
 | CEN-05 | Release service | doing | M | PKCS#11 signer (SEC-02), S3 store (step-up re-auth done 2026-12-27, ADR-0159) |
 | CEN-06 | Telemetry ingest at scale | doing | L | NATS for large fleets; third-party flows (TEL-09); ingest benchmark (CEN-10) |
 | PERF-03 | gdpi overhead measurement | todo | M | All; hardware |

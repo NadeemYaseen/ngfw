@@ -65,6 +65,13 @@ func TestObjectLibraries(t *testing.T) {
 	if code := call(op, "POST", "/api/v1/policy-packages", `{"name":"b2","document":`+pkg+`,"libraries":["7d3c2a3e-1b2c-4d5e-8f90-0000000000ff"]}`, &prob); code != 422 {
 		t.Fatalf("unknown library: %d %v", code, prob)
 	}
+	// An edit started from an older revision is a conflict, not a lost update (ADR-0162).
+	if code := call(op, "PUT", "/api/v1/policy-packages/"+p.ID, `{"name":"branch","document":`+pkg+`,"libraries":["`+lib.ID+`"],"base_revision":7}`, &prob); code != 409 {
+		t.Fatalf("stale base revision: %d %v", code, prob)
+	}
+	if code := call(op, "PUT", "/api/v1/policy-packages/"+p.ID, `{"name":"branch","document":`+pkg+`,"libraries":["`+lib.ID+`"],"base_revision":1}`, &p); code != 200 || p.Revision != 2 {
+		t.Fatalf("current base revision: %d %+v", code, p)
+	}
 	// Compiling a device merges the library.
 	g, _ := st.CreateGroup(ctx, "g", "")
 	dev := "6f1c2a3e-1b2c-4d5e-8f90-000000000301"

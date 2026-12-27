@@ -19,9 +19,9 @@ import {
 } from '../../design/components'
 import type { Column } from '../../design/components'
 import { formatNumber, formatTime, t } from '../../i18n'
-import { useAuth } from '../../auth/AuthProvider'
+import { useLibraryObjects, usePolicyAccess } from './source'
 import { problemsUnder, RowProblems, useCanEdit, useSave } from '../network/shared'
-import { ACTIONS, ActionBadge, LOG_MODES, Names, usePolicy } from './common'
+import { ActionBadge, ACTIONS, LOG_MODES, Names, SaveLabel, usePolicy } from './common'
 
 interface Row {
   index: number
@@ -59,7 +59,7 @@ export function Rules() {
   const [query, setQuery] = useState('')
   const [editing, setEditing] = useState<{ row: Row | null; insertAt: number } | null>(null)
   const ops = useSave()
-  const canReadHits = useAuth().can('analytics:read')
+  const canReadHits = usePolicyAccess('analytics:read')
   const hits = useRuleHits(canReadHits)
   const hitsByID = useMemo(
     () => new Map((hits.data?.rules ?? []).map((h) => [h.id, h])),
@@ -574,10 +574,28 @@ function RuleDialog({
     { value: 'any', label: t('policy.any') },
     ...policy.zones.map((z) => ({ value: z.name })),
   ]
-  const addr = (policy.address_objects ?? []).map((o) => ({ value: o.name }))
-  const svc = (policy.service_objects ?? []).map((o) => ({ value: o.name }))
-  const appObjs = (policy.app_objects ?? []).map((o) => ({ value: o.name }))
-  const sched = (policy.schedules ?? []).map((s) => ({ value: s.name, label: s.name }))
+  // A package's own objects, then those of its libraries it does not override (ADR-0161).
+  const lib = useLibraryObjects()
+  const withLib = (own: string[], extra: string[]) => [
+    ...own,
+    ...extra.filter((n) => !own.includes(n)),
+  ]
+  const addr = withLib(
+    (policy.address_objects ?? []).map((o) => o.name),
+    lib.address,
+  ).map((value) => ({ value }))
+  const svc = withLib(
+    (policy.service_objects ?? []).map((o) => o.name),
+    lib.service,
+  ).map((value) => ({ value }))
+  const appObjs = withLib(
+    (policy.app_objects ?? []).map((o) => o.name),
+    lib.app,
+  ).map((value) => ({ value }))
+  const sched = withLib(
+    (policy.schedules ?? []).map((s) => s.name),
+    lib.schedule,
+  ).map((value) => ({ value, label: value }))
   const dscpNum = dscp === '' ? undefined : Number(dscp)
   const dscpBad =
     dscpNum !== undefined && (!Number.isInteger(dscpNum) || dscpNum < 0 || dscpNum > 63)
@@ -630,7 +648,7 @@ function RuleDialog({
             {t('common.cancel')}
           </Button>
           <Button variant="primary" onClick={submit} disabled={busy || !ok}>
-            {t('network.saveToCandidate')}
+            <SaveLabel />
           </Button>
         </>
       }

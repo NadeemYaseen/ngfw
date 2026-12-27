@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { compact, ptr, splitList } from '../../api/appconfig'
 import { useBandwidth, useURLCategories } from '../../api/hooks'
 import type { BandwidthClass } from '../../api/types'
-import { useAuth } from '../../auth/AuthProvider'
+import { usePolicyAccess } from './source'
 import { CustomApps } from './CustomApps'
 import type {
   AddressObject,
@@ -32,7 +32,7 @@ import { formatNumber, t } from '../../i18n'
 import { ThreatFeeds } from './ThreatFeeds'
 import { WebCategories } from './WebCategories'
 import { problemsUnder, RowProblems, useCanEdit, useSave } from '../network/shared'
-import { NAME_RE, usePolicy } from './common'
+import { NAME_RE, SaveLabel, usePolicy } from './common'
 
 /** Rules (and NAT rules) referencing an object; deletion is refused while any exist. */
 function references(policy: Policy, name: string, kind: 'address' | 'service' | 'app'): number {
@@ -338,7 +338,7 @@ function AddressDialog({
             {t('common.cancel')}
           </Button>
           <Button variant="primary" onClick={submit} disabled={busy || !ok}>
-            {t('network.saveToCandidate')}
+            <SaveLabel />
           </Button>
         </>
       }
@@ -593,7 +593,7 @@ function ServiceDialog({
             {t('common.cancel')}
           </Button>
           <Button variant="primary" onClick={submit} disabled={busy || !ok}>
-            {t('network.saveToCandidate')}
+            <SaveLabel />
           </Button>
         </>
       }
@@ -804,7 +804,7 @@ function AppDialog({
   const [web, setWeb] = useState<string[]>(o?.web_categories ?? [])
   const [description, setDescription] = useState(o?.description ?? '')
   const { save, busy, error } = useSave(onClose)
-  const catalog = useURLCategories(useAuth().can('analytics:read')).data?.catalog ?? []
+  const catalog = useURLCategories(usePolicyAccess('analytics:read')).data?.catalog ?? []
   const webOptions = [
     ...catalog.map((e) => ({
       value: e.name,
@@ -872,7 +872,7 @@ function AppDialog({
             {t('common.cancel')}
           </Button>
           <Button variant="primary" onClick={submit} disabled={busy || !ok}>
-            {t('network.saveToCandidate')}
+            <SaveLabel />
           </Button>
         </>
       }
@@ -1115,7 +1115,7 @@ function ScheduleDialog({
             {t('common.cancel')}
           </Button>
           <Button variant="primary" onClick={submit} disabled={busy || !ok}>
-            {t('network.saveToCandidate')}
+            <SaveLabel />
           </Button>
         </>
       }
@@ -1227,7 +1227,7 @@ function dropped(classes: BandwidthClass[], name: string): string {
 
 function BandwidthObjects({ policy, problems }: { policy: Policy; problems: Problems }) {
   const canEdit = useCanEdit()
-  const live = useBandwidth(useAuth().can('analytics:read'))
+  const live = useBandwidth(usePolicyAccess('analytics:read'))
   const [editing, setEditing] = useState<{ index: number; obj: BandwidthProfile } | 'new' | null>(
     null,
   )
@@ -1427,7 +1427,7 @@ function BandwidthDialog({
             {t('common.cancel')}
           </Button>
           <Button variant="primary" onClick={submit} disabled={busy || !ok}>
-            {t('network.saveToCandidate')}
+            <SaveLabel />
           </Button>
         </>
       }

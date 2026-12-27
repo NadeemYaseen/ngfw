@@ -66,7 +66,9 @@ Update at the end of every working session. Newest entry first.
 - CEN-04 shared object libraries (ADR-0161, PostgreSQL 030): address, service and app objects
   and schedules shared by policy packages; package objects take precedence; edits that would
   break a package are refused. CEN-04 is done.
-  **The next ADR is 0162; the next PostgreSQL migration is 031.**
+- UI-08 form-based policy editing in Central (ADR-0162): the appliance policy pages edit a
+  policy package through a PolicySource context; saves are revision-checked. UI-08 is done.
+  **The next ADR is 0163; the next PostgreSQL migration is 031.**
 - **AGT-07 done: device wake** (ADR-0157, migration 027): instead of the gRPC stream, the
   agent holds a `GET /device/v1/wait` long-poll; PostgreSQL triggers notify
   `gencore_device_wake` and every Central replica wakes the devices it holds; the heartbeat

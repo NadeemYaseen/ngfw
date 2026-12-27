@@ -23,7 +23,7 @@ import {
 import type { Column } from '../../design/components'
 import { t } from '../../i18n'
 import { problemsUnder, RowProblems, useCanEdit, useSave } from '../network/shared'
-import { ACTIONS, ActionBadge, dataInterfaces, Names, usePolicy } from './common'
+import { ActionBadge, ACTIONS, dataInterfaces, Names, SaveLabel, usePolicy } from './common'
 
 interface Row {
   index: number
@@ -245,7 +245,7 @@ function ZoneDialog({
             onClick={submit}
             disabled={busy || nameBad || dup || floodBad.size > 0}
           >
-            {t('network.saveToCandidate')}
+            <SaveLabel />
           </Button>
         </>
       }

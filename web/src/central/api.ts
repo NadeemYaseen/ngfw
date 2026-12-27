@@ -1035,9 +1035,17 @@ export const api = {
       : call<Template>('/api/v1/templates', { method: 'POST', body }),
   deleteTemplate: (id: string) => call<void>(`/api/v1/templates/${id}`, { method: 'DELETE' }),
   packages: () => call<PolicyPackage[]>('/api/v1/policy-packages'),
+  getPackage: (id: string) => call<PolicyPackage>(`/api/v1/policy-packages/${id}`),
   savePackage: (
     id: string | null,
-    body: { name: string; description: string; document: unknown; libraries: string[] },
+    body: {
+      name: string
+      description: string
+      document: unknown
+      libraries: string[]
+      /** The revision the edit started from: a newer one is a 409 (ADR-0162). */
+      base_revision?: number
+    },
   ) =>
     id
       ? call<PolicyPackage>(`/api/v1/policy-packages/${id}`, { method: 'PUT', body })

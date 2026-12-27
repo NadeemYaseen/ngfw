@@ -5,7 +5,7 @@ import type { PatchOp } from '../../api/appconfig'
 import { usePatchCandidate, useWorkingConfig } from '../../api/hooks'
 import type { WorkingConfig } from '../../api/hooks'
 import type { Problem } from '../../api/types'
-import { useAuth } from '../../auth/AuthProvider'
+import { usePolicyAccess, usePolicySource } from '../policy/source'
 import { Alert, Badge, PageHeader } from '../../design/components'
 import { t } from '../../i18n'
 import type { MessageKey } from '../../i18n'
@@ -84,19 +84,33 @@ export function RowProblems({ problems }: { problems: Problem[] }) {
 
 /** Saves a patch, exposing busy/error state for dialogs. */
 export function useSave(onDone?: () => void) {
+  const src = usePolicySource()
   const patch = usePatchCandidate()
   const [error, setError] = useState<string | null>(null)
+  const [srcBusy, setSrcBusy] = useState(false)
   const save = (ops: PatchOp[]) => {
     setError(null)
+    if (src) {
+      // A Central policy package (ADR-0162).
+      setSrcBusy(true)
+      src
+        .patch(ops)
+        .then(
+          () => onDone?.(),
+          (e: unknown) => setError(errorMessage(e)),
+        )
+        .finally(() => setSrcBusy(false))
+      return
+    }
     patch.mutate(ops, {
       onSuccess: () => onDone?.(),
       onError: (e) => setError(errorMessage(e)),
     })
   }
-  return { save, busy: patch.isPending, error, clearError: () => setError(null) }
+  return { save, busy: src ? srcBusy : patch.isPending, error, clearError: () => setError(null) }
 }
 
 /** True when the session may edit the configuration. */
 export function useCanEdit() {
-  return useAuth().can('config:write')
+  return usePolicyAccess('config:write')
 }

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
+import { Link } from 'react-router'
 import {
   Alert,
   Button,
@@ -244,6 +245,14 @@ export function ConfigObjects() {
         cell: (x) =>
           writable ? (
             <>
+              {kind === 'package' && (
+                <Link
+                  className="gc-btn gc-btn--sm gc-btn--ghost"
+                  to={`/config/packages/${x.id}/policy`}
+                >
+                  {t('central.config.editRules')}
+                </Link>
+              )}
               <Button size="sm" variant="ghost" onClick={() => open({ kind, item: x })}>
                 {t('central.config.edit')}
               </Button>

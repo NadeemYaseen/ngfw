@@ -51,6 +51,9 @@ type PackageInput struct {
 	Description string          `json:"description,omitempty"`
 	Document    json.RawMessage `json:"document" jsonschema:"required"`
 	Libraries   []string        `json:"libraries,omitempty" jsonschema:"maxItems=16,uniqueItems=true,description=Object library ids in order; the package's own objects override theirs"`
+	// BaseRevision, when set, is the revision the edit started from: a newer stored revision
+	// is a conflict rather than a lost update (ADR-0162).
+	BaseRevision int `json:"base_revision,omitempty" jsonschema:"minimum=0"`
 }
 
 func jsonOrEmpty(m map[string]any) string {
@@ -239,6 +242,13 @@ func (s *Store) UpdatePackage(ctx context.Context, id string, in PackageInput, b
 	}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var tid string
+		var stored int
+		if err := tx.QueryRow(ctx, `SELECT revision FROM policy_packages WHERE id = $1 AND `+tenantCond("tenant_id", 2)+` FOR UPDATE`, id, ta).Scan(&stored); err != nil {
+			return err
+		}
+		if in.BaseRevision != 0 && in.BaseRevision != stored {
+			return fmt.Errorf("%w: the package is at revision %d, the edit started from %d", ErrConflict, stored, in.BaseRevision)
+		}
 		if err := tx.QueryRow(ctx, `UPDATE policy_packages SET name = $2, description = $3, document = $4::jsonb,
 			revision = revision + 1, updated_by = $5, updated_at = now() WHERE id = $1 AND `+tenantCond("tenant_id", 6)+` RETURNING tenant_id::text`,
 			id, in.Name, in.Description, string(in.Document), by, ta).Scan(&tid); err != nil {

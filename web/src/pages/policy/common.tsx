@@ -11,6 +11,7 @@ import type { BadgeTone } from '../../design/components'
 import { t } from '../../i18n'
 import type { MessageKey } from '../../i18n'
 import { CandidateBanner, useCanEdit, useSave } from '../network/shared'
+import { usePolicySource, useSaveLabel } from './source'
 import { errorMessage } from '../system/util'
 
 const SECTIONS: Array<{ to: string; key: MessageKey; end?: boolean }> = [
@@ -118,7 +119,12 @@ export function usePolicy(): {
   config: ApplianceConfig
   problems: WorkingConfig['problems']
 } | null {
-  const working = useWorkingConfig()
+  const src = usePolicySource()
+  const working = useWorkingConfig(!src)
+  if (src) {
+    const policy = src.config.policy
+    return policy ? { policy, config: src.config, problems: src.problems } : null
+  }
   const policy = working.data?.config.policy
   if (!working.data || !policy) return null
   return { policy, config: working.data.config, problems: working.data.problems }
@@ -154,3 +160,8 @@ export const LOG_MODES = [
 ]
 
 export const NAME_RE = /^[a-zA-Z0-9_.-]{1,64}$/
+
+/** The save button's label for the current policy source. */
+export function SaveLabel() {
+  return useSaveLabel()
+}

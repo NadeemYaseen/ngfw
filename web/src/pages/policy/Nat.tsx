@@ -17,7 +17,7 @@ import {
 import type { Column } from '../../design/components'
 import { t } from '../../i18n'
 import { problemsUnder, RowProblems, useCanEdit, useSave } from '../network/shared'
-import { dataInterfaces, usePolicy } from './common'
+import { dataInterfaces, SaveLabel, usePolicy } from './common'
 import { cgnatBlock, prefixBits } from './cgnat'
 import { CgnatLookup } from './CgnatLookup'
 
@@ -359,7 +359,7 @@ function NatDialog({
             {t('common.cancel')}
           </Button>
           <Button variant="primary" onClick={submit} disabled={busy || !ok}>
-            {t('network.saveToCandidate')}
+            <SaveLabel />
           </Button>
         </>
       }

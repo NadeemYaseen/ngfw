@@ -6,7 +6,13 @@ import { Devices } from './pages/Devices'
 import { Account } from './pages/Account'
 import { Alerts } from './pages/Alerts'
 import { Audit } from './pages/Audit'
+import { Nat } from '../pages/policy/Nat'
+import { Objects } from '../pages/policy/Objects'
+import { Rules } from '../pages/policy/Rules'
+import { WanRoutes } from '../pages/policy/WanRoutes'
+import { Zones } from '../pages/policy/Zones'
 import { ConfigObjects } from './pages/ConfigObjects'
+import { PackagePolicy } from './pages/PackagePolicy'
 import { Enrollment } from './pages/Enrollment'
 import { GroupDetail } from './pages/GroupDetail'
 import { Groups } from './pages/Groups'
@@ -33,6 +39,13 @@ export function CentralApp() {
         <Route path="groups" element={<Groups />} />
         <Route path="groups/:id" element={<GroupDetail />} />
         <Route path="config" element={<ConfigObjects />} />
+        <Route path="config/packages/:id/policy" element={<PackagePolicy />}>
+          <Route index element={<Rules />} />
+          <Route path="zones" element={<Zones />} />
+          <Route path="objects" element={<Objects />} />
+          <Route path="nat" element={<Nat />} />
+          <Route path="wan-routes" element={<WanRoutes />} />
+        </Route>
         <Route path="users" element={<Users />} />
         <Route path="tenants" element={<Tenants />} />
         <Route path="sign-in" element={<SignIn />} />

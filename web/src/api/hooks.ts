@@ -119,9 +119,10 @@ export interface WorkingConfig {
   base: number
 }
 
-export function useWorkingConfig() {
+export function useWorkingConfig(enabled = true) {
   return useQuery({
     queryKey: keys.working,
+    enabled,
     queryFn: async (): Promise<WorkingConfig> => {
       const st = await config.status()
       if (st.has_candidate) {
