@@ -4,6 +4,9 @@
 
 ### What is new and fixed
 
+- Clients show their maker from the MAC address (IEEE's register), on the client page and in
+  the Clients list's device column.
+
 - **Clients › Web** shows the sites all clients visited, with their categories, clients, users
   and traffic over up to 12 months, and which clients visited a given site.
 

@@ -5,6 +5,7 @@
 package devclass
 
 import (
+	"github.com/gencore/ngfw/pkg/oui"
 	"net"
 	"regexp"
 	"sort"
@@ -46,6 +47,9 @@ type Result struct {
 	// RandomMAC: the MAC address is locally administered, as phones and recent laptops use per
 	// network for privacy; it names no vendor.
 	RandomMAC bool `json:"random_mac"`
+	// MACVendor is the organisation the MAC address's block is assigned to (IEEE listing,
+	// ADR-0154): the device's maker, or often the maker of its network chip.
+	MACVendor string `json:"mac_vendor,omitempty"`
 	// Evidence names the signals used, for example "user-agent: iPhone".
 	Evidence []string `json:"evidence"`
 }
@@ -70,6 +74,7 @@ const (
 	wUA   = 3
 	wHost = 2
 	wApp  = 1
+	wMAC  = 1
 	// The DHCP client names itself in its vendor class; the order of its parameter request
 	// list is fixed by the client software, so it names that software's OS family (ADR-0129).
 	wDHCPVendor = 3
@@ -282,6 +287,15 @@ func Classify(e Evidence) Result {
 	if mac, err := net.ParseMAC(e.MAC); err == nil && len(mac) == 6 && mac[0]&0x02 != 0 && mac[0]&0x01 == 0 {
 		res.RandomMAC = true
 		res.Evidence = append(res.Evidence, "private (randomized) MAC address")
+	} else if org, ok := oui.Lookup(e.MAC); ok {
+		res.MACVendor = org
+		// Only a maker of whole devices names the device's maker; a chip maker (Intel,
+		// Espressif, Murata) does not. The weakest vote: any other signal outweighs it.
+		if maker := deviceMaker(org); maker != "" {
+			vote(guess{vendor: maker}, wMAC, "MAC address maker: "+org)
+		} else {
+			res.Evidence = append(res.Evidence, "MAC address maker: "+org+" (network chip or module maker)")
+		}
 	}
 	var nType, nOS int
 	res.Type, nType = types.best()
@@ -309,4 +323,39 @@ func Classify(e Evidence) Result {
 		res.Confidence = "low"
 	}
 	return res
+}
+
+// deviceMakers are IEEE organisation names (shortened by tools/oui-gen) of makers of whole
+// devices, by the name the rules use. A name matches when it starts with the key (case
+// ignored) followed by the end or a space. Others (chip and module makers, contract
+// manufacturers) are shown as the MAC maker only.
+var deviceMakers = []struct{ prefix, maker string }{
+	{"apple", "Apple"}, {"samsung", "Samsung"}, {"google", "Google"}, {"microsoft", "Microsoft"},
+	{"sony", "Sony"}, {"nintendo", "Nintendo"}, {"huawei", "Huawei"}, {"xiaomi", "Xiaomi"},
+	{"amazon", "Amazon"}, {"roku", "Roku"}, {"sonos", "Sonos"}, {"lg electronics", "LG"},
+	{"lg innotek", "LG"}, {"hewlett packard", "HP"}, {"hp", "HP"}, {"hp inc", "HP"},
+	{"cisco", "Cisco"}, {"ubiquiti", "Ubiquiti"}, {"routerboard", "MikroTik"}, {"mikrotik", "MikroTik"},
+	{"aruba", "Aruba"}, {"canon", "Canon"}, {"seiko epson", "Epson"}, {"brother", "Brother"},
+	{"xerox", "Xerox"}, {"motorola", "Motorola"}, {"shelly", "Shelly"}, {"allterco", "Shelly"},
+	{"raspberry pi", "Raspberry Pi"}, {"dell", "Dell"}, {"lenovo", "Lenovo"}, {"asustek", "ASUS"},
+	{"oneplus", "OnePlus"}, {"guangdong oppo", "OPPO"}, {"vivo mobile", "vivo"}, {"realme", "realme"},
+	{"nokia", "Nokia"}, {"tp-link", "TP-Link"}, {"netgear", "NETGEAR"}, {"synology", "Synology"},
+	{"zte", "ZTE"}, {"juniper", "Juniper"}, {"fortinet", "Fortinet"}, {"polycom", "Poly"},
+	{"yealink", "Yealink"}, {"grandstream", "Grandstream"}, {"avaya", "Avaya"}, {"axis", "Axis"},
+	{"hangzhou hikvision", "Hikvision"}, {"zhejiang dahua", "Dahua"}, {"ring", "Ring"},
+	{"nest labs", "Google"}, {"bose", "Bose"}, {"philips", "Philips"}, {"signify", "Philips"},
+	{"tesla", "Tesla"}, {"garmin", "Garmin"}, {"fitbit", "Fitbit"}, {"zebra", "Zebra"},
+	{"honeywell", "Honeywell"}, {"ricoh", "Ricoh"}, {"kyocera", "Kyocera"}, {"lexmark", "Lexmark"},
+	{"konica minolta", "Konica Minolta"}, {"sharp", "Sharp"}, {"panasonic", "Panasonic"},
+	{"vizio", "VIZIO"}, {"tcl", "TCL"}, {"hisense", "Hisense"}, {"valve", "Valve"},
+}
+
+func deviceMaker(org string) string {
+	o := strings.ToLower(org)
+	for _, m := range deviceMakers {
+		if o == m.prefix || strings.HasPrefix(o, m.prefix+" ") {
+			return m.maker
+		}
+	}
+	return ""
 }

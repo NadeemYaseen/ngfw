@@ -210,9 +210,9 @@ function ClientList({ filters: f }: { filters: Filters }) {
     {
       id: 'device',
       header: t('clients.device'),
-      accessor: (c) => deviceLabel(c.device_type, c.os),
+      accessor: (c) => deviceLabel(c.device_type, c.os, c.vendor),
       sortable: true,
-      cell: (c) => deviceLabel(c.device_type, c.os) || '—',
+      cell: (c) => deviceLabel(c.device_type, c.os, c.vendor) || '—',
     },
     {
       id: 'user',

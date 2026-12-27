@@ -83,3 +83,9 @@ Licence constraints (`docs/research/02-license-policy.md`):
   - TEL-07 device classification in the clients list (a stored rollup);
   - DPI-08 DHCP option rules;
   - OUI makers after OPEN-QUESTIONS 22.
+
+## Addendum 2026-12-27
+
+OPEN-QUESTIONS 22 is answered. The MAC address block's organisation (IEEE MA-L listing) is
+shown as the MAC address maker, and it votes for the maker with weight 1 only when it is a
+maker of whole devices (ADR-0154). The clients list shows the maker.

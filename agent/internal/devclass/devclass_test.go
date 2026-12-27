@@ -69,3 +69,26 @@ func TestClassify(t *testing.T) {
 		})
 	}
 }
+
+func TestMACMaker(t *testing.T) {
+	// An Apple block: the maker votes, weakest; nothing else known.
+	r := Classify(Evidence{MAC: "00:03:93:12:34:56"})
+	if r.MACVendor != "Apple" || r.Vendor != "Apple" || r.Confidence != "low" || r.Type != "" {
+		t.Fatalf("apple block: %+v", r)
+	}
+	// A chip maker is shown, not taken as the device's maker.
+	r = Classify(Evidence{MAC: "00:4b:12:00:00:01", Hostname: "shelly1-ab12"})
+	if r.MACVendor != "Espressif" || r.Vendor == "Espressif" {
+		t.Fatalf("chip block: %+v", r)
+	}
+	// Any other maker signal outweighs the MAC's.
+	r = Classify(Evidence{MAC: "00:00:f0:12:34:56", UserAgents: []string{"Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X)"}})
+	if r.MACVendor != "Samsung" || r.Vendor != "Apple" {
+		t.Fatalf("user agent wins: %+v", r)
+	}
+	// A randomized MAC names no maker.
+	r = Classify(Evidence{MAC: "02:03:93:12:34:56"})
+	if !r.RandomMAC || r.MACVendor != "" || r.Vendor != "" {
+		t.Fatalf("random: %+v", r)
+	}
+}

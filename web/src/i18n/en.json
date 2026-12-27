@@ -2629,6 +2629,8 @@
   "device.confidence.medium": "likely",
   "device.confidence.low": "a guess",
   "device.randomMac": "private MAC",
+  "device.macVendor": "MAC address maker",
+  "device.macVendorNote": "The organisation the MAC address's block is registered to at IEEE: the device's maker, or the maker of its network chip.",
   "session.end.fin": "closed",
   "session.end.rst": "reset",
   "session.end.policy": "blocked",

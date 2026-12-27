@@ -6,7 +6,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X github.com/gencore/ngfw/agent/internal/version.Version=$(VERSION) \
            -X github.com/gencore/ngfw/agent/internal/version.Commit=$(shell git rev-parse --short HEAD 2>/dev/null || echo none)
 
-.PHONY: all tidy fmt lint test fuzz build appliance agent central release-tool central-image pg-test web web-build schema ch-validate sbom scan docs-check clean live conformance conformance-v2 conformance-v2-enforce e2e
+.PHONY: all tidy fmt lint test fuzz build appliance agent central release-tool central-image pg-test web web-build schema ch-validate sbom scan docs-check oui clean live conformance conformance-v2 conformance-v2-enforce e2e
 
 all: fmt lint test build
 
@@ -58,6 +58,10 @@ appliance: web-build agent ## agent binary with the web UI embedded (web/dist)
 
 agent:
 	mkdir -p bin && $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o bin/gencore-agent ./agent/cmd/gencore-agent
+
+oui: ## download the IEEE MA-L listing and rebuild pkg/oui's table (ADR-0154; before each release)
+	curl -fsSL -A "Mozilla/5.0 (compatible; gencore-build)" -o $${TMPDIR:-/tmp}/oui.csv https://standards-oui.ieee.org/oui/oui.csv
+	$(GO) run ./tools/oui-gen -in $${TMPDIR:-/tmp}/oui.csv -out pkg/oui/ma-l.tsv.gz
 
 schema: ## regenerate committed JSON Schemas (policy, appliance config) and the agent and Central OpenAPI documents
 	$(GO) run ./pkg/policy/cmd/policy-schema > pkg/policy/schema/policy.schema.json

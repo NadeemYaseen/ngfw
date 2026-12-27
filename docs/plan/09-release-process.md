@@ -24,21 +24,23 @@ How a customer bundle is made, tested and tagged (first used for 0.0.1, 2026-12-
    ```
 
    Check that the build log shows each patch applied (`applying /src/patches/...`).
-2. **Release notes** in `docs/guide/release-notes.md`: what the release contains and what is
+2. **MAC address makers**: `make oui` downloads IEEE's MA-L listing and rebuilds
+   `pkg/oui/ma-l.tsv.gz` (ADR-0154). Commit the table if it changed.
+3. **Release notes** in `docs/guide/release-notes.md`: what the release contains and what is
    not verified. Update the guide's "Current limits" (section 12), and the feature list
    `docs/guide/features.md`: a row for each new feature, with the release and its limits.
    Check `docs/security/network-service-checklist.md` (SEC-08): every service that faces
    network users has its row, and the release notes list any item marked ✗.
-3. **Tag** the commit locally: `git tag -a vX.Y.Z -m "..."`. It is pushed only after the tests
+4. **Tag** the commit locally: `git tag -a vX.Y.Z -m "..."`. It is pushed only after the tests
    pass; if they fail, fix, commit and move the tag (`git tag -f -a`).
-4. **Bundle**: `tools/install/bundle.sh /root/work/.vpp-debs-ci/vpp /root/work/release`.
+5. **Bundle**: `tools/install/bundle.sh /root/work/.vpp-debs-ci/vpp /root/work/release`.
    **Sign** it on the offline signing machine (ADR-0071,
    `docs/security/release-key-ceremony.md`):
    `tools/release/sign-bundle.sh <release key> gencore-ngfw-vX.Y.Z.tar.gz`. Deliver the `.sig`
    with the bundle. The script refuses a key that is not in `os/release/release-signers`.
    The bundle holds the README, the guide (Markdown, HTML, PDF), the release notes and
    SHA256SUMS over every file.
-5. **Fresh-install test** on the lab host, from `tools/lab`:
+6. **Fresh-install test** on the lab host, from `tools/lab`:
 
    ```sh
    ./fresh-install.sh /root/gencore-ngfw-vX.Y.Z.tar.gz /root/lab-install.conf
@@ -47,7 +49,7 @@ How a customer bundle is made, tested and tagged (first used for 0.0.1, 2026-12-
    The appliance VM is rebuilt as plain Debian 13. The test verifies the bundle, runs the
    installer, reboots when asked, waits for readiness and the first IDS ruleset, then runs the
    smoke test. Every check must pass.
-6. **Upgrade test** (from 0.0.2 on; OS-11, ADR-0052), from `tools/lab`:
+7. **Upgrade test** (from 0.0.2 on; OS-11, ADR-0052), from `tools/lab`:
 
    ```sh
    ./upgrade-test.sh /root/gencore-ngfw-vPREVIOUS.tar.gz /root/gencore-ngfw-vX.Y.Z.tar.gz /root/lab-install.conf
@@ -58,7 +60,7 @@ How a customer bundle is made, tested and tagged (first used for 0.0.1, 2026-12-
    if the upgrade asked for it, and runs the smoke test, including the CPU isolation
    measurement (section 11). Every check must pass. The delivered bundles of earlier releases
    stay on the lab host (`/root/gencore-ngfw-v*.tar.gz`) for this.
-7. **Feature checks** not in the smoke test, on the installed appliance, from `tools/lab`:
+8. **Feature checks** not in the smoke test, on the installed appliance, from `tools/lab`:
 
    ```sh
    ./feature-checks.sh
@@ -68,7 +70,7 @@ How a customer bundle is made, tested and tagged (first used for 0.0.1, 2026-12-
    deny logging, hairpin NAT, capture and alert blocking with traffic, then commits the original
    configuration again (from 0.0.2 on). Add checks the release needs beyond these by hand; for
    0.0.1, single-hop eBGP through NAT on the CI-built data plane.
-8. **Push** the commits and the tag (`git push && git push origin vX.Y.Z`). Deliver the bundle
+9. **Push** the commits and the tag (`git push && git push origin vX.Y.Z`). Deliver the bundle
    and its sha256.
 
 ## Security releases

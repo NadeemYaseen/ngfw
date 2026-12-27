@@ -162,6 +162,7 @@ type ClientStat struct {
 	// MAC and DHCP fingerprint; the client page adds user agents and applications.
 	DeviceType      string `json:"device_type"`
 	OS              string `json:"os"`
+	Vendor          string `json:"vendor" jsonschema:"description=The device's maker, where known (also from the MAC address block, ADR-0154)"`
 	DHCPVendor      string `json:"dhcp_vendor"`
 	DHCPFingerprint string `json:"dhcp_fingerprint"`
 }
@@ -343,7 +344,7 @@ func (c *Client) Clients(ctx context.Context, f Filter) ([]ClientStat, error) {
 			host = s.DHCPHostname
 		}
 		r := devclass.Classify(devclass.Evidence{Hostname: host, MAC: s.MAC, DHCPVendor: s.DHCPVendor, DHCPParams: s.DHCPFingerprint})
-		s.DeviceType, s.OS = r.Type, r.OS
+		s.DeviceType, s.OS, s.Vendor = r.Type, r.OS, r.Vendor
 	}
 	return out, nil
 }

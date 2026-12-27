@@ -8255,6 +8255,10 @@
           "os": {
             "type": "string"
           },
+          "vendor": {
+            "type": "string",
+            "description": "The device's maker"
+          },
           "dhcp_vendor": {
             "type": "string"
           },
@@ -11145,6 +11149,9 @@
           },
           "random_mac": {
             "type": "boolean"
+          },
+          "mac_vendor": {
+            "type": "string"
           },
           "evidence": {
             "items": {

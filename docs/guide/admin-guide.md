@@ -2114,7 +2114,11 @@ for. Live rates need the data plane with DPI.
   device's name, its DHCP request, the browsers and applications it uses, and its MAC
   address; **certain**,
   **likely** or **a guess** says how sure. Point at it to see the reasons. **Private MAC**
-  means the device uses a random MAC address for this network, as phones and recent laptops do;
+  means the device uses a random MAC address for this network, as phones and recent laptops do.
+  **MAC address maker** is the organisation IEEE registered the address's first half to: the
+  device's maker, or often the maker of its network chip (Intel, Espressif). It counts as the
+  device's maker only for makers of whole devices, and any other sign outweighs it. The
+  register is updated with each release, so a very new device may show none;
 - its **DHCP** identity, when the appliance saw the device's DHCP requests: the host name, the
   vendor class (for example `MSFT 5.0` or `android-dhcp-14`), the fingerprint (the options the
   device asks for, in order, such as `1,121,3,6,15,108,114,119,252`; each DHCP client

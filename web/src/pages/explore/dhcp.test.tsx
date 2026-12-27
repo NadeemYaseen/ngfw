@@ -54,6 +54,7 @@ describe('Device classification from DHCP (ADR-0129)', () => {
     expect(deviceLabel('voip', '')).toBe('IP phone')
     expect(deviceLabel('', '')).toBe('')
     expect(deviceLabel()).toBe('')
+    expect(deviceLabel('phone', 'iOS', 'Apple')).toBe('Phone · iOS · Apple')
   })
 
   it('shows the device and the DHCP host name in the clients list', async () => {

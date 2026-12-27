@@ -504,6 +504,8 @@ export interface AnalyticsClient {
   /** Device type and OS family from the host name, MAC and DHCP fingerprint (ADR-0129). */
   device_type?: string
   os?: string
+  /** the maker, where known (also from the MAC address block, ADR-0154) */
+  vendor?: string
 }
 
 /** A MAC's DHCP identity (GET /analytics/dhcp-devices, the client detail's dhcp; ADR-0129). */
@@ -699,6 +701,8 @@ export interface AnalyticsClientDetail {
     vendor: string
     confidence: string
     random_mac: boolean
+    /** the organisation of the MAC address's IEEE block: the maker, or its network chip's */
+    mac_vendor?: string
     evidence: string[]
   }
   /** The client's DHCP identity (ADR-0129); null when gdpi saw no DHCP message of it. */

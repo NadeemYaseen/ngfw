@@ -356,6 +356,12 @@ function DeviceKind({ device: v }: { device: Device }) {
         )}{' '}
         {v.random_mac && <Badge>{t('device.randomMac')}</Badge>}
       </dd>
+      {v.mac_vendor && (
+        <>
+          <dt>{t('device.macVendor')}</dt>
+          <dd title={t('device.macVendorNote')}>{v.mac_vendor}</dd>
+        </>
+      )}
     </dl>
   )
 }
