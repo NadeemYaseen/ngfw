@@ -117,3 +117,18 @@ arbitrary commands contains nothing.
   use a socket it did not open, and tunnels need ioctls and sysctls in the namespace, so these
   become typed privd operations (`hostroute.sync`, `tunnels.sync`, `xfrm.list` and
   `xfrm.watch`, `pppoe.sessions`) rather than passed sockets.
+
+## Addendum 2026-12-27 (later): B2 completed
+
+- **Typed operations:** `hostroute.sync`, `tunnels.sync`, `xfrm.list` and `pppoe.sessions` run
+  in an allowed namespace only. The data-plane namespace's routes and tunnels are the agent's
+  to decide (§4). privd refuses any other namespace.
+- **Watching XFRM:** a socket kind, `xfrm-events`. It is a NETLINK_XFRM socket that the opener
+  binds to the SA and expiry groups, because joining them needs root. The agent reads it
+  without privilege.
+- **PPPoE interface lookup:** an ioctl on a namespace UDP socket.
+- **privd's unit** gains `CAP_NET_ADMIN`, `AF_NETLINK`, `/dev/net/tun` only
+  (`DevicePolicy=closed`, in place of `PrivateDevices`) and a writable `/proc/sys/net`.
+  Checked under that sandbox with `systemd-run`: a blackhole route and a tunnel appeared in a
+  test namespace, an SA added with `ip xfrm` came back, and the PPPoE read worked.
+- **Nothing left in the agent enters the namespace** when `renderers.privsep` is on.

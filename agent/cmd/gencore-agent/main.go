@@ -78,7 +78,6 @@ import (
 	"github.com/gencore/ngfw/agent/internal/osslot"
 	"github.com/gencore/ngfw/agent/internal/pppoe"
 	"github.com/gencore/ngfw/agent/internal/prefs"
-	"github.com/gencore/ngfw/agent/internal/privd"
 	"github.com/gencore/ngfw/agent/internal/radius"
 	"github.com/gencore/ngfw/agent/internal/radv"
 	"github.com/gencore/ngfw/agent/internal/render"
@@ -324,7 +323,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	// The PPPoE WAN client's sessions, as pppd's hooks report them (ADR-0051).
 	var sessions *pppoe.Watcher
 	if cfg.Dataplane.Enabled {
-		sessions = pppoe.NewWatcher("", pppoe.NetnsProbe{Path: netnsPath(cfg)})
+		sessions = pppoe.NewWatcher("", pppoeProbe(cfg))
 		dpLink = setupDataplane(cfg, log, vpp, checks, hs.Prometheus(), bus, ids.restarted, zk.onTAPCreated, logins, directory, sessions, pppoeSrv)
 		vppRender = dpLink.r
 		// VPP first: FRR, Kea and Unbound bind to the linux-cp interfaces it creates (ADR-0026 §4).
@@ -1489,11 +1488,19 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 		OnPPPoEServerCreated: func() { pppoeSrv.tapCreated(log, cfg.Renderers.Enabled) },
 		// Routes for the appliance's own traffic (DP-14, ADR-0026 addendum 2026-12-04).
 		HostRoutes: func(want []hostroute.Route, rules []hostroute.Rule) error {
+			if c := privdClient(cfg); c != nil {
+				return c.SyncHostRoutes(netnsPath(cfg), want, rules)
+			}
 			return hostroute.SyncNetns(netnsPath(cfg), want, rules)
 		},
 		// OpenVPN's tun, which the agent keeps (ADR-0113 §3).
-		Tunnels: func(want []hostroute.Tunnel) error { return hostroute.SyncTunnels(netnsPath(cfg), want) },
-		Flows:   vpprender.FlowOptions{Enabled: !fl.Disabled, Active: uint32(fl.Active.Std() / time.Second), Passive: uint32(fl.Passive.Std() / time.Second)},
+		Tunnels: func(want []hostroute.Tunnel) error {
+			if c := privdClient(cfg); c != nil {
+				return c.SyncTunnels(netnsPath(cfg), want)
+			}
+			return hostroute.SyncTunnels(netnsPath(cfg), want)
+		},
+		Flows: vpprender.FlowOptions{Enabled: !fl.Disabled, Active: uint32(fl.Active.Std() / time.Second), Passive: uint32(fl.Passive.Std() / time.Second)},
 		Dataplane: func() (vpprender.Dataplane, error) {
 			if g := current.Load(); g != nil {
 				return g, nil
@@ -1793,7 +1800,7 @@ func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager,
 		ipsecSecrets = sec
 	}
 	ipsecSvc := ipsec.New(ipsec.Options{
-		Socket: cfg.Dataplane.CharonSocket, Kernel: ipsec.XFRM{Netns: ns}, Plan: r.IPsec, Secrets: ipsecSecrets, Logger: log,
+		Socket: cfg.Dataplane.CharonSocket, Kernel: xfrmFor(cfg, ns), Plan: r.IPsec, Secrets: ipsecSecrets, Logger: log,
 		// Remote-access users join the login table: user rules and flows know them (ADR-0077).
 		Logins: func(m map[netip.Addr]string) { logins.SyncSource("ipsec", m) },
 		VPP: func() (ipsec.Dataplane, error) {
@@ -2342,7 +2349,7 @@ func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger, ids idsHooks, pppo
 	}
 	if cfg.Renderers.Privsep {
 		// OS-06 step B1 (ADR-0158): privd writes the files and controls the units.
-		c := &privd.Client{Path: cfg.Renderers.PrivdSocket}
+		c := privdClient(cfg)
 		opts.Files, opts.Services = c, c
 		// B2: sockets in the data-plane namespace too (RADIUS, WAN monitor, router
 		// advertisements, PPPoE server, HA peer link, IPFIX collector).

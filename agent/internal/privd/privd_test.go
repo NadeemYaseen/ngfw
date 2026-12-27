@@ -10,15 +10,19 @@ import (
 	"io/fs"
 	"log/slog"
 	"net"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/unix"
 
+	"github.com/gencore/ngfw/agent/internal/hostroute"
+	"github.com/gencore/ngfw/agent/internal/ipsec"
 	"github.com/gencore/ngfw/agent/internal/netns"
 	"github.com/gencore/ngfw/agent/internal/render"
 	"github.com/gencore/ngfw/pkg/appconfig"
@@ -301,5 +305,68 @@ func TestSocket(t *testing.T) {
 	// The connection used for files is unaffected by socket calls.
 	if _, err := c.Read("/etc/frr/frr.conf"); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("files after sockets: %v", err)
+	}
+}
+
+// B2 operations that a passed socket cannot do: routes, tunnels, XFRM and PPPoE in the
+// namespace, through privd.
+func TestNetnsOperations(t *testing.T) {
+	ns := tempNetns(t)
+	name := filepath.Base(ns)
+	c, _, _ := start(t, os.Getuid(), ns)
+	netns.SetOpener(c.Socket)
+	defer netns.SetOpener(nil)
+
+	bh := hostroute.Route{Prefix: netip.MustParsePrefix("198.51.100.0/24"), Blackhole: true}
+	if err := c.SyncHostRoutes(ns, []hostroute.Route{bh}, nil); err != nil {
+		t.Fatal(err)
+	}
+	out, _ := exec.Command("ip", "-n", name, "route", "show", "type", "blackhole").CombinedOutput()
+	if !strings.Contains(string(out), "198.51.100.0/24") {
+		t.Fatalf("blackhole route not in the namespace: %s", out)
+	}
+	if err := c.SyncHostRoutes(ns, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if out, _ := exec.Command("ip", "-n", name, "route", "show", "type", "blackhole").CombinedOutput(); strings.Contains(string(out), "198.51.100.0/24") {
+		t.Fatalf("route not removed: %s", out)
+	}
+
+	if _, err := os.Stat("/dev/net/tun"); err == nil {
+		tun := hostroute.Tunnel{Name: "gctun0", Address: netip.MustParsePrefix("10.211.0.1/24"), MTU: 1400, Peer: "10.211.0.2"}
+		if err := c.SyncTunnels(ns, []hostroute.Tunnel{tun}); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command("ip", "-n", name, "addr", "show", "gctun0").CombinedOutput(); err != nil || !strings.Contains(string(out), "10.211.0.1/24") {
+			t.Fatalf("tunnel: %v %s", err, out)
+		}
+	}
+
+	// XFRM: the watch sees an SA charon would add, and the list returns it.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	events := make(chan struct{}, 8)
+	x := ipsec.XFRM{Netns: ns, List: func() ([]ipsec.KernelSA, error) { return c.XFRMSAs(ns) }}
+	go func() { _ = x.Watch(ctx, func() { events <- struct{}{} }) }()
+	time.Sleep(200 * time.Millisecond)
+	if out, err := exec.Command("ip", "-n", name, "xfrm", "state", "add", "src", "192.0.2.1", "dst", "192.0.2.2", "proto", "esp",
+		"spi", "0x1234", "mode", "tunnel", "aead", "rfc4106(gcm(aes))", "0x"+strings.Repeat("11", 20), "128").CombinedOutput(); err != nil {
+		t.Skipf("ip xfrm state add: %v %s", err, out)
+	}
+	select {
+	case <-events:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no XFRM event through the socket privd opened")
+	}
+	sas, err := x.SAs()
+	if err != nil || len(sas) != 1 || sas[0].SPI != 0x1234 {
+		t.Fatalf("SAs through privd: %+v %v", sas, err)
+	}
+
+	if _, err := c.PPPoESessions(ns); err != nil {
+		t.Fatalf("pppoe sessions: %v", err)
+	}
+	if err := c.SyncHostRoutes("/proc/1/ns/net", []hostroute.Route{bh}, nil); code(err) != "denied" {
+		t.Fatalf("routes in another namespace: %v", err)
 	}
 }

@@ -12,14 +12,21 @@ RestartSec=1
 MemoryMax=128M
 # B1: writes the engines' files (/etc, owned by root and by the engines' users) and gives them
 # their groups; systemctl needs no capability as uid 0. B2: opens sockets in the data-plane
-# namespace for the agent (setns: CAP_SYS_ADMIN; raw ICMP: CAP_NET_RAW). B3 adds what it measures.
-CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER CAP_NET_RAW CAP_SYS_ADMIN
+# namespace for the agent (setns: CAP_SYS_ADMIN; raw ICMP: CAP_NET_RAW), and syncs its host
+# routes, tunnels (netlink, tun ioctls: CAP_NET_ADMIN), reads its XFRM SAs and PPPoE sessions.
+# B3 adds what it measures.
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER CAP_NET_ADMIN CAP_NET_RAW CAP_SYS_ADMIN
 NoNewPrivileges=yes
 ProtectSystem=yes
 ProtectHome=yes
 PrivateTmp=yes
-PrivateDevices=yes
+# Devices: only the tun clone device (the agent's OpenVPN tunnel).
+DevicePolicy=closed
+DeviceAllow=/dev/net/tun rw
+# /proc/sys read-only except the namespace's network settings (the tunnels' forwarding and
+# reverse-path filter).
 ProtectKernelTunables=yes
+ReadWritePaths=/proc/sys/net
 ProtectKernelModules=yes
 ProtectKernelLogs=yes
 ProtectControlGroups=yes
@@ -31,9 +38,10 @@ RestrictRealtime=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
-# Its socket and systemctl's bus are unix sockets; the inet sockets it opens are the agent's
+# Its socket and systemctl's bus are unix sockets, netlink its namespace operations; the inet
+# sockets it opens are the agent's
 # (passed, never used by privd). No IPAddressDeny: its filter would follow those sockets.
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 SystemCallArchitectures=native
 # @chown for the engines' groups (in @privileged, so that group is not denied as a whole).
 SystemCallFilter=@system-service @chown

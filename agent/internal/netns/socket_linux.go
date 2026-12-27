@@ -29,7 +29,14 @@ const (
 	TCP6  Kind = "tcp6"
 	ICMP4 Kind = "icmp4" // raw ICMP (the WAN monitor's echoes)
 	ICMP6 Kind = "icmp6" // raw ICMPv6 (router advertisements)
+	// XFRMEvents is a NETLINK_XFRM socket bound to the SA and expiry groups: the IPsec
+	// service's notice that charon changed an SA. Joining the groups needs root, so it is
+	// bound when opened; reading needs nothing.
+	XFRMEvents Kind = "xfrm-events"
 )
+
+// xfrmGroups are XFRMNLGRP_SA (3) and XFRMNLGRP_EXPIRE (2) as a bind mask.
+const xfrmGroups = 1<<(3-1) | 1<<(2-1)
 
 // Params is the socket(2) triple of a kind.
 func (k Kind) Params() (domain, typ, proto int, ok bool) {
@@ -46,6 +53,8 @@ func (k Kind) Params() (domain, typ, proto int, ok bool) {
 		return unix.AF_INET, unix.SOCK_RAW, unix.IPPROTO_ICMP, true
 	case ICMP6:
 		return unix.AF_INET6, unix.SOCK_RAW, unix.IPPROTO_ICMPV6, true
+	case XFRMEvents:
+		return unix.AF_NETLINK, unix.SOCK_RAW, unix.NETLINK_XFRM, true
 	}
 	return 0, 0, 0, false
 }
@@ -81,7 +90,10 @@ func Local(_ context.Context, path string, kind Kind) (int, error) {
 	err := Do(path, func() error {
 		var err error
 		fd, err = unix.Socket(domain, typ|unix.SOCK_CLOEXEC|unix.SOCK_NONBLOCK, proto)
-		return err
+		if err != nil || kind != XFRMEvents {
+			return err
+		}
+		return unix.Bind(fd, &unix.SockaddrNetlink{Family: unix.AF_NETLINK, Groups: xfrmGroups})
 	})
 	if err != nil {
 		if fd >= 0 {

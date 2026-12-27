@@ -13,6 +13,8 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/gencore/ngfw/agent/internal/hostroute"
+	"github.com/gencore/ngfw/agent/internal/ipsec"
 	"github.com/gencore/ngfw/agent/internal/netns"
 	"github.com/gencore/ngfw/agent/internal/render"
 )
@@ -256,4 +258,40 @@ func rightsFD(oob []byte) (int, error) {
 		return -1, fmt.Errorf("no descriptor")
 	}
 	return fd, nil
+}
+
+// SyncHostRoutes mirrors routes and rules into the namespace at path (hostroute.SyncNetns).
+func (c *Client) SyncHostRoutes(path string, routes []hostroute.Route, rules []hostroute.Rule) error {
+	_, err := c.call(context.Background(), OpHostRoutes, NetnsArgs{Netns: path, Routes: routes, Rules: rules})
+	return err
+}
+
+// SyncTunnels makes the agent's tunnels in the namespace at path (hostroute.SyncTunnels).
+func (c *Client) SyncTunnels(path string, tunnels []hostroute.Tunnel) error {
+	_, err := c.call(context.Background(), OpTunnels, NetnsArgs{Netns: path, Tunnels: tunnels})
+	return err
+}
+
+// XFRMSAs lists the namespace's ESP SAs (ipsec.XFRM.SAs).
+func (c *Client) XFRMSAs(path string) ([]ipsec.KernelSA, error) {
+	r, err := c.call(context.Background(), OpXFRMList, NetnsArgs{Netns: path})
+	if err != nil {
+		return nil, err
+	}
+	var sas []ipsec.KernelSA
+	if len(r.Content) > 0 {
+		if err := json.Unmarshal(r.Content, &sas); err != nil {
+			return nil, fmt.Errorf("privd: %s: %w", OpXFRMList, err)
+		}
+	}
+	return sas, nil
+}
+
+// PPPoESessions reads the namespace's /proc/net/pppoe.
+func (c *Client) PPPoESessions(path string) ([]byte, error) {
+	r, err := c.call(context.Background(), OpPPPoESessions, NetnsArgs{Netns: path})
+	if err != nil {
+		return nil, err
+	}
+	return r.Content, nil
 }

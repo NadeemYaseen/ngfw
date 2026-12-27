@@ -181,11 +181,11 @@ func TestAgentUnitHardening(t *testing.T) {
 // denied it). IPAddressDeny would follow the sockets it passes, so it is absent.
 func TestPrivdUnitHardening(t *testing.T) {
 	k := unitKeys(t, "units/gencore-privd.service")
-	if got := strings.Join(k["CapabilityBoundingSet"], " "); got != "CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER CAP_NET_RAW CAP_SYS_ADMIN" {
+	if got := strings.Join(k["CapabilityBoundingSet"], " "); got != "CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER CAP_NET_ADMIN CAP_NET_RAW CAP_SYS_ADMIN" {
 		t.Fatalf("CapabilityBoundingSet=%s", got)
 	}
-	for _, kv := range []string{"NoNewPrivileges=yes", "ProtectSystem=yes", "ProtectHome=yes", "PrivateDevices=yes",
-		"RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6", "RestrictNamespaces=net", "MemoryDenyWriteExecute=yes", "SystemCallArchitectures=native"} {
+	for _, kv := range []string{"NoNewPrivileges=yes", "ProtectSystem=yes", "ProtectHome=yes", "DevicePolicy=closed",
+		"DeviceAllow=/dev/net/tun rw", "ReadWritePaths=/proc/sys/net", "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK", "RestrictNamespaces=net", "MemoryDenyWriteExecute=yes", "SystemCallArchitectures=native"} {
 		key, val, _ := strings.Cut(kv, "=")
 		if got := k[key]; len(got) != 1 || got[0] != val {
 			t.Errorf("%s: %v, want %s", key, got, val)

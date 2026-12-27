@@ -153,7 +153,13 @@ func TestService(t *testing.T) {
 		t.Fatalf("disabled user: %q", cmd)
 	}
 	f.send(">CLIENT:REAUTH,0,3", ">CLIENT:ENV,username=alice", ">CLIENT:ENV,session_state=Authenticated", ">CLIENT:ENV,END")
-	if cmd := f.next(); !strings.HasPrefix(cmd, "client-deny 0 3 ") {
+	// The fake server still lists alice, so a status read in between kills her again (right:
+	// she is disabled and still connected); the deny must follow.
+	cmd := f.next()
+	for i := 0; cmd == "client-kill 0" && i < 5; i++ {
+		cmd = f.next()
+	}
+	if !strings.HasPrefix(cmd, "client-deny 0 3 ") {
 		t.Fatalf("reauth of a disabled user: %q", cmd)
 	}
 	// Failures are limited per address.

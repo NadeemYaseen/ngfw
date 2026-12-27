@@ -12,9 +12,12 @@ import (
 	"os/user"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"syscall"
 
 	"github.com/gencore/ngfw/agent/internal/agentcfg"
+	"github.com/gencore/ngfw/agent/internal/ipsec"
+	"github.com/gencore/ngfw/agent/internal/pppoe"
 	"github.com/gencore/ngfw/agent/internal/privd"
 	"github.com/gencore/ngfw/agent/internal/render"
 )
@@ -89,4 +92,37 @@ func lookupUID(name string) (int, error) {
 		return -1, fmt.Errorf("user %q: %w", name, err)
 	}
 	return strconv.Atoi(u.Uid)
+}
+
+// privdClient is the privd client when renderers.privsep is on (ADR-0158), else nil: the agent
+// then does the work itself.
+func privdClient(cfg agentcfg.Config) *privd.Client {
+	if !cfg.Renderers.Privsep {
+		return nil
+	}
+	privdOnce.Do(func() { privdShared = &privd.Client{Path: cfg.Renderers.PrivdSocket} })
+	return privdShared
+}
+
+var (
+	privdOnce   sync.Once
+	privdShared *privd.Client
+)
+
+// xfrmFor is the IPsec service's view of the namespace's SAs.
+func xfrmFor(cfg agentcfg.Config, ns string) ipsec.XFRM {
+	x := ipsec.XFRM{Netns: ns}
+	if c := privdClient(cfg); c != nil {
+		x.List = func() ([]ipsec.KernelSA, error) { return c.XFRMSAs(ns) }
+	}
+	return x
+}
+
+// pppoeProbe looks at the namespace's PPPoE sessions.
+func pppoeProbe(cfg agentcfg.Config) pppoe.NetnsProbe {
+	p := pppoe.NetnsProbe{Path: netnsPath(cfg)}
+	if c := privdClient(cfg); c != nil {
+		p.Sessions = func() ([]byte, error) { return c.PPPoESessions(p.Path) }
+	}
+	return p
 }

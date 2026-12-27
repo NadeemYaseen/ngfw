@@ -13,7 +13,6 @@ import (
 	"github.com/gencore/ngfw/agent/internal/agentcfg"
 	"github.com/gencore/ngfw/agent/internal/api"
 	"github.com/gencore/ngfw/agent/internal/events"
-	"github.com/gencore/ngfw/agent/internal/pppoe"
 	"github.com/gencore/ngfw/agent/internal/pppoesrv"
 	"github.com/gencore/ngfw/agent/internal/radius"
 	"github.com/gencore/ngfw/agent/internal/render"
@@ -56,7 +55,7 @@ func newPPPoEServerLink(cfg agentcfg.Config, log *slog.Logger) (*pppoeServerLink
 		},
 		Secret:     sec.Resolve,
 		Netns:      netnsPath(cfg),
-		Probe:      pppoe.NetnsProbe{Path: netnsPath(cfg)},
+		Probe:      pppoeProbe(cfg),
 		SecretFile: filepath.Join(cfg.DataDir, "pppoe-server", "radius.secret"),
 		StateDir:   filepath.Join(cfg.DataDir, "pppoe-server"),
 		Counters:   l.counters,

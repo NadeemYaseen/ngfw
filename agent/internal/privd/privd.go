@@ -27,7 +27,10 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/gencore/ngfw/agent/internal/hostroute"
+	"github.com/gencore/ngfw/agent/internal/ipsec"
 	"github.com/gencore/ngfw/agent/internal/netns"
+	"github.com/gencore/ngfw/agent/internal/pppoe"
 	"github.com/gencore/ngfw/agent/internal/render"
 )
 
@@ -44,6 +47,12 @@ const (
 	OpUnit   = "unit"
 	// OpSocket opens a socket in a namespace and passes it (SCM_RIGHTS) with the answer (B2).
 	OpSocket = "netns.socket"
+	// Namespace operations that a passed socket cannot do (B2): netlink through a library that
+	// opens its own sockets, tun ioctls and sysctls, and /proc/net.
+	OpHostRoutes    = "hostroute.sync"
+	OpTunnels       = "tunnels.sync"
+	OpXFRMList      = "xfrm.list"
+	OpPPPoESessions = "pppoe.sessions"
 )
 
 // Unit actions.
@@ -88,6 +97,14 @@ type UnitArgs struct {
 type SocketArgs struct {
 	Netns string     `json:"netns"`
 	Kind  netns.Kind `json:"kind"`
+}
+
+// NetnsArgs names the namespace of a namespace operation, with its data.
+type NetnsArgs struct {
+	Netns   string             `json:"netns"`
+	Routes  []hostroute.Route  `json:"routes,omitempty"`
+	Rules   []hostroute.Rule   `json:"rules,omitempty"`
+	Tunnels []hostroute.Tunnel `json:"tunnels,omitempty"`
 }
 
 // Response answers a call.
@@ -277,7 +294,50 @@ func (s *Server) handle(ctx context.Context, line []byte) (Response, int) {
 		}
 		return Response{OK: true}, fd
 	}
+	switch req.Op {
+	case OpHostRoutes, OpTunnels, OpXFRMList, OpPPPoESessions:
+		return s.handleNetns(req), -1
+	}
 	return s.handleFiles(ctx, req), -1
+}
+
+// handleNetns runs an operation in an allowed namespace. The agent decides the routes and
+// tunnels of the data-plane namespace, which is its own (ADR-0158 §4); privd only refuses
+// another namespace.
+func (s *Server) handleNetns(req Request) Response {
+	var a NetnsArgs
+	if err := decodeStrict(req.Args, &a); err != nil {
+		return fail("invalid", "%s: %v", req.Op, err)
+	}
+	if !slices.Contains(s.Policy.netns, a.Netns) {
+		return fail("denied", "%s: namespace %q is not allowed", req.Op, a.Netns)
+	}
+	var out any
+	var err error
+	switch req.Op {
+	case OpHostRoutes:
+		err = hostroute.SyncNetns(a.Netns, a.Routes, a.Rules)
+	case OpTunnels:
+		err = hostroute.SyncTunnels(a.Netns, a.Tunnels)
+	case OpXFRMList:
+		out, err = ipsec.XFRM{Netns: a.Netns}.SAs()
+	case OpPPPoESessions:
+		var b []byte
+		if b, err = pppoe.ReadProcNetPPPoE(a.Netns); err == nil {
+			return Response{OK: true, Content: b}
+		}
+	}
+	if err != nil {
+		return fail("failed", "%v", err)
+	}
+	if out == nil {
+		return Response{OK: true}
+	}
+	b, err := json.Marshal(out)
+	if err != nil {
+		return fail("failed", "%v", err)
+	}
+	return Response{OK: true, Content: b}
 }
 
 // handleFiles runs a file or unit request.

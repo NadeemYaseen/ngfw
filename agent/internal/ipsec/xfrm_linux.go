@@ -2,14 +2,18 @@ package ipsec
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
+	"os"
+	"time"
 
 	"github.com/vishvananda/netlink"
-	"github.com/vishvananda/netlink/nl"
 	"github.com/vishvananda/netns"
 	"golang.org/x/sys/unix"
+
+	gcnetns "github.com/gencore/ngfw/agent/internal/netns"
 )
 
 // XFRM reads the ESP SAs charon installs in a network namespace's kernel (ADR-0077 §1: with
@@ -17,10 +21,16 @@ import (
 type XFRM struct {
 	// Netns is the namespace path (/run/netns/dataplane).
 	Netns string
+	// List replaces the local netlink dump (privd's xfrm.list once the agent runs without
+	// root, ADR-0158); nil: dump here.
+	List func() ([]KernelSA, error)
 }
 
 // SAs lists the namespace's ESP SAs, mapped to VPP's algorithms.
 func (x XFRM) SAs() ([]KernelSA, error) {
+	if x.List != nil {
+		return x.List()
+	}
 	ns, err := netns.GetFromPath(x.Netns)
 	if err != nil {
 		return nil, fmt.Errorf("xfrm: namespace %s: %w", x.Netns, err)
@@ -78,35 +88,46 @@ func kernelSA(s netlink.XfrmState) KernelSA {
 }
 
 // Watch calls notify whenever an SA is added, updated, deleted or expires in the namespace,
-// until ctx ends.
+// until ctx ends. The socket comes from gcnetns.Socket: opened and bound to the SA groups in
+// the namespace by the agent, or by privd once the agent runs without root (ADR-0158).
 func (x XFRM) Watch(ctx context.Context, notify func()) error {
-	ns, err := netns.GetFromPath(x.Netns)
-	if err != nil {
-		return fmt.Errorf("xfrm: namespace %s: %w", x.Netns, err)
-	}
-	defer ns.Close()
-	cur, err := netns.Get()
-	if err != nil {
-		return err
-	}
-	defer cur.Close()
-	sock, err := nl.SubscribeAt(ns, cur, unix.NETLINK_XFRM, nl.XFRMNLGRP_SA, nl.XFRMNLGRP_EXPIRE)
+	fd, err := gcnetns.Socket(ctx, x.Netns, gcnetns.XFRMEvents)
 	if err != nil {
 		return fmt.Errorf("xfrm: subscribe in %s: %w", x.Netns, err)
 	}
+	f := os.NewFile(uintptr(fd), "xfrm-events")
+	defer f.Close()
+	raw, err := f.SyscallConn()
+	if err != nil {
+		return err
+	}
 	go func() {
 		<-ctx.Done()
-		sock.Close()
+		_ = f.SetReadDeadline(time.Now())
 	}()
+	buf := make([]byte, 64<<10)
 	for {
-		msgs, _, err := sock.Receive()
+		var n int
+		var rerr error
+		err := raw.Read(func(fd uintptr) bool {
+			n, _, rerr = unix.Recvfrom(int(fd), buf, 0)
+			return !errors.Is(rerr, unix.EAGAIN)
+		})
 		if ctx.Err() != nil {
 			return nil
+		}
+		if err == nil {
+			err = rerr
+		}
+		if errors.Is(err, unix.ENOBUFS) {
+			// Events were dropped: something changed, so look again.
+			notify()
+			continue
 		}
 		if err != nil {
 			return fmt.Errorf("xfrm: receive: %w", err)
 		}
-		if len(msgs) > 0 {
+		if n > 0 {
 			notify()
 		}
 	}
