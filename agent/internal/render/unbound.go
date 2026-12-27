@@ -241,7 +241,7 @@ func (u Unbound) Render(c *Context) (*Output, error) {
 		}
 		w("  rpz-action-override: %s", action)
 		w("  rpz-log: yes")
-		w("  rpz-log-name: %s", name)
+		w("  rpz-log-name: %s%s", RPZLogFeed, name) // the DNS filter log (ADR-0153)
 	}
 	// The category zones, from the files the agent writes from the category lists.
 	var cats []string
@@ -266,7 +266,7 @@ func (u Unbound) Render(c *Context) (*Output, error) {
 		w(`  tags: "%s"`, strings.Join(on, " "))
 		w("  rpz-action-override: nxdomain")
 		w("  rpz-log: yes")
-		w("  rpz-log-name: %s", cat)
+		w("  rpz-log-name: %s%s", RPZLogCategory, cat)
 	}
 	if len(r.Upstreams) > 0 {
 		w("forward-zone:")
@@ -344,3 +344,9 @@ func portalViews(c *Context, served map[netip.Prefix]bool) []portalView {
 	}
 	return out
 }
+
+// Prefixes of the RPZ log names: what blocked a name, in the DNS filter log (ADR-0153).
+const (
+	RPZLogFeed     = "feed:"
+	RPZLogCategory = "category:"
+)

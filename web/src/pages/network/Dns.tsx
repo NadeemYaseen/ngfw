@@ -7,6 +7,7 @@ import { Alert, Button, Card, Checkbox, Input, Textarea } from '../../design/com
 import { t } from '../../i18n'
 import { problemsUnder, useCanEdit, useSave } from './shared'
 import { ProblemList } from '../system/util'
+import { DNSBlocks } from '../explore/DNSBlocks'
 
 /** RPZ feeds are edited as lines "name url [action] [zones=a,b]" (zones: ENG-04). */
 function rpzToText(list?: RPZFeed[]): string {
@@ -52,12 +53,15 @@ export function Dns() {
     candidates.push(vpn.ipsec_remote_access.interface)
   // Remount the form whenever the stored resolver changes so its state starts from the document.
   return (
-    <DnsForm
-      key={JSON.stringify(resolver ?? null)}
-      resolver={resolver}
-      candidates={candidates}
-      problems={problemsUnder(working.data?.problems ?? [], '/network/dns')}
-    />
+    <div className="gc-stack">
+      <DnsForm
+        key={JSON.stringify(resolver ?? null)}
+        resolver={resolver}
+        candidates={candidates}
+        problems={problemsUnder(working.data?.problems ?? [], '/network/dns')}
+      />
+      {resolver && <DNSBlocks window="24h" />}
+    </div>
   )
 }
 

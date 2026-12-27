@@ -30,6 +30,8 @@ var Tables = map[string]bool{
 	// E-mail metadata from Suricata's SMTP parser (ADR-0149).
 	"email_events": true,
 	"file_events":  true,
+	// What the appliance's resolver blocked (ADR-0153).
+	"dns_blocks": true,
 	// The Zeek sensor's logs (IDS-10, ADR-0126).
 	"zeek_conn": true, "zeek_dns": true, "zeek_http": true, "zeek_ssl": true, "zeek_files": true, "zeek_notice": true, "zeek_weird": true,
 }

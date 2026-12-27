@@ -10336,6 +10336,7 @@
                 "device_health",
                 "dhcp_events",
                 "dns_answers",
+                "dns_blocks",
                 "dns_events",
                 "email_events",
                 "file_events",

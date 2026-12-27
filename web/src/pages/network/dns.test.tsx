@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -60,6 +60,29 @@ function routes() {
       json({ running: version2, has_candidate: false, schema_version: 1, versions: 2 }),
     'GET /api/v1/config/running': () => json({ version: version2, config }),
     'GET /api/v1/config/candidate': () => json({ config, problems: [], base: 2 }),
+    'GET /api/v1/analytics/dns/blocks': () =>
+      json({
+        window: '24h',
+        total: 3,
+        names: [{ key: 'x.bad.example', blocks: 3, clients: 2 }],
+        clients: [{ key: '10.0.1.20', blocks: 2 }],
+        lists: [
+          { key: 'kids', list_kind: 'feed', blocks: 2 },
+          { key: 'gambling', list_kind: 'category', blocks: 1 },
+        ],
+        recent: [
+          {
+            ts: 1798336875123,
+            client: '10.0.1.20',
+            name: 'x.bad.example',
+            type: 'A',
+            list_kind: 'feed',
+            list: 'kids',
+            rule: '*.bad.example',
+            action: 'nxdomain',
+          },
+        ],
+      }),
     'PATCH /api/v1/config/candidate': ({ body }) => {
       patches.push(typeof body === 'string' ? JSON.parse(body) : body)
       return json({ config, problems: [], base: 2 })
@@ -97,5 +120,18 @@ describe('DNS resolver', () => {
     // Upstreams take precedence: the setting cannot be changed beside them.
     await user.type(screen.getByLabelText('Upstream servers'), '9.9.9.9')
     expect(isp).toBeDisabled()
+  })
+
+  it('shows what the resolver blocked', async () => {
+    routes()
+    renderAt('/network/dns')
+    const names = await screen.findByRole('table', { name: 'Most blocked names' })
+    expect(await within(names).findByText('x.bad.example')).toBeInTheDocument()
+    const recent = screen.getByRole('table', { name: 'Latest blocks' })
+    expect(within(recent).getByRole('link', { name: '10.0.1.20' })).toHaveAttribute(
+      'href',
+      '/clients/10.0.1.20',
+    )
+    expect(screen.getByText('category gambling: 1')).toBeInTheDocument()
   })
 })

@@ -6,6 +6,9 @@
 
 - Traffic records cover IPv6 connections as well as IPv4 ones.
 
+- The DNS resolver logs what its filtering feeds and web categories blocked, per client
+  (Network › DNS resolver, and each client's page).
+
 - Groups from Active Directory or LDAP: rules can name directory groups, and the captive portal
   and the OpenVPN server accept directory passwords (Policy › Users › Directory).
 

@@ -936,6 +936,10 @@ link after a recovery, and policy routes do not apply; the Multi-WAN card says s
     looks names up itself. Use it when the ISP allows DNS only to its own servers.
   - DNSSEC validation stays on with either: an upstream or ISP server that strips DNSSEC makes
     signed names fail to resolve.
+  - **Blocked lookups**, below the settings, lists what the filtering feeds and web categories
+    blocked in the last 24 hours: the most blocked names, and the latest blocks with the client,
+    the list that blocked them and the answer. Each client's page shows its own. Blocks are kept
+    30 days. Lookups that clients send to other DNS servers are not covered.
 
 Clients that get their address from the firewall's DHCP server also appear by host name and MAC
 address in the connection history.

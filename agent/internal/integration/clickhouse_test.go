@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -23,6 +24,7 @@ import (
 	"time"
 
 	"github.com/gencore/ngfw/agent/internal/analytics"
+	"github.com/gencore/ngfw/agent/internal/dnsfilter"
 	"github.com/gencore/ngfw/agent/internal/eve"
 	"github.com/gencore/ngfw/agent/internal/identity"
 	"github.com/gencore/ngfw/agent/internal/ipfix"
@@ -492,5 +494,49 @@ func TestFileAndEmailQueries(t *testing.T) {
 	em, err := ac.ClientEmail(ctx, "10.0.9.20", "1h", "q4", 0)
 	if err != nil || len(em.Messages) != 1 || em.Messages[0].Server != "203.0.113.25" || em.Messages[0].Attachments[0] != "q4.pdf" {
 		t.Fatalf("email = %+v %v", em, err)
+	}
+}
+
+// The DNS filter log (ADR-0153): rows as the agent writes them, the summary and one client's
+// blocks.
+func TestDNSBlockQueries(t *testing.T) {
+	base := strings.TrimRight(chURL(t), "/")
+	applySchema(t, base)
+	sink, err := telemetry.NewClickHouseHTTP(telemetry.ClickHouseConfig{URL: base})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	now := time.Now()
+	var b strings.Builder
+	for i, blk := range []dnsfilter.Block{
+		{Client: netip.MustParseAddr("10.0.9.20"), QName: "x.bad.example", QType: "A", ListKind: "feed", List: "kids", Rule: "*.bad.example", Action: "nxdomain"},
+		{Client: netip.MustParseAddr("10.0.9.20"), QName: "x.bad.example", QType: "AAAA", ListKind: "feed", List: "kids", Rule: "*.bad.example", Action: "nxdomain"},
+		{Client: netip.MustParseAddr("10.0.9.21"), QName: "x.bad.example", QType: "A", ListKind: "feed", List: "kids", Rule: "*.bad.example", Action: "nxdomain"},
+		{Client: netip.MustParseAddr("2001:db8::7"), QName: "casino.example", QType: "A", ListKind: "category", List: "gambling", Rule: "casino.example", Action: "drop"},
+	} {
+		j, _ := json.Marshal(dnsfilter.RowOf(blk, now.Add(time.Duration(i-5)*time.Second), "dev-b"))
+		b.Write(j)
+		b.WriteByte('\n')
+	}
+	if err := sink.Write(ctx, dnsfilter.Table, []byte(b.String()), 4); err != nil {
+		t.Fatal(err)
+	}
+	ac, err := analytics.New(analytics.Config{URL: base, DeviceID: "dev-b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, err := ac.DNSBlocks(ctx, "", "1h", "", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if all.Total != 4 || all.Names[0].Key != "x.bad.example" || all.Names[0].Blocks != 3 || all.Names[0].Clients != 2 ||
+		all.Clients[0].Key != "10.0.9.20" || all.Lists[0].Key != "kids" || all.Lists[1].ListKind != "category" ||
+		len(all.Recent) != 4 || all.Recent[0].Client != "2001:db8::7" || all.Recent[0].Action != "drop" {
+		t.Fatalf("summary %+v", all)
+	}
+	one, err := ac.DNSBlocks(ctx, "10.0.9.21", "1h", "bad", 10)
+	if err != nil || one.Total != 1 || len(one.Recent) != 1 || one.Recent[0].Client != "10.0.9.21" || one.IP != "10.0.9.21" {
+		t.Fatalf("one client %+v %v", one, err)
 	}
 }

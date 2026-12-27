@@ -59,6 +59,7 @@ import type {
   URLCategoriesInfo,
   WebActivity,
   EmailActivity,
+  DNSBlocks,
   FileActivity,
   Session,
   SessionInfo,
@@ -288,6 +289,11 @@ export const analytics = {
   clientEmail: (ip: string, window: string, q: string) =>
     api<EmailActivity>(`${base}/analytics/clients/${encodeURIComponent(ip)}/email`, {
       query: { window, q: q || undefined },
+    }),
+  /** What the resolver blocked (ADR-0153); ip: one client. */
+  dnsBlocks: (window: string, ip?: string, q?: string) =>
+    api<DNSBlocks>(`${base}/analytics/dns/blocks`, {
+      query: { window, ip: ip || undefined, q: q || undefined },
     }),
   clientFiles: (ip: string, window: string, q: string) =>
     api<FileActivity>(`${base}/analytics/clients/${encodeURIComponent(ip)}/files`, {

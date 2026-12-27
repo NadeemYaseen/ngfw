@@ -13,7 +13,7 @@ Update at the end of every working session. Newest entry first.
 - **Where the roadmap is:** M3 / 0.9 beta work is in progress (TEL-15 and CEN-03 done; FW-14,
   FW-15 and DP-20 built). M1 and M2 are largely built; most of their "doing" tasks wait for a
   lab check, a device run or hardware. M4 (session engine on SFDP) has not started. ADRs
-  0001–0152.
+  0001–0153.
 - **Task table** (`docs/plan/03-tasks.md`, 163 tasks): 62 done, 62 doing, 38 todo, 1 blocked
   (LAB-01: no reference hardware will be bought, OPEN-Q2). What is left, by milestone, with an
   effort estimate: `docs/plan/12-remaining-work.md`. Order and gates:
@@ -32,12 +32,17 @@ Update at the end of every working session. Newest entry first.
   ClickHouse 26.8 (`TestFileAndEmailQueries`). Found with it: the product's `suricata.yaml` had
   no `app-layer` section, so HTTP bodies ran on the compiled-in limit (4 KiB inspected; a
   20 KB file reported closed at 4 KiB with a wrong hash); now 100 KiB, Suricata's packaged
-  default. libmagic registered. **The next ClickHouse migration is 019.**
+  default. libmagic registered.
 - **DP-13 ISP DNS for the resolver** (ADR-0151): `network.dns.resolver.isp_dns` forwards to
   the DNS servers of PPPoE sessions and DHCP leases (VPP's lease read-back), set through
   Unbound's control socket every 15 s (no restart, repairs an Unbound restart), recursion while
   none are known. Checked against Unbound 1.26 (`TestRealUnbound`) and the dev VPP with a Kea
   server on the WAN side (`TestLiveDHCPLeaseDNS`).
+- **ENG-04 done: the DNS filter log** (ADR-0153): the agent follows Unbound's `rpz-log` lines in
+  the journal (log names now `feed:<name>` / `category:<name>`) into ClickHouse `dns_blocks`
+  (migration 019); `GET /api/v1/analytics/dns/blocks`; Blocked lookups on the DNS page and each
+  client's page. dnstap rejected (no list attribution, misses `drop`). **The next ADR is 0154;
+  the next ClickHouse migration is 020.**
 - **TEL-05 done: LDAP and Active Directory** (ADR-0152): `identity.ldap` (ldaps or StartTLS
   only, CA, read-only service account in the secret store). Every login gets its user's
   directory groups (background lookups, 4 at a time, kept fresh every 15 min, kept while the
@@ -45,8 +50,7 @@ Update at the end of every working session. Newest entry first.
   as the user; admitted by a named group, `*` stays local users only). Lookup test API
   `POST /api/v1/identity/ldap/test` and the Directory card on Policy › Users. Checked against
   OpenLDAP 2.6 (`tools/ldap-dev/slapd.sh`, `GENCORE_LDAP_CA=… go test ./agent/internal/ldapdir/`);
-  **not run against Active Directory** (nested groups unverified). go-ldap registered. **The
-  next ADR is 0153.**
+  **not run against Active Directory** (nested groups unverified). go-ldap registered.
 - **DP-13 done:** its lab run passed on 2026-12-24 (§8a); dial-on-demand is not built
   (ADR-0051 addendum: pppd's trigger never sees the traffic VPP carries, and a firewall's WAN
   is always on).

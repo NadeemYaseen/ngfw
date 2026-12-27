@@ -484,6 +484,12 @@ func (s *Server) handleClientFiles(_ http.ResponseWriter, r *http.Request, _ *Pr
 	})
 }
 
+func (s *Server) handleDNSBlocks(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	return s.explore(r, func(f analytics.Filter) (any, error) {
+		return s.opts.Analytics.DNSBlocks(r.Context(), f.IP, f.Window, f.Text, f.Limit)
+	})
+}
+
 func (s *Server) handleClientEmail(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
 	return s.explore(r, func(f analytics.Filter) (any, error) {
 		return s.opts.Analytics.ClientEmail(r.Context(), r.PathValue("ip"), f.Window, f.Text, f.Limit)

@@ -952,6 +952,37 @@ export interface FileActivity {
   detail_window?: string
 }
 
+/** One lookup the resolver blocked (ADR-0153). */
+export interface DNSBlock {
+  ts: number
+  client: string
+  name: string
+  type: string
+  list_kind: 'feed' | 'category'
+  list: string
+  rule: string
+  action: string
+}
+
+export interface DNSBlockCount {
+  key: string
+  list_kind?: string
+  blocks: number
+  clients?: number
+}
+
+/** GET /analytics/dns/blocks. */
+export interface DNSBlocks {
+  window: string
+  ip?: string
+  total: number
+  names: DNSBlockCount[]
+  clients: DNSBlockCount[]
+  lists: DNSBlockCount[]
+  recent: DNSBlock[]
+  detail_window?: string
+}
+
 /** GET /analytics/clients/{ip}/email. */
 export interface EmailActivity {
   ip: string

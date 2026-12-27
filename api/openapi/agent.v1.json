@@ -1057,6 +1057,85 @@
         "x-gencore-permission": "analytics:read"
       }
     },
+    "/api/v1/analytics/dns/blocks": {
+      "get": {
+        "operationId": "analytics.dns_blocks",
+        "summary": "What the appliance's DNS resolver blocked: the most blocked names, clients and lists, and the latest blocks",
+        "description": "From the resolver's filtering feeds and web categories (ENG-04, ADR-0153). Lookups clients send to other resolvers are not covered. Covers at most the 30 days blocks are kept.",
+        "tags": [
+          "analytics"
+        ],
+        "parameters": [
+          {
+            "description": "15m, 1h, 6h, 24h (default), 7d or 30d",
+            "in": "query",
+            "name": "window",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this client (IPv4 or IPv6)",
+            "in": "query",
+            "name": "ip",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Case-insensitive substring of the name",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Most recent blocks returned (default 100, max 1000)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DNSBlocks"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "analytics:read"
+      }
+    },
     "/api/v1/analytics/flows": {
       "get": {
         "operationId": "analytics.flows",
@@ -10586,6 +10665,108 @@
           },
           "next_before": {
             "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "DNSBlock": {
+        "properties": {
+          "ts": {
+            "type": "integer"
+          },
+          "client": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "description": "Question type (A, AAAA, ...)"
+          },
+          "list_kind": {
+            "type": "string",
+            "enum": [
+              "feed",
+              "category"
+            ]
+          },
+          "list": {
+            "type": "string",
+            "description": "The filtering feed or web category that blocked it"
+          },
+          "rule": {
+            "type": "string",
+            "description": "The list's entry that matched"
+          },
+          "action": {
+            "type": "string",
+            "description": "nxdomain, nodata, drop, ..."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "DNSBlockCount": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "list_kind": {
+            "type": "string"
+          },
+          "blocks": {
+            "type": "integer"
+          },
+          "clients": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "DNSBlocks": {
+        "properties": {
+          "window": {
+            "type": "string"
+          },
+          "ip": {
+            "type": "string"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "names": {
+            "items": {
+              "$ref": "#/components/schemas/DNSBlockCount"
+            },
+            "type": "array",
+            "description": "Most blocked names"
+          },
+          "clients": {
+            "items": {
+              "$ref": "#/components/schemas/DNSBlockCount"
+            },
+            "type": "array",
+            "description": "Clients with the most blocks"
+          },
+          "lists": {
+            "items": {
+              "$ref": "#/components/schemas/DNSBlockCount"
+            },
+            "type": "array",
+            "description": "Blocks per feed or category"
+          },
+          "recent": {
+            "items": {
+              "$ref": "#/components/schemas/DNSBlock"
+            },
+            "type": "array",
+            "description": "Latest blocks, newest first"
+          },
+          "detail_window": {
+            "type": "string"
           }
         },
         "additionalProperties": false,

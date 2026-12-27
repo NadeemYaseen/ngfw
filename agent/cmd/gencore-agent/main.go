@@ -51,6 +51,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/configstore"
 	"github.com/gencore/ngfw/agent/internal/deviceid"
 	"github.com/gencore/ngfw/agent/internal/dhcpha"
+	"github.com/gencore/ngfw/agent/internal/dnsfilter"
 	"github.com/gencore/ngfw/agent/internal/eve"
 	"github.com/gencore/ngfw/agent/internal/events"
 	"github.com/gencore/ngfw/agent/internal/fqdn"
@@ -2571,6 +2572,8 @@ func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Regist
 		}
 		sources = append(sources, l2guard.New(guard))
 	}
+	// What the resolver blocked, from Unbound's RPZ log lines (ADR-0153).
+	sources = append(sources, dnsfilter.New(dnsfilter.Options{Logger: log.With("component", "dnsfilter"), Registerer: reg}))
 	// The Zeek sensor's logs (IDS-10, ADR-0126): the collector reads nothing while Zeek is off.
 	sources = append(sources, zk.newCollector(reg, policy))
 	if cfg.Telemetry.EVESocket != "" {

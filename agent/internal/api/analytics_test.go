@@ -130,6 +130,11 @@ func (f *fakeAnalytics) ClientFiles(_ context.Context, ip, window, text string, 
 	return &analytics.FileActivity{IP: ip, Window: window, Files: []analytics.File{}}, nil
 }
 
+func (f *fakeAnalytics) DNSBlocks(_ context.Context, ip, window, text string, limit int) (*analytics.DNSBlocks, error) {
+	return &analytics.DNSBlocks{IP: ip, Window: window, Total: 1, Names: []analytics.DNSBlockCount{{Key: "x.bad.example", Blocks: 1, Clients: 1}},
+		Clients: []analytics.DNSBlockCount{}, Lists: []analytics.DNSBlockCount{}, Recent: []analytics.DNSBlock{}}, nil
+}
+
 func (f *fakeAnalytics) ClientWeb(_ context.Context, ip, window, text, category string, limit int) (*analytics.WebActivity, error) {
 	f.window = window
 	if category == "Bad" {
@@ -263,6 +268,10 @@ func TestDHCPAndDNSEndpoints(t *testing.T) {
 	}
 	if body := aud.expect(http.MethodGet, "/api/v1/analytics/dns-answers?ip=bad", nil, 400); errCode(t, body) != "request.bad_query" {
 		t.Fatalf("bad ip: %s", body)
+	}
+	b := decode[analytics.DNSBlocks](t, aud.expect(http.MethodGet, "/api/v1/analytics/dns/blocks?ip=10.0.1.20&window=7d", nil, 200))
+	if b.Total != 1 || b.IP != "10.0.1.20" || b.Window != "7d" || len(b.Names) != 1 {
+		t.Fatalf("dns blocks = %+v", b)
 	}
 }
 

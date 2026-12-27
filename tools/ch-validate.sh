@@ -88,4 +88,10 @@ echo '{"ts":"2026-12-27T00:49:05.823Z","device_id":"dev-f","session_id":0,"flow_
   docker exec -i $name clickhouse-client -q "INSERT INTO gencore.file_events FORMAT JSONEachRow"
 got=$(docker exec $name clickhouse-client -q "SELECT filename, size, state, substring(sha256, 1, 8) FROM gencore.file_events WHERE device_id = 'dev-f' AND dst_addr = toIPv6('192.168.1.20') FORMAT TSV")
 [ "$got" = "$(printf '/report.pdf\t31\tCLOSED\t360f7d69')" ] || { echo "file_events: got '$got'"; exit 1; }
+# dns_blocks (019): a row as the agent writes it (dnsfilter.Row, JSONEachRow).
+docker exec -i $name clickhouse-client -n < central/migrations/clickhouse/019_dns_blocks.sql
+echo '{"ts":"2026-12-27 02:01:15.123","device_id":"dev-d","client":"::ffff:10.0.1.20","qname":"x.bad.example","qtype":"A","list_kind":"feed","list":"kids","rule":"*.bad.example","action":"nxdomain"}' |
+  docker exec -i $name clickhouse-client -q "INSERT INTO gencore.dns_blocks FORMAT JSONEachRow"
+got=$(docker exec $name clickhouse-client -q "SELECT qname, list, action FROM gencore.dns_blocks WHERE device_id = 'dev-d' AND client = toIPv6('10.0.1.20') FORMAT TSV")
+[ "$got" = "$(printf 'x.bad.example\tkids\tnxdomain')" ] || { echo "dns_blocks: got '$got'"; exit 1; }
 echo "ClickHouse schema OK"

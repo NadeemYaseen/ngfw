@@ -211,6 +211,7 @@ type AnalyticsSource interface {
 	ClientWeb(ctx context.Context, ip, window, text, category string, limit int) (*analytics.WebActivity, error)
 	ClientEmail(ctx context.Context, ip, window, text string, limit int) (*analytics.EmailActivity, error)
 	ClientFiles(ctx context.Context, ip, window, text string, limit int) (*analytics.FileActivity, error)
+	DNSBlocks(ctx context.Context, ip, window, text string, limit int) (*analytics.DNSBlocks, error)
 	Applications(ctx context.Context, window string) (*analytics.Applications, error)
 	RuleHits(ctx context.Context, window string) (*analytics.RuleHistory, error)
 	NATLog(ctx context.Context, f analytics.NATFilter) ([]analytics.NATTranslation, error)
