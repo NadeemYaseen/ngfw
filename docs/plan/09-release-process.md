@@ -43,6 +43,20 @@ How a customer bundle is made, tested and tagged (first used for 0.0.1, 2026-12-
    with the bundle. The script refuses a key that is not in `os/release/release-signers`.
    The bundle holds the README, the guide (Markdown, HTML, PDF), the release notes and
    SHA256SUMS over every file.
+
+   **GencoreOS images** (when the release ships them; OS-09, ADR-0172): build them from the
+   signed bundle (`os/build-image.sh <dir> --bundle <bundle>`, then `os/export-image.sh`).
+   Then scan their Debian packages:
+
+   ```sh
+   tools/release/scan-image.sh <image dir>
+   ```
+
+   - It fails on a critical vulnerability for which Debian has a fix: rebuild the image, which
+     takes the fix.
+   - Critical findings without a fix, and high ones, are triaged under
+     `docs/security/vulnerability-management.md`.
+   - Deliver `gencoreos.sbom.cdx.json` with the images.
 6. **Fresh-install test** on the lab host, from `tools/lab`:
 
    ```sh

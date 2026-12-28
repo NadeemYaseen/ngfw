@@ -1,0 +1,10 @@
+# Gencore NGFW security contact (RFC 9116). Publish at https://<GENCORE-DOMAIN>/.well-known/security.txt
+# once the placeholders are filled in (SEC-07, ADR-0119; the same values as SECURITY.md), and sign
+# it with the PGP key below (clear-signed) if one is published. Renew "Expires" before it passes:
+# RFC 9116 asks for less than a year.
+Contact: mailto:<SECURITY-CONTACT>
+Expires: 2027-12-01T00:00:00.000Z
+Encryption: <PGP-KEY-URL>
+Policy: https://<GENCORE-DOMAIN>/security/policy
+Preferred-Languages: en
+Canonical: https://<GENCORE-DOMAIN>/.well-known/security.txt

@@ -2654,6 +2654,20 @@ settings of the service).
 - Add `-copy` when the web server cannot read Central's files; the release files are then
   copied instead of linked.
 
+**Debian's security updates (installs from a bundle on Debian).** A Gencore bundle updates
+Gencore's own packages: the data plane, Suricata, nDPI and the agent. The rest of the server is
+Debian 13, and Debian's fixes arrive through Debian's own updates. Install them at least monthly
+and whenever Debian announces a security update (DSA) for a package on the server, in a
+maintenance window:
+
+```sh
+sudo apt update && sudo apt upgrade
+```
+
+If `/run/reboot-required` exists afterwards, reboot. The firewall's engines restart with their
+packages. GencoreOS appliances do not use `apt`: their packages come with each GencoreOS update,
+whose packages are checked for known vulnerabilities before release.
+
 ### 10.6 Support bundle
 
 **System › Support bundle** downloads a file with versions, health, logs, the configuration

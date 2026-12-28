@@ -11,6 +11,8 @@ privately so that we can fix it before it is public.
 - **Encryption:** PGP key `<PGP-FINGERPRINT>` at `<PGP-KEY-URL>` *(placeholder)*. Please
   encrypt anything that contains exploit details or customer data.
 - Please do **not** report vulnerabilities through public issues, forums or social media.
+- The same contact is published in machine-readable form as `security.txt` (RFC 9116; template
+  `docs/security/security.txt`, to be served at `/.well-known/security.txt` on Gencore's site).
 
 Include what you can:
 
