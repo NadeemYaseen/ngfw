@@ -128,6 +128,7 @@ gfw v2 enforcing, session sync over lan), and then:
 | `app-limit-check.sh` | Rate limits per application (a custom app by port, YouTube by HTTP Host) against the same zones' other traffic (DPI-04) |
 | `ids-cut-check.sh`, `cut-probe.py` | Alert-driven blocking in copy mode: time from an attack response to the cut, a clean stream beside it (IDS-12) |
 | `dns-category-check.sh` | Web categories by the resolver (RPZ) on real sites, the DNS filter log, the rule's removal (DPI-09; the server forwards to the Internet for the check) |
+| `ids-reload-check.sh` | Suricata rule reloads during an inline UDP stream: loss against a baseline without reloads, gsteer's released and dropped packets, Suricata's capture drops (IDS-03, ADR-0035); `RATE`, `DURATION`, `RELOADS` |
 | `tel07-check.sh` | Client analytics with a real DHCP client: systemd-networkd on a macvlan of the client VM, served by the appliance's Kea; its DHCP device record, the resolver's answers for Internet names, and the client page (TEL-07, ADR-0129) |
 | `access-cut-check.sh` | Network access control: a revoked device's open connections end, its traffic with the appliance continues, other commits leave connections alone (FW-15, ADR-0169) |
 | `ospf-bfd-check.sh` | OSPF with BFD against the server's FRR: adjacency, BFD, learned route, failure detection time, recovery |

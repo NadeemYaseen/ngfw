@@ -530,6 +530,36 @@ gives the address; a discover alone with option 50 does not.
 The resolver's answers pass gdpi on this linux-cp setup, so ADR-0129's open point is settled
 for DNS. Not checked here: Windows, Apple and Android clients, which need real devices.
 
+## IDS-03: rule reloads during inline traffic (2026-12-28)
+
+`tools/lab/ids-reload-check.sh` adds a rule lan to wan, udp 5301, with the appliance's Prevent
+profile. Suricata has 53,291 rules. Each run is an iperf3 UDP stream (1,200-byte datagrams):
+a baseline, then the same stream with three back-to-back `ruleset-reload-rules` on Suricata's
+control socket, from 5 s in.
+
+The appliance's loss is iperf3's loss less the server's UDP `RcvbufErrors`. A first 200 Mbit/s
+run "failed": 0.275% lost with reloads against 0.063% without. The server's socket counted
+nearly all of it: the server VM shares the host's 8 CPUs with node A, whose reloads take CPU,
+and iperf3 then falls behind.
+
+| Transport, rate, stream | Reloads (s each) | Lost, baseline / reloads | Of which the server's socket | Appliance's loss, baseline / reloads | gsteer dropped | Capture drops |
+| --- | --- | --- | --- | --- | --- | --- |
+| tap, 20 Mbit/s, 90 s | 24.9, 24.9, 24.5 | 0 / 0 | 0 / 0 | 0 / 0% | 0 | 0 |
+| tap, 200 Mbit/s, 90 s | 26.0, 26.2, 25.9 | 2,125 / 4,440 | 1,658 / 4,361 | 0.0249 / 0.0042% | 0 | 0 |
+| memif (one worker), 20 Mbit/s, 90 s | 31.9, 33.3, 32.8 | 0 / 0 | 0 / 0 | 0 / 0% | 0 | 0 |
+| memif (one worker), 200 Mbit/s, 90 s | 35.1, 35.4, 34.8 | 1,766 / 3,211 | 1,683 / 2,493 | 0.0044 / 0.0383% | 0 | 0 |
+| memif (one worker), 200 Mbit/s, 130 s | 34.3, 34.3, 36.0 | 1,099 / 3,495 | 1,099 / 3,485 | 0 / 0.0004% | 0 | 0 |
+
+In every run gsteer released at least as many packets as were sent, and the rule count was
+the same after the reloads. In the 90 s memif runs the third reload ended after the stream:
+the check then measured the stream's end wrongly. It now takes the time iperf3 ends, and the
+130 s run covers all three reloads. In one 200 Mbit/s tap baseline, 289 packets never reached
+gsteer (the lab's virtual NIC). The check therefore asks for 99% of the stream through gsteer.
+
+For the memif runs node A's `/etc/gencore/agent.json` had `dataplane.ips` set to
+`{"transport": "memif", "worker_cpus": [3]}`; it is restored (tap). `worker_cpus: [0, 3]` is
+refused, as it should be: CPU 0 is the management CPU.
+
 ## Left on the lab
 
 - The appliance runs `v0.0.2-332-g5b0e9da-dirty` (B4 plus the SEC-08 Suricata package),

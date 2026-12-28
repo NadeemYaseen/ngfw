@@ -127,7 +127,7 @@ has not started.
 | DPI-05 | DPI records export | doing | M | Real PEN (Q7); export cost (PERF-04) |
 | DPI-07 | gdpi tuning and fuzzing | doing | M | Handoff cost on hardware, memory caps |
 | IDS-01 | Suricata 8 packaging | doing | S | Core pinning from the hardware profile, CI job, binary size |
-| IDS-03 | Suricata memif config generator | doing | M | Throughput per thread count (PERF-04), mempool sizing, lossless reload |
+| IDS-03 | Suricata memif config generator | doing | M | Throughput per thread count (PERF-04), mempool sizing (lossless reload checked on the lab 2026-12-28) |
 | TEL-07 | Client analytics | doing | M | The DHCP rules on real Windows, Apple and Android devices (hardware; the lab check with a Linux client is done) |
 | ENG-05 | Threat feed pipeline | doing | M | Tor exits after licence check; production feeds key (SEC-02) (domain feeds done 2026-12-27) |
 | PERF-03 | gdpi overhead measurement | todo | M | All; hardware |

@@ -271,3 +271,27 @@ main thread never slept. CPU 0 is the housekeeping CPU that the agent, Suricata 
     on timeout, and the timeout ring empties.
   - Without workers, the behaviour is unchanged.
   - The whole live suite passes.
+
+## Addendum 2026-12-28: rule reloads lose no inline packets (IDS-03)
+
+`tools/lab/ids-reload-check.sh` (docs/lab/2026-12-27-lab-checks.md, IDS-03 section) sends a UDP
+stream through the Prevent profile on node A, which has 53,291 rules. It compares a baseline
+with a run of three back-to-back `ruleset-reload-rules`, the command the agent sends after a
+ruleset change. Each reload took 22–26 s over tap and 33–36 s over memif with one Suricata
+worker.
+
+Through all reloads, at 20 and 200 Mbit/s and over both transports:
+
+- gsteer released every original by its echo and dropped none;
+- Suricata counted no capture drops;
+- the rule count stayed the same.
+
+Suricata builds the new detection engine beside the old one and swaps it, and the packet
+threads keep running. The receiver's loss at 200 Mbit/s was the server VM's own socket
+(`RcvbufErrors`): on the lab, node A's reloads take CPU from the host that the server VM shares.
+Less that, the appliance's loss with reloads was 0.0004–0.0383%, against 0–0.0249% without.
+Each pair is within 0.04 points of its baseline, and no packet was lost inside the IPS path.
+
+Not measured: reloads at the throughput limit of a thread (PERF-04, hardware), where the
+engine build's CPU could slow the packet threads if they share cores. Suricata's management
+threads should then have cores of their own (`dataplane.ips.management_cpu`).

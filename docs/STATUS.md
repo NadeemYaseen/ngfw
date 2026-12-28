@@ -25,6 +25,15 @@ Update at the end of every working session. Newest entry first.
 
 ## 2026-12-27: IPv6 flow records (patch 0015), file transfer records, domain feeds via updates
 
+- **IDS-03: rule reloads lose no inline packets** (2026-12-28, `tools/lab/ids-reload-check.sh`,
+  ADR-0035 addendum).
+  - The setup: three back-to-back reloads of 53,291 rules during a UDP stream through the
+    Prevent profile, at 20 and 200 Mbit/s, over tap and over memif.
+  - The results: gsteer released every packet and dropped none, and Suricata counted no
+    capture drops. The appliance's loss stayed within 0.04 points of the baseline.
+  - The receiver's extra loss at 200 Mbit/s was the server VM's own socket, starved of CPU on
+    the shared lab host, and the check subtracts it.
+  - IDS-03 is left with throughput per thread count (hardware) and mempool sizing.
 - **TEL-07: a real DHCP client and Internet names on the lab** (`tools/lab/tel07-check.sh`,
   ADR-0129 addendum, two runs pass).
   - The client was systemd-networkd on a macvlan of the client VM, served by the appliance's
