@@ -25,6 +25,12 @@ Update at the end of every working session. Newest entry first.
 
 ## 2026-12-27: IPv6 flow records (patch 0015), file transfer records, domain feeds via updates
 
+- **FW-02 done: aggregation on real country data** (2026-12-28, ADR-0043 addendum,
+  `TestAggregateCountryObjects` with DB-IP Lite 2026-12).
+  - A single country does not shrink: DB-IP's rows are maximal runs of one country.
+  - Rules with several countries do where their runs touch: EU-27 34.0%, US and CA 31.1%.
+  - The size is the concern: the US alone is 270,869 entries per destination and service. The
+    guide now gives the sizes, and the lookup cost is FW-04's hardware measurement.
 - **IDS-01: Suricata package CI job and binary size** (2026-12-28).
   - Size: the shipped binary has no debug sections, 15.8 MB against 127 MB before. The debug
     information is a side file, not shipped. libndpi went from 13.1 to 3.7 MB the same way.

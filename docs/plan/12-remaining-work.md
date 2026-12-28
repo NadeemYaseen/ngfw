@@ -14,7 +14,7 @@ rather than edit it by hand next time.
 
 ## 1. Summary
 
-On 2026-12-28 the task table has **165 tasks: 116 done, 31 doing, 17 todo, 1 blocked**
+On 2026-12-28 the task table has **165 tasks: 117 done, 30 doing, 17 todo, 1 blocked**
 (LAB-01). The group table below is from the last regeneration (93 done, 53 doing) and has not
 been redistributed since. Each task
 is placed in the milestone where `11-delivery-plan.md` names it. Tasks the plan does not name
@@ -106,7 +106,6 @@ has not started.
 | DP-03 | Baseline benchmarks | todo | M | All; hardware |
 | DP-05 | L2 features | doing | M | Filtering bridge, physical LACP check (on hold, no budget) |
 | DP-19 | IKEv2 remote access | doing | M | Four native clients on the lab; RADIUS servers; user certificates |
-| FW-02 | gfw compiler | doing | L | Reduction measured on real country data (aggregation built 2026-12-26; dynamic-route zones done) |
 | ENG-02 | Kea renderer | doing | S | Lab check of the relay, once CI has built VPP with patch 0016 (per-interface relay beside the local server built, ADR-0166) |
 | AGT-03 | govpp renderer framework | doing | L | Lab run on DPDK NICs (LAB-01) |
 | INF-06 | Nightly performance CI on the physical lab | todo | M | All; hardware |

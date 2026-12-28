@@ -1247,7 +1247,10 @@ Raise the limit only if a very large LAN uses the appliance's DNS resolver.
 - **Countries**: one or more country codes (for example `CN`, `KP`), to block or allow traffic
   by country. They use the free DB-IP country data, which the installer downloads and a timer refreshes
   monthly (`sudo gencore-agent geoip-update` does it by hand); without it, rules with countries
-  are refused. Connections already open
+  are refused. A country is many address ranges (in the data of December 2026 the United
+  States has about 270,000, Pakistan about 1,800), and the rule needs an entry for each range,
+  destination and service. Keep rules with large countries few, and their destinations and
+  services narrow. Connections already open
   when the rule is committed continue until they go idle. Rules apply to traffic through the
   firewall, not to the appliance's own services (VPN).
 - **Devices**: one or more MAC addresses (type *Device (MAC address)*), for rules and queues

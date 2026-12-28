@@ -90,3 +90,30 @@ matching groups them by mask, so they are workable. Large countries are not.
   - rules govern forwarded traffic, not traffic to the appliance itself (VPN listeners), which
     the ACL preamble admits;
   - blocking very large countries (US, DE) is impractical at this size.
+
+## Addendum 2026-12-28: country objects on real data (FW-02)
+
+`TestAggregateCountryObjects` (`agent/internal/vpprender/prefixset_geo_test.go`, run with
+`GENCORE_GEOIP_COUNTRY_FILE`) measured the compiler's prefix aggregation (2026-12-26) on DB-IP
+Lite of 2026-12, with 711,243 rows and 251 countries.
+
+| Rule's countries | Prefixes | After aggregation | Fewer |
+| --- | --- | --- | --- |
+| Any single country | 1,393,617 for all 251 | the same | 0% |
+| EU-27 | 405,477 | 267,770 | 34.0% |
+| US and CA | 336,003 | 231,670 | 31.1% |
+| AE, SA, QA, KW, BH, OM | 7,633 | 7,438 | 2.6% |
+| CN, RU, IR, KP | 42,173 | 41,840 | 0.8% |
+
+In every case the aggregated set covers the same addresses (IPv4 addresses and IPv6 /64s
+counted exactly).
+
+- **A single country does not shrink.** DB-IP's rows tile the address space as maximal runs:
+  no two adjacent rows share a country. The CIDR split of each run is already the fewest
+  prefixes. A rule naming several countries shrinks where their runs touch, by a third for
+  neighbours such as the EU states or the US and Canada.
+- **The size is what matters.** A rule from the US alone is 270,869 ACL entries per
+  destination and service, and one from the EU 267,770. The ACL plugin's lookup cost and memory
+  for entry counts like these on real hardware are FW-04's open measurement. The admin guide
+  (country objects) now gives the sizes and advises few rules with large countries, with
+  narrow destinations and services.
