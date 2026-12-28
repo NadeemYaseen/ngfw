@@ -218,3 +218,22 @@ Measured on the dev VPP, with the API files of the 26.10 packages and the v26.10
 [ADR-0144](0144-cgnat-session-limit-in-det44.md). gfw counted its own sessions, which end
 early for one-way flows while det44 keeps theirs, so subscribers exceeded the limit. det44 now
 holds the limit on each mapping (VPP patch 0012).
+
+## Addendum 2026-12-28: the NAT log answers from the mapping history
+
+§6 left lookups for a past time to the reader: "only right if the mapping was the same then".
+The NAT log search (`GET /api/v1/analytics/nat-log`) now answers them. Given a public address
+and port, it takes det44's mappings of today and walks the audit log back to the start of the
+searched time:
+
+- a `nat.cgnat_mapping_added` entry ends a mapping's span (it was not in force before);
+- a `nat.cgnat_mapping_removed` entry starts one (it was in force before).
+
+Each mapping in force during the search answers the reverse lookup. The page gets a `cgnat`
+part listing the subscriber, the address and port block, the mapping, its rule (if still
+configured) and the part of the searched time it covers. `complete` is false when the audit log
+no longer reaches back to the searched time, because a change before what it holds is unknown.
+
+The answer needs only the audit log, so it also works without ClickHouse. `audit.Log.Walk`
+reads the files once, newest first. Tests: the replay (`TestCGNATMappingsDuring`: a
+replacement, a removal, a log beginning inside the window) and the UI card.

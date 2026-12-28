@@ -129,6 +129,34 @@ export function NATLog({ filters: f }: { filters: Filters }) {
           {errorMessage(q.error)}
         </Alert>
       )}
+      {q.data?.cgnat && (
+        <Card title={t('clients.natCgnatTitle')}>
+          <p className="gc-note" style={{ marginTop: 0 }}>
+            {t('clients.natCgnatHelp')}
+          </p>
+          {q.data.cgnat.answers.map((a) => (
+            <p key={`${a.mapping}-${a.from}`}>
+              {t('clients.natCgnatAnswer', {
+                subscriber: a.subscriber,
+                address: a.address,
+                first: a.first_port,
+                last: a.last_port,
+                from: formatDateTimeMs(a.from),
+                to: formatDateTimeMs(a.to),
+              })}{' '}
+              <span className="gc-note">
+                {a.rule ? `${a.rule}: ` : ''}
+                {a.mapping}
+              </span>
+            </p>
+          ))}
+          {!q.data.cgnat.complete && (
+            <Alert tone="warning" title={t('clients.natCgnatIncompleteTitle')}>
+              {t('clients.natCgnatIncomplete')}
+            </Alert>
+          )}
+        </Card>
+      )}
       <Card
         title={t('clients.natLogTitle')}
         flush

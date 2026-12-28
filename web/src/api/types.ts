@@ -444,10 +444,24 @@ export interface NATTranslation {
   client_user: string
 }
 
+/** The CGNAT subscriber behind a public address and port while a mapping was in force (ADR-0140 §6). */
+export interface CGNATAnswer {
+  subscriber: string
+  address: string
+  first_port: number
+  last_port: number
+  mapping: string
+  rule?: string
+  from: number
+  to: number
+}
+
 export interface NATLogPage {
   translations: NATTranslation[]
   from: number
   to: number
+  /** Deterministic CGNAT logs no sessions: the subscriber comes from the mapping in force then. */
+  cgnat?: { answers: CGNATAnswer[]; complete: boolean }
 }
 
 export interface AnalyticsSession {

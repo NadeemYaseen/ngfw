@@ -321,6 +321,26 @@ func (l *Log) Tail(limit int, beforeSeq uint64) ([]Entry, error) {
 	return out, nil
 }
 
+// Walk calls fn for every stored entry, newest first, reading each file once, until fn returns
+// false.
+func (l *Log) Walk(fn func(Entry) bool) error {
+	l.mu.Lock()
+	files := append([]string{l.path}, l.rotatedFiles()...)
+	l.mu.Unlock()
+	for _, p := range files {
+		entries, err := readAll(p)
+		if err != nil {
+			return err
+		}
+		for i := len(entries) - 1; i >= 0; i-- {
+			if !fn(entries[i]) {
+				return nil
+			}
+		}
+	}
+	return nil
+}
+
 // Verify re-hashes every stored entry (oldest file first) and checks the chain. It returns the
 // number of entries verified.
 func (l *Log) Verify() (int, error) {

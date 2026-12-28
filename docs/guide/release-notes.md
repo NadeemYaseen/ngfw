@@ -263,6 +263,7 @@
   - At most 1000 sessions per subscriber, or a lower limit of your own.
   - No connection log is needed: Policy › NAT › CGNAT lookup answers which subscriber used a
     public address and port. Every lookup and every mapping change is in the audit log.
+    Clients › NAT log answers for a past time from the mappings in force then.
   - Up to 16,384 subscribers. The appliance's own services on the CGNAT interfaces keep
     working.
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"strconv"
@@ -169,6 +170,9 @@ type NATLogPage struct {
 	Translations []analytics.NATTranslation `json:"translations"`
 	From         int64                      `json:"from"`
 	To           int64                      `json:"to"`
+	// CGNAT names the subscriber behind a searched public address and port from the CGNAT
+	// mappings in force then; deterministic NAT logs no sessions (ADR-0140 §6).
+	CGNAT *CGNATHistory `json:"cgnat,omitempty"`
 }
 
 // AlertPage is a page of IDS alerts, newest first.
@@ -349,41 +353,91 @@ func natTime(q url.Values, name string) (int64, error) {
 }
 
 func (s *Server) handleNATLog(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	if s.opts.Analytics == nil {
+		// Without the analytics store, CGNAT still answers from its mappings (ADR-0140 §6).
+		f, err := explorerFilter(r)
+		if err != nil {
+			return nil, err
+		}
+		nf, err := natFilter(r, f)
+		if err != nil {
+			return nil, err
+		}
+		page := NATLogPage{Translations: []analytics.NATTranslation{}, From: nf.From, To: nf.To}
+		if err := s.addCGNAT(r, nf, &page); err != nil {
+			return nil, err
+		}
+		if page.CGNAT == nil {
+			return nil, errf(http.StatusServiceUnavailable, "analytics.unavailable", "analytics are not configured (telemetry disabled)")
+		}
+		return page, nil
+	}
 	return s.explore(r, func(f analytics.Filter) (any, error) {
-		q := r.URL.Query()
-		nf := analytics.NATFilter{Public: q.Get("public"), Inside: q.Get("inside"), Port: f.Port, Limit: f.Limit}
-		var err error
-		if nf.From, err = natTime(q, "from"); err != nil {
+		nf, err := natFilter(r, f)
+		if err != nil {
 			return nil, err
-		}
-		if nf.To, err = natTime(q, "to"); err != nil {
-			return nil, err
-		}
-		if v := q.Get("public_port"); v != "" {
-			p, err := strconv.ParseUint(v, 10, 16)
-			if err != nil {
-				return nil, errf(http.StatusBadRequest, "request.bad_query", "public_port must be a number")
-			}
-			nf.PublicPort = uint16(p)
-		}
-		// "at" is the usual request: one moment, searched with two minutes either side.
-		if at, err := natTime(q, "at"); err != nil {
-			return nil, err
-		} else if at > 0 {
-			nf.From, nf.To = at-2*60_000, at+2*60_000
-		}
-		if nf.To == 0 {
-			nf.To = time.Now().UnixMilli()
-		}
-		if nf.From == 0 {
-			nf.From = nf.To - 24*3600_000
 		}
 		rows, err := s.opts.Analytics.NATLog(r.Context(), nf)
 		if err != nil {
 			return nil, err
 		}
-		return NATLogPage{Translations: rows, From: nf.From, To: nf.To}, nil
+		page := NATLogPage{Translations: rows, From: nf.From, To: nf.To}
+		if err := s.addCGNAT(r, nf, &page); err != nil {
+			return nil, err
+		}
+		return page, nil
 	})
+}
+
+// natFilter reads a NAT log search's parameters.
+func natFilter(r *http.Request, f analytics.Filter) (analytics.NATFilter, error) {
+	q := r.URL.Query()
+	nf := analytics.NATFilter{Public: q.Get("public"), Inside: q.Get("inside"), Port: f.Port, Limit: f.Limit}
+	var err error
+	if nf.From, err = natTime(q, "from"); err != nil {
+		return nf, err
+	}
+	if nf.To, err = natTime(q, "to"); err != nil {
+		return nf, err
+	}
+	if v := q.Get("public_port"); v != "" {
+		p, err := strconv.ParseUint(v, 10, 16)
+		if err != nil {
+			return nf, errf(http.StatusBadRequest, "request.bad_query", "public_port must be a number")
+		}
+		nf.PublicPort = uint16(p)
+	}
+	// "at" is the usual request: one moment, searched with two minutes either side.
+	if at, err := natTime(q, "at"); err != nil {
+		return nf, err
+	} else if at > 0 {
+		nf.From, nf.To = at-2*60_000, at+2*60_000
+	}
+	if nf.To == 0 {
+		nf.To = time.Now().UnixMilli()
+	}
+	if nf.From == 0 {
+		nf.From = nf.To - 24*3600_000
+	}
+	return nf, nil
+}
+
+// addCGNAT adds the CGNAT subscriber behind a searched public address and port: deterministic
+// NAT logs no sessions (FW-11, ADR-0140 §6).
+func (s *Server) addCGNAT(r *http.Request, nf analytics.NATFilter, page *NATLogPage) error {
+	a, err := netip.ParseAddr(nf.Public)
+	if err != nil || nf.PublicPort == 0 {
+		return nil
+	}
+	h, err := s.cgnatHistory(r.Context(), a, nf.PublicPort, nf.From, nf.To)
+	if err != nil {
+		s.log.Warn("CGNAT mapping history unavailable", "err", err)
+		return nil
+	}
+	if h != nil && len(h.Answers) > 0 {
+		page.CGNAT = h
+	}
+	return nil
 }
 
 func (s *Server) handleAlertsExplorer(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {

@@ -1760,8 +1760,12 @@ entered.
 - Every change of a mapping writes an audit entry, `nat.cgnat_mapping_added` or
   `nat.cgnat_mapping_removed`, with all its parameters (10.4). It is forwarded to syslog when
   forwarding is on.
-- Keep the audit log and the configuration history for as long as you must answer such
-  requests. A lookup for a past time is only right if the mapping was the same then.
+- **Clients › NAT log** answers for a past time too. Search for the public address and port
+  with the time: the *CGNAT subscriber* card names the subscriber, worked out from the mappings
+  in force then. The mapping changes in the audit log are undone back to that time. It works
+  without the connection history (ClickHouse).
+- Keep the audit log for as long as you must answer such requests. When it no longer reaches
+  back to the searched time, the card warns that the history may be incomplete.
 
 **Constraints:**
 

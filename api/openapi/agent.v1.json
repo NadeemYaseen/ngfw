@@ -9673,6 +9673,38 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "CGNATAnswer": {
+        "properties": {
+          "subscriber": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "first_port": {
+            "type": "integer"
+          },
+          "last_port": {
+            "type": "integer"
+          },
+          "mapping": {
+            "type": "string",
+            "description": "The mapping: subscriber prefix \u003e pool prefix"
+          },
+          "rule": {
+            "type": "string",
+            "description": "The cgnat rule"
+          },
+          "from": {
+            "type": "integer"
+          },
+          "to": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "CGNATBlock": {
         "properties": {
           "rule": {
@@ -9696,6 +9728,21 @@
             },
             "type": "array",
             "description": "The subscriber's live sessions (lookup by subscriber only)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "CGNATHistory": {
+        "properties": {
+          "answers": {
+            "items": {
+              "$ref": "#/components/schemas/CGNATAnswer"
+            },
+            "type": "array"
+          },
+          "complete": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false,
@@ -13864,6 +13911,9 @@
           },
           "to": {
             "type": "integer"
+          },
+          "cgnat": {
+            "$ref": "#/components/schemas/CGNATHistory"
           }
         },
         "additionalProperties": false,

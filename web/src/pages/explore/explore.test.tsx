@@ -690,6 +690,44 @@ describe('NAT log', () => {
   })
 })
 
+describe('NAT log for CGNAT', () => {
+  it('names the subscriber from the mapping in force then', async () => {
+    mockApi({
+      ...base,
+      'GET /api/v1/analytics/nat-log': () =>
+        json({
+          from: 1763290680000,
+          to: 1763290920000,
+          translations: [],
+          cgnat: {
+            complete: false,
+            answers: [
+              {
+                subscriber: '100.64.0.7',
+                address: '198.51.100.1',
+                first_port: 9216,
+                last_port: 10239,
+                mapping: '100.64.0.0/24>198.51.100.0/30',
+                rule: 'subscribers',
+                from: 1763290680000,
+                to: 1763290920000,
+              },
+            ],
+          },
+        }),
+    })
+    renderAt('/clients?view=nat&public=198.51.100.1&public_port=9300')
+    expect(await screen.findByText('CGNAT subscriber')).toBeInTheDocument()
+    expect(
+      screen.getByText(/Subscriber 100\.64\.0\.7 owned 198\.51\.100\.1 ports 9216–10239/),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/subscribers: 100\.64\.0\.0\/24>198\.51\.100\.0\/30/),
+    ).toBeInTheDocument()
+    expect(screen.getByText('The mapping history may be incomplete')).toBeInTheDocument()
+  })
+})
+
 describe('Web report', () => {
   it('lists the sites of all clients and who visited one', async () => {
     const { calls } = mockApi({
