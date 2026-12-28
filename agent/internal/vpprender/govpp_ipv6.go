@@ -95,7 +95,7 @@ func (g *GoVPP) fillV6(i *Interface, sw interface_types.InterfaceIndex, v6 map[i
 	switch {
 	case known:
 		i.V6Auto = auto
-	case i.Kind == KindDevice || i.Kind == KindAFPacket || i.Kind == KindVLAN || i.Kind == KindBond:
+	case i.Kind == KindDevice || i.Kind == KindAFPacket || i.Kind == KindAFXDP || i.Kind == KindVLAN || i.Kind == KindBond:
 		i.V6AutoUnknown = true
 	}
 }

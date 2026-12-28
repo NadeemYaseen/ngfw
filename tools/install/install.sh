@@ -114,12 +114,16 @@ CPU_ISOLATION=${CPU_ISOLATION:-auto}
 DMZ_PCI=${DMZ_PCI:-}
 DMZ_ADDRESS=${DMZ_ADDRESS:-}
 WAN_GATEWAY=${WAN_GATEWAY:-}
+# How VPP takes the data ports (ADR-0172): dpdk (vfio-pci, needs an IOMMU), af_xdp (on the
+# kernel's own driver), or auto: dpdk, or af_xdp on a virtual machine without an IOMMU.
+PORT_DRIVER=${PORT_DRIVER:-auto}
 
 [ -n "${LAN_PCI:-}" ] && [ -n "${WAN_PCI:-}" ] || die "set LAN_PCI and WAN_PCI in $conf"
 [ -n "${LAN_ADDRESS:-}" ] || die "set LAN_ADDRESS (for example 192.168.10.1/24) in $conf"
 [ -n "${WAN_ADDRESS:-}" ] || die "set WAN_ADDRESS (an address/prefix, or dhcp) in $conf"
 case "$CLICKHOUSE" in local | none | http://* | https://*) ;; *) die "CLICKHOUSE must be local, none or a URL" ;; esac
 case "$IPS_MODE" in off | ids | ips) ;; *) die "IPS_MODE must be off, ids or ips" ;; esac
+case "$PORT_DRIVER" in auto | dpdk | af_xdp) ;; *) die "PORT_DRIVER must be auto, dpdk or af_xdp" ;; esac
 for d in "$FLOW_RETENTION_DAYS" "$SESSION_RETENTION_DAYS" "$NAT_RETENTION_DAYS"; do
   [[ "$d" =~ ^[0-9]+$ ]] && [ "$d" -ge 1 ] || die "retention days must be whole numbers of 1 or more"
 done
@@ -383,42 +387,81 @@ fi
 
 fi
 
-# --- NICs to vfio-pci (persistent through driverctl) ---------------------------------------
-modprobe vfio-pci
-echo vfio-pci > /etc/modules-load.d/vfio-pci.conf
+# --- NICs to vfio-pci (persistent through driverctl), or AF_XDP ----------------------------
 # vfio-pci needs an active IOMMU (VT-d/AMD-Vi), or a kernel built with vfio's no-IOMMU mode,
-# which Debian's is not. Without either no port can be bound: say what to do, before anything
-# is stopped.
-if [ ! -d /sys/kernel/iommu_groups ] || [ -z "$(ls -A /sys/kernel/iommu_groups 2>/dev/null)" ]; then
-  if [ -e /sys/module/vfio/parameters/enable_unsafe_noiommu_mode ]; then
-    warn "no IOMMU active yet: binding in no-IOMMU mode until the reboot (enable VT-d/AMD-Vi in the BIOS)"
-    echo 1 > /sys/module/vfio/parameters/enable_unsafe_noiommu_mode
-  elif ! grep -qE 'intel_iommu=on|amd_iommu=on|iommu=pt' /proc/cmdline; then
+# which Debian's is not. A virtual machine or cloud instance without one gives its ports to VPP
+# with AF_XDP on the kernel's driver (ADR-0172); a server without one says what to do, before
+# anything is stopped.
+xdp=0
+[ "$PORT_DRIVER" = af_xdp ] && xdp=1
+if [ $xdp = 0 ] && { [ ! -d /sys/kernel/iommu_groups ] || [ -z "$(ls -A /sys/kernel/iommu_groups 2>/dev/null)" ]; }; then
+  virt=$(systemd-detect-virt 2>/dev/null || true)
+  if ! grep -qE 'intel_iommu=on|amd_iommu=on|iommu=pt' /proc/cmdline; then
     echo "*** System restart required (Gencore: kernel command line) ***" > /run/reboot-required
     die "the IOMMU is not active yet: the installer added it to the kernel command line. Reboot, then run the installer again (sudo reboot; sudo ./install.sh $conf)"
+  elif [ "$PORT_DRIVER" = auto ] && [ -n "$virt" ] && [ "$virt" != none ]; then
+    xdp=1
+    warn "this $virt machine has no IOMMU: the data ports use AF_XDP on the kernel's drivers, at a lower packet rate than DPDK (give the VM a virtual IOMMU or its NICs by passthrough for DPDK: guide 2.2)"
   else
     die "this machine has no active IOMMU, which the data ports need (vfio-pci).
   On a server: enable VT-d (Intel) or AMD-Vi / IOMMU in the BIOS or UEFI setup.
   On a virtual machine: pass the data NICs through from the host (PCI passthrough, recommended),
   or give the VM a virtual IOMMU and NICs that use it (guide, section 2.2: QEMU/KVM, Proxmox).
+  Or set PORT_DRIVER=af_xdp to run the ports on the kernel's drivers, at a lower packet rate.
   Then run the installer again."
   fi
 fi
 # A running VPP holds its ports open, and rebinding them would wait for it: stop it first.
 systemctl stop gencore-agent 2>/dev/null || true
 systemctl stop vpp 2>/dev/null || true
-for pci in "$LAN_PCI" "$WAN_PCI" ${DMZ_PCI:+"$DMZ_PCI"}; do
-  if [ "$(driverctl list-overrides 2>/dev/null | awk -v p="$pci" '$1 == p {print $2}')" = vfio-pci ] &&
-    [ "$(basename "$(readlink -f "/sys/bus/pci/devices/$pci/driver")")" = vfio-pci ]; then
-    log "port $pci already on vfio-pci"
-    continue
-  fi
-  timeout 60 driverctl set-override "$pci" vfio-pci >/dev/null 2>&1 || die "cannot bind $pci to vfio-pci"
-  log "port $pci bound to $(basename "$(readlink -f "/sys/bus/pci/devices/$pci/driver")")"
-done
+# The kernel interface of a PCI port (a virtio NIC's is under its virtio device).
+kernel_if() { local n; for n in /sys/bus/pci/devices/"$1"/net/* /sys/bus/pci/devices/"$1"/virtio*/net/*; do [ -e "$n" ] && { basename "$n"; return 0; }; done; return 1; }
+declare -A port_if
+if [ $xdp = 1 ]; then
+  for pci in "$LAN_PCI" "$WAN_PCI" ${DMZ_PCI:+"$DMZ_PCI"}; do
+    # A port an earlier installation gave to vfio-pci goes back to its kernel driver.
+    if [ -n "$(driverctl list-overrides 2>/dev/null | awk -v p="$pci" '$1 == p {print $2}')" ]; then
+      timeout 60 driverctl unset-override "$pci" >/dev/null 2>&1 || die "cannot give $pci back to its kernel driver"
+      udevadm settle 2>/dev/null || true
+    fi
+    port_if[$pci]=$(kernel_if "$pci") || die "$pci has no kernel network interface (its driver: $(basename "$(readlink -f "/sys/bus/pci/devices/$pci/driver")"))"
+    log "port $pci: AF_XDP on ${port_if[$pci]} ($(basename "$(readlink -f "/sys/bus/pci/devices/$pci/driver")"))"
+  done
+else
+  modprobe vfio-pci
+  echo vfio-pci > /etc/modules-load.d/vfio-pci.conf
+  for pci in "$LAN_PCI" "$WAN_PCI" ${DMZ_PCI:+"$DMZ_PCI"}; do
+    if [ "$(driverctl list-overrides 2>/dev/null | awk -v p="$pci" '$1 == p {print $2}')" = vfio-pci ] &&
+      [ "$(basename "$(readlink -f "/sys/bus/pci/devices/$pci/driver")")" = vfio-pci ]; then
+      log "port $pci already on vfio-pci"
+      continue
+    fi
+    timeout 60 driverctl set-override "$pci" vfio-pci >/dev/null 2>&1 || die "cannot bind $pci to vfio-pci"
+    log "port $pci bound to $(basename "$(readlink -f "/sys/bus/pci/devices/$pci/driver")")"
+  done
+fi
 
 # --- VPP -----------------------------------------------------------------------------------
 nworkers=$(python3 -c "import sys; print(sum(int(b or a)-int(a)+1 for a,_,b in (p.partition('-') for p in sys.argv[1].split(','))))" "$VPP_WORKERS")
+# AF_XDP ports (ADR-0172): VPP's unit readies their kernel side before VPP starts, as the agent
+# has no CAP_NET_ADMIN: an XDP program a stopped VPP left would keep the sockets from binding, and
+# VPP does not bring the link up. The names are the kernel's, stable for a PCI device; networkd
+# leaves the ports alone (first boot's 10-gencore-data-*.network).
+if [ $xdp = 1 ]; then
+  mkdir -p /etc/systemd/system/vpp.service.d
+  {
+    echo "# Written by install.sh: the AF_XDP data ports (ADR-0172)."
+    echo "[Service]"
+    for pci in "$LAN_PCI" "$WAN_PCI" ${DMZ_PCI:+"$DMZ_PCI"}; do
+      # The kernel's own IPv6 (link-local address, router solicitations) would speak with VPP's MAC.
+      echo "ExecStartPre=-/usr/sbin/sysctl -qw net.ipv6.conf.${port_if[$pci]}.disable_ipv6=1"
+      echo "ExecStartPre=-/usr/sbin/ip link set dev ${port_if[$pci]} xdp off"
+      echo "ExecStartPre=/usr/sbin/ip link set dev ${port_if[$pci]} up"
+    done
+  } > /etc/systemd/system/vpp.service.d/30-gencore-af-xdp.conf
+else
+  rm -f /etc/systemd/system/vpp.service.d/30-gencore-af-xdp.conf
+fi
 heap_pages=2M; buffers=65536
 # DPDK gives devices virtual addresses as DMA addresses (IOVA as VA) by default, which needs an
 # IOMMU at least 48 bits wide. Virtual IOMMUs are often narrower (QEMU's default and VMware's:
@@ -436,8 +479,12 @@ for cap in /sys/class/iommu/dmar*/intel-iommu/cap; do
 done
 [ "$HUGEPAGES" -lt 768 ] && heap_pages=default && buffers=16384
 dev() { printf '  dev %s { name %s num-rx-queues %s num-tx-queues %s }\n' "$1" "$2" "$nworkers" "$nworkers"; }
+# AF_XDP ports (ADR-0172): the agent creates them; DPDK has no ports and stays off.
+dpdk_plugin=enable
+[ $xdp = 1 ] && dpdk_plugin=disable
 plugins="  plugin default { disable }
-  plugin dpdk_plugin.so { enable }
+  plugin dpdk_plugin.so { $dpdk_plugin }
+  plugin af_xdp_plugin.so { enable }
   plugin tap_plugin.so { enable }
   plugin linux_cp_plugin.so { enable }
   plugin linux_nl_plugin.so { enable }
@@ -492,13 +539,7 @@ cpu {
 }
 buffers { buffers-per-numa $buffers default data-size 2048 }
 memory { main-heap-size 1G main-heap-page-size $heap_pages }
-dpdk {
-$(dev "$LAN_PCI" lan)
-$(dev "$WAN_PCI" wan)
-$( [ -n "$DMZ_PCI" ] && dev "$DMZ_PCI" dmz )
-  uio-driver vfio-pci
-$iova
-}
+$( [ $xdp = 1 ] || printf 'dpdk {\n%s\n%s\n%s\n  uio-driver vfio-pci\n%s\n}\n' "$(dev "$LAN_PCI" lan)" "$(dev "$WAN_PCI" wan)" "$( [ -n "$DMZ_PCI" ] && dev "$DMZ_PCI" dmz )" "$iova")
 plugins {
 $plugins
 }
@@ -527,6 +568,7 @@ vppctl show version >/dev/null 2>&1 || die "VPP did not start: journalctl -u vpp
 # first match and vppctl then writes into the closed pipe.
 vpp_has_port() { local out; out=$(vppctl show interface 2>/dev/null) && grep -q "^$1 " <<<"$out"; }
 for name in lan wan ${DMZ_PCI:+dmz}; do
+  [ $xdp = 1 ] && break # the agent creates AF_XDP ports
   for _ in $(seq 60); do vpp_has_port "$name" && break; sleep 1; done
   vpp_has_port "$name" || die "VPP has no port '$name': check the PCI address and the IOMMU (dmesg | grep -i vfio)"
 done
@@ -634,7 +676,9 @@ cfg = {
   "vpp": {"api_socket": "/run/vpp/api.sock", "stats_socket": "/run/vpp/stats.sock"},
   "api": {"listen_addr": "$MGMT_LISTEN", "host_filter": "$MGMT_FILTER", "ssh_ports": [$ssh_ports]},
   "dataplane": {"enabled": True, "netns": "dataplane",
-                "ports": {n: {"device": n} for n in ["lan", "wan"] + (["dmz"] if "$DMZ_PCI" else [])},
+                "ports": {n: ({"host": h, "driver": "af_xdp"} if $xdp else {"device": n})
+                          for n, h in [("lan", "${port_if[$LAN_PCI]:-}"), ("wan", "${port_if[$WAN_PCI]:-}")]
+                          + ([("dmz", "${port_if[${DMZ_PCI:-x}]:-}")] if "$DMZ_PCI" else [])},
                 # Flow records leave the data plane after FLOW_ACTIVE for long connections and
                 # FLOW_IDLE after the last packet: connection history lags by about that much.
                 "flows": {"active": "$FLOW_ACTIVE", "passive": "$FLOW_IDLE"},
@@ -648,6 +692,15 @@ cfg = {
 print(json.dumps(cfg, indent=2))
 EOF
 chmod 0640 /etc/gencore/agent.json
+# The admin password, before the ownership below: set-password runs as root and creates the
+# agent's key-encryption key and its directory, which the agent must own.
+if [ "$mode" = install ]; then
+  umask 077
+  printf '%s\n' "$ADMIN_PASSWORD" > /etc/gencore/admin.password
+  gencore-agent set-password -config /etc/gencore/agent.json -password-file /etc/gencore/admin.password admin >/dev/null
+  rm -f /etc/gencore/admin.password
+  umask 022
+fi
 # The agent's own user (OS-06 B4, ADR-0165; static-setup.sh creates it) owns its data in either
 # mode, so switching AGENT_PRIVSEP needs nothing else. On an upgrade from a release whose agent
 # ran as root this takes over what root created; only files not yet the user's are touched.
@@ -664,13 +717,6 @@ if [ "$AGENT_PRIVSEP" = on ]; then
   printf 'SupplementaryGroups=%s\n' "${groups# }" >> "$dropin"
 else
   rm -f "$dropin"
-fi
-if [ "$mode" = install ]; then
-  umask 077
-  printf '%s\n' "$ADMIN_PASSWORD" > /etc/gencore/admin.password
-  gencore-agent set-password -config /etc/gencore/agent.json -password-file /etc/gencore/admin.password admin >/dev/null
-  rm -f /etc/gencore/admin.password
-  umask 022
 fi
 # Packet capture writer: drains gdpi's capture rings into pcapng files (ADR-0060). Idle until a
 # rule has a capture profile.
@@ -782,6 +828,7 @@ if [ "$temp_password" = 1 ]; then
   call -X POST "$API/api/v1/auth/logout" >/dev/null || true
   gencore-agent set-password -config /etc/gencore/agent.json -clear admin >/dev/null ||
     die "cannot remove the temporary admin password"
+  own "$STATE" # set-password ran as root
   log "no admin password in the answers: the web UI asks for one at the first login"
 fi
 fi
@@ -793,7 +840,7 @@ umask 077
   echo "# Settings of the Gencore installation ($new_version, $(date -u +%Y-%m-%d)); used by install.sh --upgrade."
   for v in HOSTNAME_FW TIMEZONE DNS_SERVERS NTP_SERVERS MGMT_LISTEN MGMT_FILTER CLICKHOUSE CLICKHOUSE_MEMORY_RATIO IPS_MODE ET_OPEN \
     FLOW_RETENTION_DAYS SESSION_RETENTION_DAYS NAT_RETENTION_DAYS FLOW_ACTIVE FLOW_IDLE HUGEPAGES VPP_WORKERS CPU_ISOLATION \
-    LAN_PCI WAN_PCI DMZ_PCI LAN_ADDRESS WAN_ADDRESS WAN_GATEWAY DMZ_ADDRESS; do
+    LAN_PCI WAN_PCI DMZ_PCI LAN_ADDRESS WAN_ADDRESS WAN_GATEWAY DMZ_ADDRESS PORT_DRIVER; do
     printf '%s=%q\n' "$v" "${!v}"
   done
 } > "$SETTINGS.tmp" && mv -f "$SETTINGS.tmp" "$SETTINGS"

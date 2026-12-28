@@ -26,6 +26,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/vppapi/acl"
 	"github.com/gencore/ngfw/agent/internal/vppapi/acl_types"
 	afpacket "github.com/gencore/ngfw/agent/internal/vppapi/af_packet"
+	afxdp "github.com/gencore/ngfw/agent/internal/vppapi/af_xdp"
 	"github.com/gencore/ngfw/agent/internal/vppapi/bond"
 	"github.com/gencore/ngfw/agent/internal/vppapi/det44"
 	"github.com/gencore/ngfw/agent/internal/vppapi/dhcp"
@@ -77,6 +78,9 @@ type GoVPP struct {
 	src  uint8
 	// Netns is the network namespace of linux-cp and the flow export TAP (default dataplane).
 	Netns string
+	// HostNetns is the namespace path of VPP's kernel ports (AF_XDP's link setup); empty: the
+	// agent's own, as on an appliance. The live tests' VPP runs in a container.
+	HostNetns string
 	// CustomAppsPath is where the custom applications file is written for gdpi (ADR-0120);
 	// CustomAppsVPPPath is the same file as VPP sees it when VPP runs in a container (the live
 	// tests), empty when it is the same path.
@@ -511,6 +515,16 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 			}
 		case hosts[d.SwIfIndex] != "":
 			i.Kind, i.Port, i.MTU = KindAFPacket, hosts[d.SwIfIndex], uint32(d.LinkMtu)
+		case d.InterfaceDevType == afXDPDevType:
+			// VPP names it <kernel interface>/<instance> (the renderer gives no name).
+			host := d.InterfaceName
+			if k := strings.LastIndexByte(host, '/'); k > 0 {
+				host = host[:k]
+			}
+			i.Kind, i.Port = KindAFXDP, host
+			if len(d.Mtu) > 0 {
+				i.MTU = d.Mtu[0]
+			}
 		case tuns[d.SwIfIndex] != "":
 			i.Kind, i.Port, i.MAC = KindTun, tuns[d.SwIfIndex], "" // a TUN has no link-layer address
 			if len(d.Mtu) > 0 {
@@ -1272,6 +1286,8 @@ func (g *GoVPP) addInterface(ctx context.Context, i Interface) error {
 			return fmt.Errorf("af_packet on %s: %w", i.Port, err)
 		}
 		return g.tag(ctx, r.SwIfIndex, i.Name)
+	case KindAFXDP:
+		return g.addAFXDP(ctx, i)
 	case KindVLAN:
 		parent, err := g.idx(i.Parent)
 		if err != nil {
@@ -1355,6 +1371,8 @@ func (g *GoVPP) delInterface(ctx context.Context, i Interface) error {
 		err = g.delBridge(ctx, i, sw)
 	case KindAFPacket:
 		_, err = afpacket.NewServiceClient(g.conn).AfPacketDelete(ctx, &afpacket.AfPacketDelete{HostIfName: i.Port})
+	case KindAFXDP:
+		_, err = afxdp.NewServiceClient(g.conn).AfXdpDelete(ctx, &afxdp.AfXdpDelete{SwIfIndex: sw})
 	case KindVLAN:
 		_, err = ic.DeleteSubif(ctx, &interfaces.DeleteSubif{SwIfIndex: sw})
 	case KindWireGuard:
@@ -1415,7 +1433,7 @@ func (g *GoVPP) setInterface(ctx context.Context, i Interface) error {
 		return err
 	}
 	ic := interfaces.NewServiceClient(g.conn)
-	if i.Kind == KindVLAN || i.Kind == KindWireGuard || i.Kind == KindIPsec || i.Kind == KindBond || i.Kind == KindBridge || i.Kind == KindPPPoE || i.Kind == KindLoopback || i.Kind == KindTun { // software interfaces (and the TUN tap's IP MTU): no hardware MTU
+	if i.Kind == KindVLAN || i.Kind == KindWireGuard || i.Kind == KindIPsec || i.Kind == KindBond || i.Kind == KindBridge || i.Kind == KindPPPoE || i.Kind == KindLoopback || i.Kind == KindTun || i.Kind == KindAFXDP { // software interfaces (and the TUN tap's, AF_XDP's IP MTU): no hardware MTU
 		_, err = ic.SwInterfaceSetMtu(ctx, &interfaces.SwInterfaceSetMtu{SwIfIndex: sw, Mtu: []uint32{i.MTU, 0, 0, 0}})
 	} else {
 		_, err = ic.HwInterfaceSetMtu(ctx, &interfaces.HwInterfaceSetMtu{SwIfIndex: sw, Mtu: uint16(i.MTU)})

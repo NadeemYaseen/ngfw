@@ -14,7 +14,7 @@ rather than edit it by hand next time.
 
 ## 1. Summary
 
-On 2026-12-28 the task table has **165 tasks: 117 done, 30 doing, 17 todo, 1 blocked**
+On 2026-12-28 the task table has **165 tasks: 117 done, 31 doing, 16 todo, 1 blocked**
 (LAB-01). The group table below is from the last regeneration (93 done, 53 doing) and has not
 been redistributed since. Each task
 is placed in the milestone where `11-delivery-plan.md` names it. Tasks the plan does not name
@@ -39,7 +39,7 @@ The groups add up to 164 tasks and 64 doing: one doing task in `03-tasks.md` is 
 Work has moved on to M3 (TEL-15 is done; FW-14, FW-15 and DP-20 are built), but no earlier
 milestone is closed. Most "doing" tasks in M1 and M2 are built. What they still need is a lab
 check, a hardware measurement or a short list of open items. The M3 work that has not started
-is docs and cloud images (DOC-03, OS-09); chaos testing (QA-05) is done, and the HA pair (AGT-10)
+is docs (DOC-03); cloud images (OS-09) are built and tested on QEMU (2026-12-28); chaos testing (QA-05) is done, and the HA pair (AGT-10)
 passed its two-appliance lab failover on 2026-12-26. M4 has started: the session engine
 (FW-08..11, AGT-11) is built: v2 can enforce (FW-10), CGNAT (FW-11) and HA session sync
 (AGT-11) are built, and the HA lab failover with NAT session sync passed (2026-12-26); CGNAT at scale is left.
@@ -58,7 +58,7 @@ has not started.
 | FW-15 | Network access control and captive portal | doing | L | A real phone through the portal (the sandboxed unit and revocation checked on the lab, ADR-0169) |
 | DP-09 | VRRP with interface tracking | doing | S | Link-state tracking on DPDK NICs and VMware (lab) |
 | SEC-07 | Vulnerability disclosure policy, CVE monitoring SLA | doing | S | Owner's reporting address and PGP key; triage of the first findings (ClickHouse CVE-2026-111497) |
-| OS-09 | Cloud images (AWS, Azure, GCP) with cloud-init | todo | M | All; OPEN-Q11 (at GA or later) |
+| OS-09 | Cloud images (AWS, GCP; Azure later); own bootstrap, AF_XDP ports | doing | M | Real cloud runs need accounts; Azure; listings (owner) |
 | DOC-03 | Datasheet, whitepaper, positioning | todo | M | All; datasheet numbers need PERF-02 (hardware) |
 | IDS-10 | Optional Zeek sensor | doing | M | The sandboxed unit and the bundled package on an appliance; throughput (lab) |
 | CEN-10 | Central scale test (1,000 agents) | doing | M | Dedicated-hardware run, 200k flows/s ingest, with and without the JetStream buffer (ADR-0164; phase 3; not named in the plan) |
@@ -178,7 +178,6 @@ bought. These tasks have no path as written:
   signer (CEN-05).
 - Q12, Q13: HSMs and root officers.
 - Q7: IANA PEN, deferred. Affects DPI-05 and TEL-03.
-- Q11: cloud images (OS-09).
 - Q22: IEEE OUI listing (TEL-07).
 - Q21: public update server.
 - Q10: Spamhaus terms.

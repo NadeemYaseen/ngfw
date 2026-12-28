@@ -23,6 +23,79 @@ Update at the end of every working session. Newest entry first.
   unverified.
 - **Next:** see the newest log entry.
 
+## 2026-12-28: cloud images and first boot from cloud metadata, AF_XDP data ports (OS-09, ADR-0172)
+
+- **OS-09 is doing** (OPEN-Q11 answered by industry practice: cloud images from the main release).
+  - `gencore-agent cloud-answers` (new `agent/internal/cloudboot`, standard library only)
+    writes first boot's `install.conf` answers. Sources: a NoCloud seed (`cidata`), AWS
+    IMDSv2 or GCP metadata. It is not cloud-init.
+  - NICs are matched by MAC: device 0 is management (DHCP); 1 is the WAN (static, the
+    subnet's router as gateway); 2 is the LAN; 3 is the DMZ.
+  - Host name, NTP and user data come from the metadata. The instance ID is the first admin
+    password. Azure is refused with a message.
+  - `gencore-firstboot` runs it when the ESP has no answers.
+  - `export-image.sh --cloud` writes an AWS stream-optimised VMDK and a GCP tar.gz.
+- **AF_XDP data ports.** Debian's kernel has no vfio no-IOMMU mode, so a machine without an
+  IOMMU cannot use vfio-pci.
+  - `install.sh` has a new answer, `PORT_DRIVER=auto|dpdk|af_xdp`. With `auto`, a VM without
+    an IOMMU runs its ports on the kernel driver through VPP's af_xdp plugin. The ports come
+    from the kernel's names, a `vpp.service` drop-in readies the links (XDP off, link up,
+    kernel IPv6 off), and DPDK is off.
+  - Agent: port `"driver": "af_xdp"`, renderer kind `af_xdp`, read-back by device class, MTU
+    at most 1500 (`dataplane.xdp_mtu`). The af_xdp bindings are generated. SNMP now counts
+    AF_XDP and af_packet ports as physical; its af_packet device class name was wrong before.
+  - **VPP patch 0019 (af_xdp):** the queues are created before the interface is registered.
+    The stock plugin crashed VPP (SIGSEGV in `vnet_delete_hw_interface`) when a create failed,
+    for example on a busy socket or a second create on the same netdev, and its rollback
+    removed another device's XDP program.
+  - Verified out of tree: the plugin was built from v26.10 with 0019, against libxdp and
+    libbpf 1.5.5 built with `-fPIC` (Debian's `libbpf.a` is not PIC). A second create fails
+    cleanly and the first device keeps its program. `TestLiveAFXDP` passes four times in a
+    row: ping and TCP both ways, no drift, removal.
+  - That test turns off veth's TX checksum offload: XDP passes the kernel's partial
+    checksums on unchanged.
+  - Whole live suite with the patched af_xdp plugin loaded: 61 passed, 3 skipped (897 s).
+    TestLiveIPSBypass failed once: a cut-off run before had left 100 CGNAT test flows in gdpi,
+    and `show gdpi flows verbose` lists 100. It passed on a fresh VPP. The suite needs
+    `-timeout 35m`; Go's default 10 minutes cuts it off.
+- Docs: ADR-0172 (with §6 AF_XDP and alternatives), guide 2.2 and 3.8, the license register
+  (libxdp's embedded BPF programs declare GPL and run in the kernel), the patches README, the
+  release notes (New: cloud images; VMs without an IOMMU), the install.conf example,
+  OPEN-QUESTIONS, 03-tasks, 12-remaining-work.
+- **`os/test-image.sh --cloud` passes 37 of 37** (bundle `v0.0.2-359-g50959b9-dirty`, CI's VPP
+  packages without 0019).
+  - The product image boots as an EC2 instance under QEMU: DMI "Amazon EC2", no IOMMU, three
+    virtio NICs, and the fake IMDSv2.
+  - First boot takes its answers from the metadata (`answers=cloud`, now recorded in
+    `/var/lib/gencore-os/machine`): WAN 10.0.1.10/24 via 10.0.1.1, LAN 10.0.2.10/24, host
+    name, Amazon Time Sync, and the user data's IPS_MODE=off.
+  - Both data ports run AF_XDP on virtio_net with their addresses in VPP. Login with the
+    instance ID returns 200, and state, slot and agent survive a reboot.
+- **Two product-image defects found by the cloud image test** (both older than OS-09):
+  - The image build failed at ADR-0087's ID check. OS-10's `tpm2-tools` adds `tss` (100/101),
+    which moved unbound, Debian-snmp and _kea up by one, and OS-06's gencore-agent and
+    gencore-portal were not listed. `/usr/lib/gencore-os/ids` is updated: no GencoreOS image
+    has shipped (the site runs the 0.0.2 bundle on Debian), so no installed system changes IDs.
+  - With the agent unprivileged (OS-06 B4), `install.sh` ran `set-password` as root after
+    handing the state to gencore-agent. That created the key-encryption key directory as
+    root, and the agent could not start (`chmod .../keys: operation not permitted`). The
+    password is now set before the ownership step, and the state is re-owned after the
+    temporary password is cleared. Any fresh install with `AGENT_PRIVSEP=on` was affected
+    since 5b0e9da.
+- First boot waits up to 30 s for the management port's default route before writing the login
+  prompt's web UI address (falling back to the interface with a global IPv4 address). One
+  `--product` run found no route at that moment and left the prompt without it.
+- `os/test-image.sh --product` on the same image: 25 of 25 (DPDK ports through the vIOMMU).
+- The fake IMDS runs per connection through QEMU's `guestfwd=...-cmd:` (`fake-imds.py
+  --stdio`): a forwarded TCP target is connected once, at QEMU's start.
+- Open (OS-09): real AWS and GCP runs (need accounts), AF_XDP on ENA and gVNIC and its packet
+  rate, Azure (netvsc, ready report, VHD), marketplace listings (the owner's accounts).
+- CI for c68ca14: ci (docs job) and dataplane (Build VPP packages) failed. `tools/check-patches.sh`
+  refused 0017 and 0018's `[PATCH 1/2]` and `[PATCH 2/2]` subjects, and the dataplane image build
+  runs the same check (assumed the cause there; its log needs auth). Fixed in 50959b9; the
+  checker passes locally with VPP's MAINTAINERS. live, engines and security passed.
+- Next numbers: ADR 0173, VPP patch 0020, PostgreSQL migration 031, ClickHouse migration 021.
+
 ## 2026-12-28: IPv6 in queues and live rates (ADR-0170), IPv6 multi-WAN with NPTv6 (ADR-0171)
 
 - **DPI-02: IPv6 clients in queues and live rates** (ADR-0170, gdpi API 0.16.0, commit 1508ba4).

@@ -97,7 +97,10 @@ unverified until measured on your server):
 
 The data plane takes its ports over from Linux (vfio-pci), which needs an **IOMMU**. On a
 server that is VT-d or AMD-Vi in the BIOS. A virtual machine has none unless the hypervisor
-gives it one, and the installer stops with "this machine has no active IOMMU". Two ways:
+gives it one. Without one, the installer gives the ports to the data plane through **AF_XDP**,
+on Linux's own NIC driver, and warns "the data ports use AF_XDP". That works with any NIC whose
+Linux driver supports XDP, at a lower packet rate and with an MTU of at most 1500. For the full
+rate, give the VM an IOMMU in one of two ways:
 
 1. **PCI passthrough of the LAN and WAN cards (recommended).** The host gives the VM the
    physical ports; the VM's IOMMU comes with them and the data plane runs at the card's speed.
@@ -135,6 +138,11 @@ gives it one, and the installer stops with "this machine has no active IOMMU". T
 
 In both cases the VM needs **three network ports** (management, LAN, WAN), and the installer
 asks for one reboot to turn the IOMMU on in the VM's kernel.
+
+To choose yourself, set `PORT_DRIVER` in the answers: `dpdk` stops the installer when there
+is no IOMMU, rather than falling back; `af_xdp` uses AF_XDP even with one. `auto`, the
+default, falls back only on a virtual machine. A server without an IOMMU always stops, with
+the advice to enable it.
 
 ### 2.3 The three ports and their addresses
 
@@ -401,6 +409,16 @@ or set `CLICKHOUSE=local` in the answers to run it anyway.
 To give the answers in advance (addresses, admin password), put an `install.conf` (section 3.3)
 in the folder `gencore/` of the disk's first partition before the first start.
 
+On KVM, Proxmox or OpenStack you can give the answers as a **NoCloud seed** instead: a small
+disk or ISO labelled `cidata` with two files.
+
+- `user-data`: `install.conf` lines (section 3.3).
+- `meta-data`: `instance-id: <a name of 12 characters or more>` and, optionally,
+  `local-hostname: <name>`.
+
+Without `ADMIN_PASSWORD` in the user data, the admin password is the instance ID. Cloud-init's
+own formats (`#cloud-config`) are not read.
+
 The image is new in this release. It has been tested on KVM, and on VMware's virtual hardware
 (paravirtual SCSI, VMXNET3) as QEMU emulates it. It has not yet been tested on VMware ESXi itself.
 
@@ -464,6 +482,59 @@ that is on a server with several disks.
 
 The installer is new in this release. It has been tested in QEMU (UEFI, virtio). It has not yet
 been tested on physical servers.
+
+### 3.8 Alternative: public clouds (AWS, Google Cloud)
+
+The GencoreOS image also runs as a cloud instance. Build the cloud images with
+`os/export-image.sh --cloud`, or take them from your Gencore contact. Then import one:
+
+- **AWS:** upload `gencoreos-<version>-aws.vmdk` to S3.
+  - Import it: `aws ec2 import-snapshot`.
+  - Register the snapshot as an image: `aws ec2 register-image --boot-mode uefi
+    --ena-support --architecture x86_64 --root-device-name /dev/xvda`.
+- **Google Cloud:** upload `gencoreos-<version>-gcp.tar.gz` to Cloud Storage.
+  - Create the image: `gcloud compute images create`, with
+    `--guest-os-features=UEFI_COMPATIBLE,GVNIC,MULTI_IP_SUBNET`.
+
+Give the instance at least 4 vCPUs, 8 GB of memory (16 GB for the connection history) and
+**three network interfaces**, in this order: management, WAN, LAN. A fourth one becomes the DMZ.
+For example, an AWS c6i.xlarge or a Google n2-standard-4.
+
+- Each interface is in its own subnet. On Google Cloud, each one is in its own VPC network.
+- **AWS:** turn off the **source/destination check** on the WAN and LAN interfaces.
+- **Google Cloud:** create the instance with **IP forwarding** on.
+- Point the LAN subnets' route tables (AWS) or routes (Google Cloud) at the LAN interface.
+- Allow HTTPS (443) to the management interface only from your own addresses.
+
+On the first start the appliance reads its settings from the cloud's metadata:
+
+- the ports, matched by MAC address: management by DHCP, WAN and LAN with the private
+  addresses the cloud gave those interfaces;
+- the WAN's default route through the subnet's router;
+- the host name, and the cloud's time server;
+- your **user data**, if you gave any: `install.conf` lines (section 3.3), which win over the
+  values above. Use it for `ADMIN_PASSWORD`, `IPS_MODE`, `CLICKHOUSE` and the other settings.
+
+Without `ADMIN_PASSWORD` in the user data, **the admin password is the instance ID** (for
+example `i-0abc123def4567890`). Log in at `https://<management address>/` as `admin` and
+change it at once (section 4.3).
+
+If something is wrong, the instance's serial console shows the reason. Common reasons are
+fewer than three interfaces, and user data in cloud-init's format (`#cloud-config`, not read).
+Fix it and restart: the first start runs again.
+
+These clouds give instances no IOMMU, so the data ports use AF_XDP (section 2.2): the
+NICs stay on Linux's ENA or gVNIC driver and the data plane reads their queues directly. The MTU
+of the data ports is at most 1500, which is what these clouds use between subnets and to the
+Internet.
+
+Limits:
+
+- **Not tested on AWS or Google Cloud yet.** The first start has been tested on KVM with an
+  emulated EC2 metadata service and AF_XDP on virtio NICs; real instances and AF_XDP on ENA
+  and gVNIC have not, and the packet rate in the clouds has not been measured.
+- **Azure** is not supported yet: its network interfaces need a different driver.
+- Marketplace listings are not available.
 
 ## 4. First login and securing access
 

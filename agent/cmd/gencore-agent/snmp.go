@@ -28,7 +28,7 @@ func startSNMP(ctx context.Context, cfg agentcfg.Config, log *slog.Logger, store
 	ports := map[string]vpprender.Port{}
 	afPacket := map[string]bool{}
 	for name, p := range cfg.Dataplane.Ports {
-		ports[name] = vpprender.Port{Device: p.Device, Host: p.Host}
+		ports[name] = vpprender.Port{Device: p.Device, Host: p.Host, XDP: p.Driver == "af_xdp"}
 		if p.Host != "" {
 			afPacket[p.Host] = true
 		}

@@ -68,11 +68,19 @@ if [ -e /usr/lib/systemd/system/gencore-firstboot.service ]; then
   fi
   # VPP restarts when the agent applies the machine's layout after first boot: wait for its
   # CLI and the ports rather than asking once.
+  # DPDK names its ports lan/wan/dmz; an AF_XDP port (ADR-0172) is <kernel interface>/<n>, which
+  # the agent creates: map it back to its role from agent.json.
+  ports=$(python3 -c 'import json; p = json.load(open("/etc/gencore/agent.json"))["dataplane"]["ports"]
+for n, v in p.items(): print(n, v.get("host") or n)' 2>/dev/null)
+  vpp_ports() {
+    timeout 5 vppctl show interface 2>/dev/null | awk -v m="$ports" 'BEGIN { k = split(m, a, "\n"); for (i = 1; i <= k; i++) { split(a[i], f, " "); role[f[2]] = f[1] } }
+      { n = $1; sub(/\/[0-9]+$/, "", n); if (n in role && ($1 == n || role[n] != n)) print role[n], $3 }'
+  }
   for _ in $(seq 45); do
-    timeout 5 vppctl show interface 2>/dev/null | grep -qE '^(lan|wan) ' && break
+    [ "$(vpp_ports | grep -cE '^(lan|wan) up$')" = 2 ] && break
     sleep 2
   done
-  vppctl show interface 2>/dev/null | awk '$1 ~ /^(lan|wan|dmz)$/ {print "SELFTEST vpp port " $1 " " $3}'
+  vpp_ports | sed 's/^/SELFTEST vpp port /'
   timeout 10 vppctl show interface 2>&1 | head -12 | sed 's/^/SELFTEST vppif| /'
   journalctl -b -u vpp -o short-monotonic --no-pager | grep -E 'Started|Stopped|Stopping' | sed 's/^/SELFTEST vppunit| /'
   timeout 10 vppctl show hardware-interfaces brief 2>&1 | head -8 | sed 's/^/SELFTEST vpphw| /'
@@ -81,6 +89,22 @@ if [ -e /usr/lib/systemd/system/gencore-firstboot.service ]; then
   r "readyz $(curl -s http://127.0.0.1:9090/readyz | tr -d '\n' | cut -c1-300)"
   r "setup $(curl -sk https://127.0.0.1/api/v1/auth/setup | tr -d '\n')"
   r "answers on ESP: $(ls /efi/gencore/ /boot/gencore/ 2>/dev/null | tr '\n' ' ')"
+  # A cloud machine (ADR-0172; test-image.sh --cloud emulates EC2): the answers first boot
+  # derived from the metadata, the LAN's address in VPP, and a login with the instance ID.
+  if [ "$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null)" = "Amazon EC2" ]; then
+    # First boot records where its answers came from (it restarts the machine before this runs).
+    grep '^answers=' /var/lib/gencore-os/machine 2>&1 | sed 's/^/SELFTEST cloud fb /'
+    grep -E '^(HOSTNAME_FW|WAN_ADDRESS|WAN_GATEWAY|LAN_ADDRESS|NTP_SERVERS|IPS_MODE)=' /etc/gencore/install.conf | sed 's/^/SELFTEST cloud conf /'
+    timeout 10 vppctl show interface address 2>&1 | sed -n 's/^ *L3 /SELFTEST cloud vpp addr /p'
+    # No IOMMU: the data ports run AF_XDP on the kernel's virtio_net/ENA/gVNIC (ADR-0172).
+    python3 -c 'import json; p = json.load(open("/etc/gencore/agent.json"))["dataplane"]["ports"]
+for n, v in sorted(p.items()): print("SELFTEST cloud port", n, v.get("driver", "dpdk"), v.get("host", ""))' 2>&1
+    tok=$(curl -s -X PUT -H 'X-aws-ec2-metadata-token-ttl-seconds: 60' http://169.254.169.254/latest/api/token)
+    iid=$(curl -s -H "X-aws-ec2-metadata-token: $tok" http://169.254.169.254/latest/meta-data/instance-id)
+    code=$(curl -sk -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
+      -d "{\"username\":\"admin\",\"password\":\"$iid\"}" https://127.0.0.1/api/v1/auth/login)
+    r "cloud login with the instance ID ${iid:-?}: $code"
+  fi
   r "cmdline file: $(cat /efi/gencore/cmdline /boot/gencore/cmdline 2>/dev/null)"
   r "issue: $(cat /run/issue.d/50-gencore.issue 2>/dev/null | tr -s '\n ' ' ')"
   r "issue file: $(cat /etc/issue.d/50-gencore.issue 2>/dev/null | tr -s '\n ' ' ')"

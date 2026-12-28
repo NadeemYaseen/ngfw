@@ -13,8 +13,9 @@ import (
 	"github.com/gencore/ngfw/pkg/appconfig"
 )
 
-// physicalDev are VPP device types with a connector.
-var physicalDev = []string{"dpdk", "af_packet", "vmxnet3", "avf", "rdma", "virtio", "af_xdp"}
+// physicalDev are VPP device types with a connector, lower-cased (VPP's device class names:
+// "af-packet", "AF_XDP interface").
+var physicalDev = []string{"dpdk", "af-packet", "vmxnet3", "avf", "rdma", "virtio", "af_xdp interface"}
 
 // DataplaneRows turns VPP's interfaces and counters into IF-MIB rows (ADR-0080 §3): interfaces
 // the renderer owns under their configuration names, bond members under their port names.

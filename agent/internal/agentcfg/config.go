@@ -154,6 +154,9 @@ type Renderers struct {
 type DataplanePort struct {
 	Device string `json:"device,omitempty"`
 	Host   string `json:"host,omitempty"`
+	// Driver is how VPP takes a host port: af_packet (default; VMs, lab) or af_xdp (machines
+	// without an IOMMU, such as cloud instances: ADR-0172).
+	Driver string `json:"driver,omitempty"`
 }
 
 // Dataplane controls the VPP renderer (AGT-03, ADR-0026).
@@ -470,6 +473,12 @@ func (c *Config) Validate() error {
 	for name, p := range c.Dataplane.Ports {
 		if p.Device != "" && p.Host != "" {
 			errs = append(errs, fmt.Errorf("dataplane.ports.%s: set device or host, not both", name))
+		}
+		switch {
+		case p.Driver != "" && p.Driver != "af_packet" && p.Driver != "af_xdp":
+			errs = append(errs, fmt.Errorf("dataplane.ports.%s: driver must be af_packet or af_xdp, got %q", name, p.Driver))
+		case p.Driver != "" && p.Host == "":
+			errs = append(errs, fmt.Errorf("dataplane.ports.%s: driver applies to a host port", name))
 		}
 	}
 	if !c.API.Disabled {

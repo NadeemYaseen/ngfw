@@ -147,6 +147,8 @@ func run(args []string, stdout, stderr *os.File) int {
 			return runVerifyBundle(args[1:], stdout, stderr)
 		case "support-bundle":
 			return runSupportBundle(args[1:], stdout, stderr)
+		case "cloud-answers":
+			return runCloudAnswers(args[1:], stdout, stderr)
 		}
 	}
 	fs := flag.NewFlagSet("gencore-agent", flag.ContinueOnError)
@@ -1399,7 +1401,7 @@ type dataplaneLink struct {
 func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager, checks *health.Registry, reg prometheus.Registerer, bus *events.Bus, idsRestarted, zeekTAPCreated func(), logins *radius.Table, directory *ldapdir.Directory, sessions *pppoe.Watcher, pppoeSrv *pppoeServerLink) *dataplaneLink {
 	ports := map[string]vpprender.Port{}
 	for name, p := range cfg.Dataplane.Ports {
-		ports[name] = vpprender.Port{Device: p.Device, Host: p.Host}
+		ports[name] = vpprender.Port{Device: p.Device, Host: p.Host, XDP: p.Driver == "af_xdp"}
 	}
 	current := &atomic.Pointer[vpprender.GoVPP]{}
 	cgnatRecord := &atomic.Pointer[func(bool, policy.CGNATMapping)]{}

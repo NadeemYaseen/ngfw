@@ -2,6 +2,10 @@
 # build fails when /etc/passwd or /etc/group differ: their files on the data partition outlive
 # the slot, so an ID never changes between releases. A new package's user is added here with an
 # ID no earlier release used for another name. Format: user|group <name> <id>.
+# 2026-12-28: tss (tpm2-tools, OS-10) took 100/101 and moved unbound, Debian-snmp and _kea up by
+# one; gencore-agent and gencore-portal (OS-06) added. No GencoreOS image had shipped yet.
+group Debian-snmp 103
+group _kea 104
 group adm 4
 group audio 29
 group backup 34
@@ -11,7 +15,6 @@ group clickhouse 995
 group clock 990
 group crontab 997
 group daemon 1
-group Debian-snmp 102
 group dialout 20
 group dip 30
 group disk 6
@@ -20,9 +23,10 @@ group floppy 25
 group frr 986
 group frrvty 985
 group games 60
+group gencore-agent 983
+group gencore-portal 984
 group input 992
 group irc 39
-group _kea 103
 group kmem 15
 group kvm 989
 group list 38
@@ -49,8 +53,9 @@ group systemd-network 998
 group systemd-resolve 987
 group systemd-timesync 994
 group tape 26
+group tss 101
 group tty 5
-group unbound 101
+group unbound 102
 group users 100
 group utmp 43
 group uucp 10
@@ -58,16 +63,17 @@ group video 44
 group voice 22
 group vpp 996
 group www-data 33
+user Debian-snmp 102
 user _apt 42
+user _kea 103
 user backup 34
 user bin 2
-user daemon 1
-user Debian-snmp 101
 user clickhouse 997
+user daemon 1
 user frr 999
 user games 5
+user gencore-agent 996
 user irc 39
-user _kea 102
 user list 38
 user lp 7
 user mail 8
@@ -82,6 +88,7 @@ user sys 3
 user systemd-network 998
 user systemd-resolve 987
 user systemd-timesync 994
-user unbound 100
+user tss 100
+user unbound 101
 user uucp 10
 user www-data 33

@@ -19,12 +19,18 @@
 # 16 GB disk of the --product VM (8 GB of memory), then run the --product boots from that disk:
 # test-image.sh --iso <gencoreos-<version>.iso> [work dir]
 # --vmware: the OVA's hardware (paravirtual SCSI disk, VMXNET3 NICs) instead of virtio.
+# --cloud: the --product boots as an EC2 instance (ADR-0172): DMI vendor "Amazon EC2", no
+# IOMMU (data ports on AF_XDP), and a fake IMDSv2 (os/fake-imds.py) on 169.254.169.254 through
+# the management NIC. First boot must take the ports by MAC and the WAN and LAN addresses from
+# the metadata, the user data's IPS_MODE, and the instance ID as the admin password.
 # Runs QEMU from the build container (gencore-os-build), with KVM when /dev/kvm exists.
 set -euo pipefail
 mode=dev
 vmware=0
+cloud=0
 case "${1:-}" in --vmware) vmware=1; shift ;; esac
-case "${1:-}" in --product) mode=product; shift ;; --ab) mode=ab; shift ;; --iso) mode=iso; shift ;; esac
+case "${1:-}" in --product) mode=product; shift ;; --ab) mode=ab; shift ;; --iso) mode=iso; shift ;;
+  --cloud) mode=product; cloud=1; shift ;; esac
 vm="-m 2048 -smp 2 -nic user,model=virtio-net-pci"
 disk="-drive file=/w/disk.raw,format=raw,if=virtio"
 nic() { echo "-device pcie-root-port,id=rp$1,chassis=$1 -netdev user,id=n$1 -device virtio-net-pci,netdev=n$1,bus=rp$1,iommu_platform=on,ats=on"; }
@@ -44,12 +50,25 @@ if [ $mode = product ] || [ $mode = iso ]; then
   # --iso: room for the ClickHouse the test's answers ask for (ADR-0087).
   [ $mode = iso ] && vm=${vm/-m 5120/-m 8192}
 fi
+imds=
+if [ $cloud = 1 ]; then
+  # EC2-like: no virtual IOMMU; the NICs' MACs and subnets as os/fake-imds.py has them. The
+  # management network is 169.254.169.0/24, so QEMU can forward the metadata address.
+  vm="-m 5120 -smp 4 -smbios type=1,manufacturer=Amazon\\ EC2,product=c6i.xlarge"
+  vm="$vm -netdev user,id=n1,net=169.254.169.0/24,host=169.254.169.2,dns=169.254.169.3,dhcpstart=169.254.169.15,guestfwd=tcp:169.254.169.254:80-cmd:/w/imds.sh"
+  vm="$vm -netdev user,id=n2,net=10.0.1.0/24,host=10.0.1.1 -netdev user,id=n3,net=10.0.2.0/24,host=10.0.2.2"
+  for i in 1 2 3; do vm="$vm -device virtio-net-pci,netdev=n$i,mac=52:54:00:c1:00:0$((i - 1))"; done
+  # QEMU runs the service once per guest connection on its stdin/stdout (a single forwarded
+  # TCP connection would carry one request only).
+  imds="printf '#!/bin/sh\nexec python3 /w/fake-imds.py --stdio 2>>/w/imds.log\n' >/w/imds.sh && chmod +x /w/imds.sh"
+fi
 img=$(realpath "${1:?usage: test-image.sh [--product|--ab] <gencoreos-ab.raw> [bundle] [work dir]}")
 bundle=
 if [ $mode = ab ]; then bundle=$(realpath "${2:?--ab needs the bundle}"); shift; fi
 work=$(realpath "${2:-$(dirname "$img")/test}")
 mkdir -p "$work"
-rm -f "$work"/boot*.log
+rm -f "$work"/boot*.log "$work/imds.log"
+[ $cloud = 1 ] && cp "$(dirname "$0")/fake-imds.py" "$work/"
 if [ $mode = iso ]; then
   # An empty disk; the ISO is the CD.
   rm -f "$work/disk.raw"
@@ -75,6 +94,7 @@ plan() { printf '%s\n' "$*" >"$work/plan" && docker run --rm -v "$work:/w" --ent
 power_on() {
   docker run --rm "${kvm[@]}" -v "$work:/w" --entrypoint sh gencore-os-build -c '
     [ -s /w/vars.fd ] || cp /usr/share/OVMF/OVMF_VARS_4M.fd /w/vars.fd
+    '"$imds"'
     timeout 1200 qemu-system-x86_64 -machine q35 '"${kvm:+-enable-kvm -cpu host}"' '"$vm"' -nographic -no-reboot \
       -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
       -drive if=pflash,format=raw,file=/w/vars.fd \
@@ -168,7 +188,23 @@ if [ $mode = product ]; then
   check boot1 "SELFTEST vpp port wan up" "WAN port in VPP"
   check boot1 "SELFTEST vpp port lan up" "LAN port in VPP"
   check boot1 'SELFTEST readyz .*"status":"ready"' "agent ready"
-  check boot1 'SELFTEST setup .*"required": *true' "admin password left to the setup page"
+  if [ $cloud = 1 ]; then
+    check boot1 "SELFTEST cloud fb answers=cloud" "answers from the EC2 metadata"
+    check boot1 "SELFTEST cloud conf WAN_ADDRESS='\?10.0.1.10/24'\?" "WAN address from the metadata"
+    check boot1 "SELFTEST cloud conf WAN_GATEWAY='\?10.0.1.1'\?" "WAN gateway: the subnet's router"
+    check boot1 "SELFTEST cloud conf LAN_ADDRESS='\?10.0.2.10/24'\?" "LAN address from the metadata"
+    check boot1 "SELFTEST cloud conf HOSTNAME_FW='\?ip-10-0-1-10'\?" "host name from the metadata"
+    check boot1 "SELFTEST cloud conf NTP_SERVERS='\?169.254.169.123'\?" "Amazon Time Sync"
+    check boot1 "SELFTEST cloud conf IPS_MODE='\?off'\?" "user data's answer"
+    check boot1 "SELFTEST cloud vpp addr 10.0.2.10/24" "LAN address in VPP"
+    check boot1 "SELFTEST cloud vpp addr 10.0.1.10/24" "WAN address in VPP"
+    check boot1 "SELFTEST cloud port wan af_xdp " "WAN port on AF_XDP (no IOMMU)"
+    check boot1 "SELFTEST cloud port lan af_xdp " "LAN port on AF_XDP"
+    check boot1 'SELFTEST setup .*"required": *false' "admin password set (no open setup page)"
+    check boot1 "SELFTEST cloud login with the instance ID i-0gencoretest0001: 200" "login with the instance ID"
+  else
+    check boot1 'SELFTEST setup .*"required": *true' "admin password left to the setup page"
+  fi
   check boot1 "SELFTEST cmdline file: .*isolcpus=" "isolation arguments recorded on the ESP"
   check boot1 "SELFTEST cmdline .*isolcpus=" "isolation arguments applied by GRUB"
   check boot1 "SELFTEST cmdline .*intel_iommu=on iommu=pt" "IOMMU on from the slot's command line"

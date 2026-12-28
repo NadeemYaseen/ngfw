@@ -33,6 +33,8 @@ type Port struct {
 	Device string `json:"device,omitempty"`
 	// Host makes the renderer create an af_packet interface on this kernel interface (VMs, lab).
 	Host string `json:"host,omitempty"`
+	// XDP takes Host with AF_XDP instead of af_packet (machines without an IOMMU, ADR-0172).
+	XDP bool `json:"xdp,omitempty"`
 }
 
 // Kind is how an interface comes to exist in VPP.
@@ -43,6 +45,9 @@ const (
 	KindDevice Kind = "device"
 	// KindAFPacket is a host interface the renderer creates.
 	KindAFPacket Kind = "af_packet"
+	// KindAFXDP is a host interface the renderer creates with AF_XDP (ADR-0172): the data port
+	// of a machine without an IOMMU (cloud instances), on the kernel's own driver.
+	KindAFXDP Kind = "af_xdp"
 	// KindVLAN is an 802.1Q sub-interface of another owned interface.
 	KindVLAN Kind = "vlan"
 	// KindWireGuard is a WireGuard tunnel interface (DP-07, ADR-0040).

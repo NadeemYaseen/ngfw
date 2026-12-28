@@ -720,6 +720,16 @@ Built on master after the next release's content was frozen; it ships once it is
   - the theme button now says which theme it switches to ("Light theme", "Dark theme");
   - the memory and disk meters on the System overview have names for screen readers;
   - tables wider than the window can be scrolled with the keyboard.
+- **Cloud images for AWS and Google Cloud** (guide 3.8). One disk image is exported for both:
+  a VMDK to import as an AMI, and a tar.gz to create a Compute Engine image. On its first start
+  the firewall reads its settings from the cloud's metadata: the WAN and LAN addresses from the
+  instance's network interfaces, the host name, the time server, and your answers from the
+  user data. The first admin password is the instance ID unless the user data sets one.
+  Not yet tested on real AWS or Google Cloud instances; Azure is not supported yet.
+- **Virtual machines without an IOMMU** (guide 2.2): the installer no longer stops. The data
+  ports run on Linux's own NIC driver through AF_XDP, at a lower packet rate and with an MTU of
+  at most 1500. `PORT_DRIVER=dpdk` in the answers keeps the old behaviour. Machines with an
+  IOMMU, such as your VMware VM, keep running as before.
 
 ## 0.0.2 (December 2026)
 

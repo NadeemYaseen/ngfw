@@ -10,7 +10,8 @@ resolved, so the list has gaps.
 8. **Data residency / cloud**: will Central be offered as Gencore-hosted SaaS later? Affects multi-tenancy design in Phase 2.
 9. **Certification ambitions**: ICSA / Common Criteria within 2 years? Drives logging/crypto design cost.
 10. **Spamhaus and other feeds with custom terms**: accept exclusion, or will Gencore negotiate? Currently excluded.
-11. **Virtual appliance images for public clouds** at GA or later?
+11. ~~**Virtual appliance images for public clouds** at GA or later?~~ Answered 2026-12-28
+    (see Resolved).
 12. **Signing HSMs** (ADR-0019): approve buying release-signing hardware: Nitrokey HSM 2
     (open hardware) or YubiHSM 2, about four units for three root officers and the signing
     service. This is hardware, not software licensing; development uses SoftHSM2 until then.
@@ -42,6 +43,14 @@ resolved, so the list has gaps.
       placeholders in `docs/plan/13-support-processes.md` §2.
 
 ## Resolved
+
+- 2026-12-28: Q11 cloud images: built now and supported from the next release, as FortiGate,
+  Palo Alto and pfSense Plus ship cloud images from their main releases. One GencoreOS disk is
+  exported for AWS (stream-optimised VMDK) and Google Cloud (tar.gz). First boot reads its
+  answers from the cloud's metadata or a NoCloud seed with our own bootstrap, not cloud-init.
+  Data ports without an IOMMU use AF_XDP (ADR-0172). Azure and marketplace listings wait: Azure
+  needs a different NIC path, and listings need the owner's cloud accounts. (Claude, by
+  industry practice)
 
 - 2026-12-27: Q22 IEEE OUI listing: yes. IEEE asserts no copyright in the OUI public listing
   and does not restrict its distribution. It asks users to take the list from IEEE and refresh

@@ -18,7 +18,7 @@ func TestDataplaneRows(t *testing.T) {
 		{SwIfIndex: 3, VPPName: "BondEthernet0.10", Name: "bond0.10", DevType: "bond", SubID: 10, MTU: 1500},
 		{SwIfIndex: 4, VPPName: "loop0", Name: "br0", DevType: "Loopback"},
 		{SwIfIndex: 5, VPPName: "tap4096", DevType: "virtio"},
-		{SwIfIndex: 6, VPPName: "host-ens5", Name: "wan0", DevType: "af_packet"},
+		{SwIfIndex: 6, VPPName: "host-ens5", Name: "wan0", DevType: "af-packet"},
 		{SwIfIndex: 7, VPPName: "wg0", Name: "wg0", DevType: "wireguard"},
 	}
 	ctrs := []vppconn.InterfaceCounter{{Index: 1, RxBytes: 100, RxPackets: 2, TxBytes: 50, TxPackets: 1, RxNoBuf: 3, RxMiss: 4, Drops: 99}}

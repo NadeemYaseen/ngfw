@@ -1,13 +1,24 @@
 #!/usr/bin/env bash
 # Export the GencoreOS disk image as virtual machines (OS-04, ADR-0081 §7):
 #
-#   os/export-image.sh <gencoreos-ab.raw> <version> [output dir]
+#   os/export-image.sh [--cloud] <gencoreos-ab.raw> <version> [output dir]
 #
 # Writes gencoreos-<version>.qcow2 (KVM, Proxmox) and gencoreos-<version>.ova (VMware ESXi and
 # vCenter: hardware version 14, EFI, virtual IOMMU on, 4 vCPUs, 8 GB, three VMXNET3 NICs for
 # management, WAN and LAN, a 64 GB thin disk on a paravirtual SCSI controller). Both disks are
 # 64 GB; first boot grows the data partition to fill them. Runs qemu-img in the build container.
+#
+# --cloud also writes the public-cloud images of the same disk (OS-09, ADR-0172 §4):
+#   gencoreos-<version>-aws.vmdk    stream-optimised, for aws ec2 import-snapshot, then
+#                                   register-image --boot-mode uefi --ena-support
+#   gencoreos-<version>-gcp.tar.gz  disk.raw in a sparse GNU tar, for gcloud compute images create
+#                                   --guest-os-features=UEFI_COMPATIBLE,GVNIC,MULTI_IP_SUBNET
 set -euo pipefail
+cloud=0
+if [ "${1:-}" = --cloud ]; then
+  cloud=1
+  shift
+fi
 img=$(realpath "${1:?usage: export-image.sh <gencoreos-ab.raw> <version> [output dir]}")
 version=${2:?version}
 out=$(mkdir -p "${3:-$(dirname "$img")}" && cd "${3:-$(dirname "$img")}" && pwd)
@@ -23,7 +34,12 @@ truncate -s ${disk_gb}G "$work/disk.raw"
 docker run --rm -v "$work:/w" -v "$out:/o" --entrypoint sh "$(os_build_image)" -c "
   set -e
   qemu-img convert -c -O qcow2 /w/disk.raw /o/$name.qcow2
-  qemu-img convert -O vmdk -o subformat=streamOptimized,adapter_type=lsilogic /w/disk.raw /w/$name-disk1.vmdk"
+  qemu-img convert -O vmdk -o subformat=streamOptimized,adapter_type=lsilogic /w/disk.raw /w/$name-disk1.vmdk
+  if [ $cloud = 1 ]; then
+    qemu-img convert -O vmdk -o subformat=streamOptimized /w/disk.raw /o/$name-aws.vmdk
+    # GCE wants a file named disk.raw, its size a whole number of GiB, in an old-GNU tar.
+    tar --format=oldgnu -S -C /w -czf /o/$name-gcp.tar.gz disk.raw
+  fi"
 rm -f "$work/disk.raw"
 
 vmdk_size=$(stat -c %s "$work/$name-disk1.vmdk")
@@ -126,3 +142,6 @@ EOF
 )
 rm -rf "$work"
 ls -la "$out/$name.qcow2" "$out/$name.ova"
+if [ $cloud = 1 ]; then
+  ls -la "$out/$name-aws.vmdk" "$out/$name-gcp.tar.gz"
+fi

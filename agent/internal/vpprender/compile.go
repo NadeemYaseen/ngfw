@@ -169,6 +169,13 @@ func CompileWith(cfg *appconfig.Config, ports map[string]Port, o CompileOptions)
 		case port.Host != "" && port.Device != "":
 			probs = append(probs, problem(path, "dataplane.bad_port", "port for %s sets both device and host", ifc.Name))
 			continue
+		case port.Host != "" && port.XDP:
+			i.Kind, i.Port = KindAFXDP, port.Host
+			// One VPP buffer per frame (data-size 2048, ADR-0172): no jumbo frames.
+			if i.MTU > maxXDPMTU {
+				probs = append(probs, problem(path+"/mtu", "dataplane.xdp_mtu", "interface %s is an AF_XDP port (a machine without an IOMMU): its MTU can be at most %d", ifc.Name, maxXDPMTU))
+				continue
+			}
 		case port.Host != "":
 			i.Kind, i.Port = KindAFPacket, port.Host
 		default:

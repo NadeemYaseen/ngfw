@@ -1,0 +1,137 @@
+From d97775f1c50aec5c7f1b82be2d2f95f0e73d31da Mon Sep 17 00:00:00 2001
+From: Gencore <dev@invalid>
+Date: Mon, 28 Dec 2026 05:30:00 +0000
+Subject: [PATCH] af_xdp: create the queues before the interface; keep another
+ device's program on failure
+
+Type: fix
+
+When an AF_XDP queue cannot be created (its socket is busy: another
+device holds that queue, or the kernel has not yet released the socket
+of a device just deleted; or the driver refuses XDP), af_xdp_create_if
+rolled back with af_xdp_delete_if, deleting an interface it had
+registered in the same barrier. With worker threads, VPP then crashed
+in vnet_delete_hw_interface (SIGSEGV), so a failed create took the data
+plane down. The sockets and umems are now created before the interface
+is registered; a fatal queue failure deletes them, frees the device and
+returns the error, with no interface to delete.
+
+The rollback also removed the interface's XDP program even when it
+belonged to another device on the same netdev (a second create on an
+interface already in use), cutting that device off. The program is now
+removed only if this create attached it.
+
+Change-Id: I0000000000000000000000000000000000000019
+Signed-off-by: Gencore <dev@invalid>
+---
+ src/plugins/af_xdp/device.c | 64 +++++++++++++++++++++++++------------
+ 1 file changed, 44 insertions(+), 20 deletions(-)
+
+diff --git a/src/plugins/af_xdp/device.c b/src/plugins/af_xdp/device.c
+index 6b90364..be48513 100644
+--- a/src/plugins/af_xdp/device.c
++++ b/src/plugins/af_xdp/device.c
+@@ -802,6 +802,7 @@ af_xdp_create_if (vlib_main_t *vm, af_xdp_create_if_args_t *args)
+   int rxq_num, txq_num, q_num;
+   int ns_fds[2];
+   int i, ret;
++  u32 prog_before = 0;
+ 
+   clib_memset (reuse_mac, 0, sizeof (reuse_mac));
+ 
+@@ -953,20 +954,14 @@ af_xdp_create_if (vlib_main_t *vm, af_xdp_create_if_args_t *args)
+   else
+     ethernet_mac_address_generate (ad->hwaddr);
+ 
+-  /* create interface */
+-  eir.dev_class_index = af_xdp_device_class.index;
+-  eir.dev_instance = ad->dev_instance;
+-  eir.address = ad->hwaddr;
+-  eir.cb.flag_change = af_xdp_flag_change;
+-  eir.cb.set_max_frame_size = af_xdp_set_max_frame_size;
+-  ad->hw_if_index = vnet_eth_register_interface (vnm, &eir);
+-
+-  sw = vnet_get_hw_sw_interface (vnm, ad->hw_if_index);
+-  args->sw_if_index = ad->sw_if_index = sw->sw_if_index;
+-
+-  vnet_hw_if_set_caps (vnm, ad->hw_if_index, VNET_HW_IF_CAP_INT_MODE);
+-
+-  vnet_hw_if_set_input_node (vnm, ad->hw_if_index, af_xdp_input_node.index);
++  /* Create the queues (sockets) before the interface: a queue that fails
++   * then leaves no interface to delete. Deleting an interface registered
++   * in the same barrier crashes VPP when it has workers (their runtime of
++   * the new output node does not exist yet). */
++  /* A program already on the interface (another device's) stays if this
++   * create fails. */
++  if (!ad->xdp_prog && bpf_xdp_query_id (ad->linux_ifindex, 0, &prog_before))
++    prog_before = 0;
+ 
+   q_num = clib_max (rxq_num, txq_num);
+   ad->rxq_num = rxq_num;
+@@ -1001,11 +996,7 @@ af_xdp_create_if (vlib_main_t *vm, af_xdp_create_if_args_t *args)
+ 	  ad->txq_num = clib_min (i, txq_num);
+ 
+ 	  if (i == 0 || (i < rxq_num && AF_XDP_NUM_RX_QUEUES_ALL != args->rxq_num))
+-	    {
+-	      ad->rxq_num = ad->txq_num = 0;
+-	      goto err2; /* failed creating requested rxq: fatal error, bailing
+-			    out */
+-	    }
++	    goto err_queues; /* failed creating requested rxq: fatal error, bailing out */
+ 
+ 	  args->rv = 0;
+ 	  clib_error_free (args->error);
+@@ -1017,9 +1008,24 @@ af_xdp_create_if (vlib_main_t *vm, af_xdp_create_if_args_t *args)
+     {
+       args->rv = VNET_API_ERROR_SYSCALL_ERROR_10;
+       args->error = clib_error_return (0, "exit netns failed");
+-      goto err2;
++      goto err_queues;
+     }
+ 
++  /* create interface */
++  eir.dev_class_index = af_xdp_device_class.index;
++  eir.dev_instance = ad->dev_instance;
++  eir.address = ad->hwaddr;
++  eir.cb.flag_change = af_xdp_flag_change;
++  eir.cb.set_max_frame_size = af_xdp_set_max_frame_size;
++  ad->hw_if_index = vnet_eth_register_interface (vnm, &eir);
++
++  sw = vnet_get_hw_sw_interface (vnm, ad->hw_if_index);
++  args->sw_if_index = ad->sw_if_index = sw->sw_if_index;
++
++  vnet_hw_if_set_caps (vnm, ad->hw_if_index, VNET_HW_IF_CAP_INT_MODE);
++
++  vnet_hw_if_set_input_node (vnm, ad->hw_if_index, af_xdp_input_node.index);
++
+   args->error = af_xdp_finalize_queues (vnm, ad, tm->n_vlib_mains);
+   if (args->error)
+     {
+@@ -1037,6 +1043,24 @@ af_xdp_create_if (vlib_main_t *vm, af_xdp_create_if_args_t *args)
+ 
+   return;
+ 
++err_queues:
++  {
++    struct xsk_socket **xsk;
++    struct xsk_umem **umem;
++    vec_foreach (xsk, ad->xsk)
++      if (*xsk)
++	xsk_socket__delete (*xsk);
++    vec_foreach (umem, ad->umem)
++      if (*umem)
++	xsk_umem__delete (*umem);
++    vec_set_len (ad->xsk, 0);
++    vec_set_len (ad->umem, 0);
++    if ((ad->xdp_prog || !prog_before) && af_xdp_remove_program (ad))
++      af_xdp_log (VLIB_LOG_LEVEL_ERR, ad, "failed to remove the XDP program after a failed create");
++    af_xdp_free_device (ad);
++    goto err1;
++  }
++
+ err2:
+   ret = af_xdp_delete_if (vm, ad);
+   if (ret)
+-- 
+2.43.0
+
