@@ -8,7 +8,8 @@ DPDK_VERSION=26.07
 # nDPI: 6.0's LGPL core (DPI-11, ADR-0137). dataplane/ndpi/prepare.sh audits the tree and removes
 # the TLS/QUIC/DNS/DHCP dissectors, which 6.x puts under ntop's dual licence (commercial for
 # for-profit use); gdpi classifies those protocols from Gencore's extractors (ADR-0128). The build
-# checks out NDPI_TAG and fails unless it is NDPI_COMMIT.
+# checks out NDPI_TAG and fails unless it is NDPI_COMMIT. It also fails unless libndpi's ABI equals
+# dataplane/ndpi/abi/libndpi.abi: a new pin records a new baseline (dataplane/ndpi/abi-check.sh).
 NDPI_TAG=6.0
 NDPI_COMMIT=1a5293396337f9a72dfee1fa070b2c4b0a0a3aaf
 NDPI_REPO=https://github.com/ntop/nDPI

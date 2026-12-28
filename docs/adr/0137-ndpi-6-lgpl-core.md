@@ -216,3 +216,22 @@ ADR-0142 adds the follow-up that the `loss-cert` and `loss-dtls-app` rows above 
 reads the server's certificate under TLS 1.2 and older, and parses DTLS hellos and
 certificates. 77 of those 86 flows match nDPI 5.0 again, and parity rises to 97.6%. The other 9
 were not certificate cases and are listed under their real reasons in `appid_expected.tsv`.
+
+## Addendum 2026-12-28: ABI check (DPI-01)
+
+The plugin build compares the built libndpi's ABI with a baseline recorded for the pin,
+`dataplane/ndpi/abi/libndpi.abi` (`dataplane/ndpi/abi-check.sh`). The tool is libabigail
+(Debian's abigail-tools, Apache-2.0 WITH LLVM-exception, build container only). `abidw` reads
+the library's DWARF, limited to nDPI's public headers and without source locations, so the
+same source gives the same file. `abidiff` compares it with the baseline.
+
+- Any difference fails the build, compatible ones too. The report names each added, removed or
+  changed function, variable and type. gdpi links libndpi dynamically, and its package depends
+  on the libndpi built with it, so a pin change is the moment to read it: the struct layouts
+  gdpi uses and the SONAME.
+- The reviewer then records the new baseline from the same build: `NDPI_ABI_UPDATE=1
+  dataplane/scripts/build-plugins.sh <VPP .debs>` writes `dataplane/out/libndpi.abi` without
+  comparing. CI uploads it as the `libndpi-abi` artifact.
+- Checked locally: the build of the current pin equals its baseline (1,734 ELF symbols). With
+  one function removed from a copy of the baseline, the build failed and reported "1 Added
+  function ... ndpi_get_proto_name". The CI build has not run the step yet.

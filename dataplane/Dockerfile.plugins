@@ -6,10 +6,11 @@ FROM debian:trixie AS build
 ARG NDPI_TAG
 ARG NDPI_COMMIT
 ARG NDPI_REPO
+ARG NDPI_ABI_UPDATE=0
 ARG GENCORE_REV=1
 RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential cmake ninja-build pkg-config autoconf automake libtool git ca-certificates \
-      python3 python3-ply libpcap-dev libssl-dev \
+      python3 python3-ply libpcap-dev libssl-dev abigail-tools \
  && rm -rf /var/lib/apt/lists/*
 # VPP headers, cmake package and libraries (the vpp postinst sets sysctls a build cannot).
 COPY vpp-debs/ /tmp/vpp-debs/
@@ -32,6 +33,12 @@ RUN git clone --depth 1 --branch "$NDPI_TAG" "$NDPI_REPO" /src/nDPI \
  && install -D -m 0644 libndpi.pc /usr/lib/x86_64-linux-gnu/pkgconfig/libndpi.pc \
  && make -C src/lib install DESTDIR=/stage/ndpi \
  && ldconfig
+# ABI check (DPI-01): the library's ABI equals the baseline recorded for the pin
+# (dataplane/ndpi/abi-check.sh says how to record a new one). The build's ABI goes out beside the
+# packages.
+RUN mkdir -p /out \
+ && NDPI_ABI_UPDATE="$NDPI_ABI_UPDATE" /src/gencore-ndpi/abi-check.sh /src/gencore-ndpi/abi/libndpi.abi "$(readlink -f /src/nDPI/src/lib/libndpi.so)" \
+      /usr/include/ndpi /out/libndpi.abi
 
 COPY dataplane/plugins/ /src/plugins/
 RUN cmake -S /src/plugins -B /build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \

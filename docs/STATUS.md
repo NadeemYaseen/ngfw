@@ -25,6 +25,13 @@ Update at the end of every working session. Newest entry first.
 
 ## 2026-12-27: IPv6 flow records (patch 0015), file transfer records, domain feeds via updates
 
+- **DPI-01 done: libndpi ABI check** (2026-12-28, ADR-0137 addendum).
+  - The plugin build compares the built libndpi's ABI with `dataplane/ndpi/abi/libndpi.abi`
+    (libabigail, registered as a build-container tool), and any change fails the build.
+  - A new pin records its baseline with `NDPI_ABI_UPDATE=1`, and CI uploads the build's ABI as
+    `libndpi-abi`.
+  - Checked locally: equal for the current pin; a doctored baseline failed with the change
+    named. The CI run of the step is pending.
 - **IDS-03: rule reloads lose no inline packets** (2026-12-28, `tools/lab/ids-reload-check.sh`,
   ADR-0035 addendum).
   - The setup: three back-to-back reloads of 53,291 rules during a UDP stream through the

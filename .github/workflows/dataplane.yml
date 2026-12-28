@@ -56,6 +56,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: vpp-debs, path: dataplane/out }
       - name: Build plugin packages
+        # Includes the libndpi ABI check against dataplane/ndpi/abi/libndpi.abi (DPI-01).
         run: dataplane/scripts/build-plugins.sh dataplane/out
       - name: Shipped libndpi is nDPI's LGPL core (ADR-0137)
         # No function of the removed dual-licensed dissectors (dataplane/ndpi/removed-symbols.txt),
@@ -83,3 +84,6 @@ jobs:
           done
       - uses: actions/upload-artifact@v4
         with: { name: gencore-plugin-debs, path: dataplane/out/gencore-*.deb, retention-days: 14 }
+      - uses: actions/upload-artifact@v4
+        # The build's libndpi ABI: the new baseline when the nDPI pin changes (dataplane/ndpi/abi-check.sh).
+        with: { name: libndpi-abi, path: dataplane/out/libndpi.abi, retention-days: 14 }
