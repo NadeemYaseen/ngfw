@@ -2509,7 +2509,8 @@ show those.
 - an IPsec connection goes down or comes back;
 - a data port loses its link (a cable or the switch port) or a BGP session goes down, and when
   they recover;
-- critical intrusion alerts (severity 1 by default).
+- critical intrusion alerts (severity 1 by default);
+- the licence is about to expire, has expired, or its evaluation ends (10.9).
 
 Enter your mail server (for example `smtp.office365.com`, port 587, STARTTLS), a user and
 password if the server needs them, the sender address and the recipients. Click **Send test
@@ -2746,7 +2747,26 @@ What expiry does:
   "rejected: licence …". Renewing starts them again with the next offer.
 - GencoreOS updates are not stopped, so security fixes always arrive.
 - Feeds you configure with your own URL are not affected.
-- Without any licence, nothing is withheld; the page says "No licence".
+- Without any licence, the appliance has a **30-day evaluation** with every subscription
+  service, counted from the first time it ran without one. System › Licence shows when it
+  ends. Afterwards it behaves like an expired licence: subscription updates stop, traffic and
+  GencoreOS updates do not. A licence ends the evaluation at once; removing a licence later
+  does not start another one (ADR-0173).
+  - The evaluation applies once Gencore's production signing key is in the release. Until then,
+    nothing is withheld without a licence, and the page says "No licence".
+
+**Reminders.** With e-mail notifications set up (10.2), the **Licence** event mails the
+administrators:
+
+- 60, 30, 14, 7 and 1 days before the licence expires;
+- when it enters the grace period, and 7 and 1 days before the grace period ends;
+- when subscription updates stop;
+- 14, 7 and 1 days before an evaluation ends, and when it ends.
+
+Each reminder is sent once, even across restarts. In Gencore Central, an alert rule of the
+kind **Licence expiring** (`{"days": 30}`) raises an alert for each appliance whose assigned
+licence expires within that many days or has expired, through the rule's channels. The alert
+is resolved when a renewed licence is assigned.
 
 **With Gencore Central**, upload the licences under **Licences** in Central and assign them to
 appliances there:

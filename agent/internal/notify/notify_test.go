@@ -184,3 +184,29 @@ func TestSubscriberEvents(t *testing.T) {
 		t.Fatalf("subscriber events mailed although not selected: %+v", h.mails[1:])
 	}
 }
+
+// ADR-0173: a licence reminder is mailed once; the licensing manager remembers it.
+func TestLicenseReminder(t *testing.T) {
+	h := newHarness()
+	key, acked := "GC-1:expiring:30", ""
+	h.n.o.License = func() (string, string) {
+		if key == acked {
+			return "", ""
+		}
+		return key, "Licence GC-1 expires in 30 days (2028-01-01). Ask Gencore for the renewal."
+	}
+	h.n.o.LicenseReminded = func(k string) { acked = k }
+	h.poll(2)
+	h.n.Flush(context.Background())
+	if len(h.mails) != 1 || !strings.Contains(h.mails[0].Body, "LICENCE    Licence GC-1 expires in 30 days") || acked != key {
+		t.Fatalf("mails %+v, acked %q", h.mails, acked)
+	}
+	// Not selected: nothing is mailed and nothing acknowledged.
+	h.cfg.Events = []string{"health"}
+	key = "GC-1:expiring:14"
+	h.poll(1)
+	h.n.Flush(context.Background())
+	if len(h.mails) != 1 || acked == key {
+		t.Fatalf("mailed without the license event: %d mails, acked %q", len(h.mails), acked)
+	}
+}

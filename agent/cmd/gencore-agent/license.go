@@ -20,7 +20,10 @@ func openLicense(cfg agentcfg.Config, log *slog.Logger) *licensing.Manager {
 	if err != nil {
 		log.Warn("licence keys", "err", err)
 	}
-	m, err := licensing.Open(licensing.Options{Dir: filepath.Join(cfg.DataDir, "license"), Keys: keys, DeviceID: deviceIDOrEmpty(cfg.DataDir), Log: log})
+	// Without a licence, an appliance gets a 30-day evaluation once Gencore's production key is
+	// compiled in, that is once Gencore can issue licences (ADR-0173).
+	m, err := licensing.Open(licensing.Options{Dir: filepath.Join(cfg.DataDir, "license"), Keys: keys, DeviceID: deviceIDOrEmpty(cfg.DataDir),
+		Enforce: len(license.ProductionKeys()) > 0, Log: log})
 	if err != nil {
 		log.Error("licence store unavailable", "err", err)
 		return nil

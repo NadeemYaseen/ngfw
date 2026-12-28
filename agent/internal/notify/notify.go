@@ -52,6 +52,11 @@ type Options struct {
 	Tunnels func(ctx context.Context) ([]Tunnel, error)
 	// Network returns links and BGP sessions (the "network" event); may be nil.
 	Network func(ctx context.Context) ([]NetState, error)
+	// License returns the licence reminder due (the "license" event, ADR-0173): a key and the
+	// sentence, key "" when none is due. LicenseReminded records that key was queued for mail,
+	// so it is not repeated. Either may be nil.
+	License         func() (key, text string)
+	LicenseReminded func(key string)
 	// Send delivers mail (mailer.Send in production).
 	Send func(ctx context.Context, cfg mailer.Config, password string, m mailer.Message) error
 	// Poll is the state polling interval (default 30 s); Flush the batching interval (default 1 min).
@@ -240,6 +245,14 @@ func (n *Notifier) PollOnce(ctx context.Context) {
 				}
 			}
 			n.mu.Unlock()
+		}
+	}
+	if n.o.License != nil && n.wants(cfg, "license") {
+		if key, text := n.o.License(); key != "" {
+			events = append(events, "LICENCE    "+text)
+			if n.o.LicenseReminded != nil {
+				n.o.LicenseReminded(key)
+			}
 		}
 	}
 	n.mu.Lock()

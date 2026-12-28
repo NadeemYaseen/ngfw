@@ -203,3 +203,112 @@ func TestTamperedStoredFileIsReported(t *testing.T) {
 		t.Fatalf("tampered: %+v", st)
 	}
 }
+
+func (f *fixture) openEnforcing() *Manager {
+	f.t.Helper()
+	m, err := Open(Options{Dir: f.dir, Keys: f.keys, DeviceID: devID, Enforce: true, Now: func() time.Time { return f.now }, Log: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return m
+}
+
+// ADR-0173: once Gencore can issue licences, an appliance without one has a 30-day evaluation,
+// started once per installation; then subscription updates stop, GencoreOS updates do not.
+func TestEvaluation(t *testing.T) {
+	f := newFixture(t)
+	m := f.openEnforcing()
+	st := m.Status()
+	if !st.Enforced || st.EvaluationEndsAt == nil || !st.EvaluationEndsAt.Equal(f.now.AddDate(0, 0, 30)) {
+		t.Fatalf("status: %+v", st)
+	}
+	if err := m.GateClass("rulesets"); err != nil {
+		t.Fatalf("gated during the evaluation: %v", err)
+	}
+	if !strings.Contains(st.Warnings[0], "30 days left") {
+		t.Errorf("warning: %q", st.Warnings[0])
+	}
+	// A restart keeps the start: the evaluation does not begin again.
+	f.now = f.now.AddDate(0, 0, 31)
+	m = f.openEnforcing()
+	if err := m.GateClass("rulesets"); err == nil || !strings.Contains(err.Error(), "evaluation ended") {
+		t.Fatalf("not gated after the evaluation: %v", err)
+	}
+	if err := m.GateClass("os"); err != nil {
+		t.Fatalf("GencoreOS updates withheld: %v", err)
+	}
+	// A licence lifts it; removing the licence does not start another evaluation.
+	if _, err := m.Install(f.issue(nil)); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.GateClass("rulesets"); err != nil {
+		t.Fatalf("gated with a licence: %v", err)
+	}
+	if err := m.RemoveLocal(); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.GateClass("rulesets"); err == nil {
+		t.Fatal("a removed licence started a new evaluation")
+	}
+}
+
+func TestReminders(t *testing.T) {
+	f := newFixture(t)
+	m := f.open()
+	if _, err := m.Install(f.issue(nil)); err != nil { // expires 2028-01-01, 30 days of grace
+		t.Fatal(err)
+	}
+	expiry := time.Date(2028, 1, 1, 0, 0, 0, 0, time.UTC)
+	steps := []struct {
+		at   time.Time
+		want string // "" = nothing due
+	}{
+		{expiry.AddDate(0, 0, -90), ""},
+		{expiry.AddDate(0, 0, -59), "GC-1:expiring:60"},
+		{expiry.AddDate(0, 0, -58), ""}, // already mailed
+		{expiry.AddDate(0, 0, -20), "GC-1:expiring:30"},
+		{expiry.AddDate(0, 0, -1).Add(time.Hour), "GC-1:expiring:1"},
+		{expiry.AddDate(0, 0, 2), "GC-1:grace"},
+		{expiry.AddDate(0, 0, 24), "GC-1:grace:7"},
+		{expiry.AddDate(0, 0, 31), "GC-1:expired"},
+		{expiry.AddDate(0, 0, 40), ""},
+	}
+	for _, s := range steps {
+		f.now = s.at
+		key, text := m.Reminder()
+		if key != s.want {
+			t.Fatalf("%s: reminder %q, want %q", s.at.Format(time.DateOnly), key, s.want)
+		}
+		if key != "" {
+			if text == "" {
+				t.Fatalf("%s: no text", key)
+			}
+			m.Reminded(key)
+		}
+	}
+	// The last reminder survives a restart.
+	m = f.open()
+	f.now = expiry.AddDate(0, 0, 41)
+	if key, _ := m.Reminder(); key != "" {
+		t.Fatalf("repeated after a restart: %q", key)
+	}
+}
+
+func TestEvaluationReminders(t *testing.T) {
+	f := newFixture(t)
+	start := f.now
+	m := f.openEnforcing()
+	for _, s := range []struct {
+		day  int
+		want string
+	}{{1, ""}, {17, "evaluation:14"}, {24, "evaluation:7"}, {29, "evaluation:1"}, {31, "evaluation:ended"}, {35, ""}} {
+		f.now = start.AddDate(0, 0, s.day).Add(time.Hour)
+		key, _ := m.Reminder()
+		if key != s.want {
+			t.Fatalf("day %d: %q, want %q", s.day, key, s.want)
+		}
+		if key != "" {
+			m.Reminded(key)
+		}
+	}
+}

@@ -40,8 +40,14 @@ type Options struct {
 	Keys license.Keyring
 	// DeviceID is this appliance's device id (licences bound to others are refused).
 	DeviceID string
-	Now      func() time.Time
-	Log      *slog.Logger
+	// Enforce holds an appliance without a licence to an evaluation period (ADR-0173). It is
+	// set when Gencore's production keys are compiled in (license.ProductionKeys): until
+	// Gencore can issue licences, an appliance without one is not degraded (ADR-0132 §6).
+	Enforce bool
+	// EvaluationDays is the evaluation period (default 30).
+	EvaluationDays int
+	Now            func() time.Time
+	Log            *slog.Logger
 }
 
 type state struct {
@@ -49,6 +55,11 @@ type state struct {
 	// more than clockSlack before it (an expired licence is not revived by setting the clock
 	// back).
 	MaxSeen time.Time `json:"max_seen"`
+	// UnlicensedSince is when the enforcing appliance was first seen without a licence: its
+	// evaluation starts then, once per installation (ADR-0173).
+	UnlicensedSince time.Time `json:"unlicensed_since,omitzero"`
+	// Reminded is the last reminder mailed (Reminder), so a restart does not repeat it.
+	Reminded string `json:"reminded,omitempty"`
 }
 
 const clockSlack = 24 * time.Hour
@@ -74,6 +85,9 @@ func Open(o Options) (*Manager, error) {
 	}
 	if o.Log == nil {
 		o.Log = slog.Default()
+	}
+	if o.EvaluationDays <= 0 {
+		o.EvaluationDays = 30
 	}
 	o.Log = o.Log.With("component", "license")
 	if err := os.MkdirAll(o.Dir, 0o750); err != nil {
@@ -103,6 +117,9 @@ func Open(o Options) (*Manager, error) {
 	if l := m.Effective(); l != nil {
 		o.Log.Info("licence loaded", "id", l.ID, "customer", l.Customer, "state", l.StateAt(m.now()), "expires", l.ExpiresAt.Format(time.DateOnly))
 	}
+	m.mu.Lock()
+	m.startEvaluation()
+	m.mu.Unlock()
 	return m, nil
 }
 
@@ -124,10 +141,34 @@ func (m *Manager) Tick() {
 		return
 	}
 	m.st.MaxSeen = t
+	m.saveState()
+}
+
+// saveState persists the clock guard, the evaluation start and the last reminder (m.mu held).
+func (m *Manager) saveState() {
 	b, _ := json.Marshal(m.st)
 	if err := writeAtomic(filepath.Join(m.o.Dir, fileState), b); err != nil {
-		m.o.Log.Warn("licence clock guard not saved", "err", err)
+		m.o.Log.Warn("licence state not saved", "err", err)
 	}
+}
+
+// startEvaluation starts the evaluation the first time an enforcing appliance has no licence
+// (m.mu held). It starts once per installation: removing a licence later does not start another.
+func (m *Manager) startEvaluation() {
+	if !m.o.Enforce || m.local != nil || m.central != nil || !m.st.UnlicensedSince.IsZero() {
+		return
+	}
+	m.st.UnlicensedSince = m.now()
+	m.saveState()
+	m.o.Log.Warn("no licence: evaluation started", "ends", m.evaluationEnds().Format(time.DateOnly))
+}
+
+// evaluationEnds is the end of the evaluation (m.mu held; zero when none started).
+func (m *Manager) evaluationEnds() time.Time {
+	if m.st.UnlicensedSince.IsZero() {
+		return time.Time{}
+	}
+	return m.st.UnlicensedSince.Add(time.Duration(m.o.EvaluationDays) * 24 * time.Hour)
 }
 
 // check verifies a licence for this appliance.
@@ -245,8 +286,24 @@ func (m *Manager) Allows(feature string) (bool, string) {
 	l, _ := m.effective()
 	m.mu.Lock()
 	now := m.now()
+	if l == nil && m.o.Enforce {
+		m.startEvaluation()
+	}
+	ends := m.evaluationEnds()
 	m.mu.Unlock()
+	if l == nil && m.o.Enforce {
+		return evaluationAllows(now, ends)
+	}
 	return license.Allows(l, now, feature)
+}
+
+// evaluationAllows: an appliance without a licence receives subscription updates until its
+// evaluation ends (ADR-0173). Traffic and GencoreOS updates are never withheld.
+func evaluationAllows(now, ends time.Time) (bool, string) {
+	if now.After(ends) {
+		return false, fmt.Sprintf("no licence is installed and the evaluation ended on %s", ends.Format(time.DateOnly))
+	}
+	return true, fmt.Sprintf("unlicensed: evaluation until %s", ends.Format(time.DateOnly))
 }
 
 // GateClass is the updater's hook: nil when the update-repository class may be installed, an
@@ -309,8 +366,12 @@ type Status struct {
 	Local        *Summary      `json:"local,omitempty"`
 	DeviceID     string        `json:"device_id"`
 	Entitlements []Entitlement `json:"entitlements"`
-	// Enforced is false while no licence is installed (ADR-0132 §6: nothing is withheld).
+	// Enforced is false while no licence is installed and no evaluation applies (ADR-0132 §6:
+	// nothing is withheld).
 	Enforced bool `json:"enforced"`
+	// EvaluationEndsAt is when an appliance without a licence stops receiving subscription
+	// updates (ADR-0173); absent when no evaluation applies.
+	EvaluationEndsAt *time.Time `json:"evaluation_ends_at,omitempty"`
 	// Problems loading or receiving licences.
 	Errors []string `json:"errors"`
 	// ClockHeld is set when the system clock is behind the latest time seen and that time is
@@ -334,14 +395,101 @@ func (m *Manager) Status() Status {
 	if src == SourceCentral && m.local != nil {
 		local = Summarize(m.local)
 	}
+	eval := l == nil && m.o.Enforce
+	if eval {
+		m.startEvaluation()
+	}
+	ends := m.evaluationEnds()
 	m.mu.Unlock()
 	st := Status{Status: license.Evaluate(l, now), Source: src, License: Summarize(l), Local: local, DeviceID: m.o.DeviceID,
-		Enforced: l != nil, Errors: errs, ClockHeld: held}
+		Enforced: l != nil || eval, Errors: errs, ClockHeld: held}
+	if eval {
+		st.EvaluationEndsAt = &ends
+		if now.After(ends) {
+			st.Warnings = []string{fmt.Sprintf("No licence is installed and the %d-day evaluation ended on %s. Traffic is still forwarded and inspected with the rules installed, but ruleset, threat feed and GeoIP updates have stopped. Install the licence file Gencore issued.", m.o.EvaluationDays, ends.Format(time.DateOnly))}
+		} else {
+			left := int(ends.Sub(now).Hours() / 24)
+			st.Warnings = []string{fmt.Sprintf("No licence is installed: evaluation, %d days left (until %s). Subscription updates stop then; traffic is not affected. Install the licence file Gencore issued.", left, ends.Format(time.DateOnly))}
+		}
+	}
 	for _, f := range license.Features {
 		ok, why := license.Allows(l, now, f)
+		if eval {
+			ok, why = evaluationAllows(now, ends)
+		}
 		st.Entitlements = append(st.Entitlements, Entitlement{Feature: f, Allowed: ok, Reason: why})
 	}
 	return st
+}
+
+// Reminder milestones: days before expiry, before the end of grace, before the end of an
+// evaluation (ADR-0173).
+var (
+	expiringMilestones = []int{60, 30, 14, 7, 1}
+	graceMilestones    = []int{7, 1}
+	evalMilestones     = []int{14, 7, 1}
+)
+
+// milestone is the smallest milestone at or above days left (-1 when none is reached).
+func milestone(left int, ms []int) int {
+	m := -1
+	for _, x := range ms {
+		if left <= x {
+			m = x
+		}
+	}
+	return m
+}
+
+// Reminder returns the licence reminder due now, to be mailed once: a key naming the milestone
+// and the sentence. key is "" when none is due or the last one was already acknowledged
+// (Reminded). Milestones: 60, 30, 14, 7 and 1 days before expiry; entering grace and 7 and 1 days
+// before it ends; expiry; 14, 7 and 1 days before an evaluation ends, and its end.
+func (m *Manager) Reminder() (key, text string) {
+	st := m.Status()
+	l := m.Effective()
+	switch {
+	case l != nil:
+		switch st.State {
+		case license.StateExpiring:
+			if ms := milestone(*st.DaysLeft, expiringMilestones); ms > 0 {
+				key = fmt.Sprintf("%s:expiring:%d", l.ID, ms)
+			}
+		case license.StateGrace:
+			key = l.ID + ":grace"
+			if ms := milestone(*st.GraceDaysLeft, graceMilestones); ms > 0 {
+				key = fmt.Sprintf("%s:grace:%d", l.ID, ms)
+			}
+		case license.StateExpired:
+			key = l.ID + ":expired"
+		}
+	case st.EvaluationEndsAt != nil:
+		m.mu.Lock()
+		left := int(st.EvaluationEndsAt.Sub(m.now()).Hours() / 24)
+		m.mu.Unlock()
+		if left < 0 {
+			key = "evaluation:ended"
+		} else if ms := milestone(left, evalMilestones); ms > 0 {
+			key = fmt.Sprintf("evaluation:%d", ms)
+		}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if key == "" || key == m.st.Reminded {
+		return "", ""
+	}
+	if len(st.Warnings) > 0 {
+		text = st.Warnings[0]
+	}
+	return key, text
+}
+
+// Reminded records that the reminder key was mailed.
+func (m *Manager) Reminded(key string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.st.Reminded = key
+	m.saveState()
 }
 
 func writeAtomic(path string, data []byte) error {

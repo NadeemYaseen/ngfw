@@ -269,7 +269,7 @@ type SNMPUser struct {
 type Notifications struct {
 	Email *EmailNotifications `json:"email,omitempty"`
 	// Events selects what is mailed; empty means all of them.
-	Events []string `json:"events,omitempty" jsonschema:"description=health (readiness checks fail or recover)\\, vpn (IPsec connections go down or up)\\, ids (critical IDS alerts)\\, network (a data port loses its link\\, or a BGP session or a multi-WAN link goes down)\\, subscribers (PPPoE users reach a quota or enter notice mode)\\, l2 (critical ARP-spoofing and loop alerts); empty = all"`
+	Events []string `json:"events,omitempty" jsonschema:"description=health (readiness checks fail or recover)\\, vpn (IPsec connections go down or up)\\, ids (critical IDS alerts)\\, network (a data port loses its link\\, or a BGP session or a multi-WAN link goes down)\\, subscribers (PPPoE users reach a quota or enter notice mode)\\, l2 (critical ARP-spoofing and loop alerts)\\, license (the licence is about to expire or has expired\\, or the evaluation ends); empty = all"`
 	// IDSSeverity mails IDS alerts of this Suricata severity or more severe (1 = critical only).
 	IDSSeverity int `json:"ids_severity,omitempty" jsonschema:"minimum=1,maximum=3,default=1"`
 }
@@ -286,7 +286,7 @@ type EmailNotifications struct {
 }
 
 // NotificationEvents are the kinds of notification.
-var NotificationEvents = []string{"health", "vpn", "ids", "network", "subscribers", "l2"}
+var NotificationEvents = []string{"health", "vpn", "ids", "network", "subscribers", "l2", "license"}
 
 // NTP configures time synchronisation (chrony).
 type NTP struct {

@@ -540,7 +540,12 @@ func run(args []string, stdout, stderr *os.File) int {
 	}
 	// SNMP's interface tables from VPP's counters (ENG-06, ADR-0080).
 	startSNMP(ctx, cfg, log, store, dpLink, stats)
-	notifier := setupNotifier(cfg, log, store, checks, firewallFor(dpLink, stats), wanStatus)
+	// The licence (DOC-04, ADR-0132): opened before the notifier, which mails its reminders.
+	lic := openLicense(cfg, log)
+	if lic != nil {
+		go licenseLoop(ctx, lic, log)
+	}
+	notifier := setupNotifier(cfg, log, store, checks, firewallFor(dpLink, stats), wanStatus, lic)
 	subscriberEvent := notifier.Subscriber
 	pppoeSrv.notify.Store(&subscriberEvent)
 	go notifier.Run(ctx)
@@ -574,10 +579,6 @@ func run(args []string, stdout, stderr *os.File) int {
 	// Device channel to Gencore Central once enrolled (CEN-02, ADR-0015).
 	if err := central.RecoverPair(cfg.DataDir); err != nil {
 		log.Error("cannot recover interrupted certificate renewal", "err", err)
-	}
-	lic := openLicense(cfg, log)
-	if lic != nil {
-		go licenseLoop(ctx, lic, log)
 	}
 	updates := api.Updates{Off: "this appliance is not enrolled in Gencore Central; updates are delivered by Central rollouts"}
 	var link api.CentralLink
@@ -3492,7 +3493,7 @@ func unmapAddr(s string) string {
 }
 
 // setupNotifier builds the e-mail notifier from the running configuration (AGT-12).
-func setupNotifier(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, checks *health.Registry, fw api.FirewallSource, wan func() []wanmon.Status) *notify.Notifier {
+func setupNotifier(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, checks *health.Registry, fw api.FirewallSource, wan func() []wanmon.Status, lic *licensing.Manager) *notify.Notifier {
 	var secret func(string) (string, error)
 	if sec, err := openSecrets(cfg); err == nil {
 		secret = sec.Resolve
@@ -3578,6 +3579,11 @@ func setupNotifier(cfg agentcfg.Config, log *slog.Logger, store *configstore.Sto
 			}
 			return out, nil
 		}
+	}
+	if lic != nil {
+		// Licence reminders (ADR-0173): ahead of expiry, in grace, at expiry, and as an
+		// evaluation ends.
+		o.License, o.LicenseReminded = lic.Reminder, lic.Reminded
 	}
 	return notify.New(o)
 }

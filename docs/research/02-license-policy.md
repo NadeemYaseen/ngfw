@@ -101,7 +101,7 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 | sbsigntool, binutils (`objcopy`), Debian's `grub-efi-amd64-signed` (read only: its SBAT metadata) | Debian 13 | GPL-3.0 (build tools only) | GencoreOS build: signs GRUB, checks kernel-image signatures, reads Debian's GRUB SBAT generations (ADR-0131); not shipped | approved |
 | swtpm, swtpm-tools, python3-virt-firmware (`virt-fw-vars`) | Debian 13 | BSD-3-Clause / GPL-2.0 (test tools only) | `os/test-secureboot.sh`: a software TPM for QEMU and our keys enrolled into OVMF's variables (ADR-0131); not shipped | approved (tooling only) |
 | Debian | 13 (trixie) | DFSG-free mix (GPL kernel etc.) | base OS, unmodified packages | approved |
-| syft / grype | latest | Apache-2.0 | SBOM + CVE scanning in CI | approved |
+| syft / grype | syft 1.58.0, grype 0.124.0 (pinned in tools/release/scan-image.sh; CI actions: latest) | Apache-2.0 | SBOM + CVE scanning in CI | approved |
 | govulncheck (golang.org/x/vuln) | v1.11.0 | BSD-3-Clause | CVE monitoring of the Go modules with call-path analysis (SEC-07, ADR-0119); run in CI with `go run …@v1.11.0`, never in go.mod, never shipped | approved (tooling only) |
 | Go vulnerability database (vuln.go.dev) | fetched by govulncheck | CC-BY-4.0 (data) | advisory data for govulncheck (SEC-07); read in CI only, not redistributed | approved (tooling only) |
 | `pnpm audit` (pnpm, already the web package manager) and the npm registry's advisory endpoint (GitHub Advisory Database) | pnpm 11 | MIT (pnpm); CC-BY-4.0 (advisory data) | CVE monitoring of the web lockfile (SEC-07, ADR-0119); CI only, not redistributed | approved (tooling only) |

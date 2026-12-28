@@ -11794,6 +11794,7 @@
               "config_failed",
               "config_drift",
               "cert_expiring",
+              "license_expiring",
               "ids_alerts",
               "audit_denied",
               "local_override",
@@ -11802,7 +11803,7 @@
             ]
           },
           "params": {
-            "description": "device_offline and local_override: {minutes}; cert_expiring: {days}; ids_alerts: {count, severity, window_minutes}; audit_denied: {count, window_minutes}; telemetry_query: {query, window_minutes} (ADR-0117); telemetry_anomaly: {query, baseline, window_minutes} (ADR-0123)"
+            "description": "device_offline and local_override: {minutes}; cert_expiring and license_expiring: {days}; ids_alerts: {count, severity, window_minutes}; audit_denied: {count, window_minutes}; telemetry_query: {query, window_minutes} (ADR-0117); telemetry_anomaly: {query, baseline, window_minutes} (ADR-0123)"
           },
           "group_id": {
             "type": "string"
@@ -14898,6 +14899,7 @@
               "config_failed",
               "config_drift",
               "cert_expiring",
+              "license_expiring",
               "ids_alerts",
               "audit_denied",
               "local_override",

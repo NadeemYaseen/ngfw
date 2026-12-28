@@ -840,6 +840,7 @@ export interface LicenseStatus {
   device_id: string
   entitlements: Array<{ feature: string; allowed: boolean; reason?: string }>
   enforced: boolean
+  evaluation_ends_at?: string
   errors: string[]
   clock_held?: boolean
 }

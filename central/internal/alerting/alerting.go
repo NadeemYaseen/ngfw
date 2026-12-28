@@ -41,7 +41,7 @@ type Params struct {
 }
 
 // Kinds lists the supported rule kinds.
-var Kinds = []string{"device_offline", "config_failed", "config_drift", "cert_expiring", "ids_alerts", "audit_denied", "local_override", "telemetry_query", "telemetry_anomaly"}
+var Kinds = []string{"device_offline", "config_failed", "config_drift", "cert_expiring", "license_expiring", "ids_alerts", "audit_denied", "local_override", "telemetry_query", "telemetry_anomaly"}
 
 // ParseParams decodes and validates params for kind.
 func ParseParams(kind string, raw json.RawMessage) (Params, error) {
@@ -101,6 +101,9 @@ func ParseParams(kind string, raw json.RawMessage) (Params, error) {
 		return p, def(&p.Minutes, 10, 2, 10080, "minutes")
 	case "cert_expiring":
 		return p, def(&p.Days, 14, 1, 90, "days")
+	case "license_expiring":
+		// Days before the assigned licence expires (DOC-04, ADR-0173); an expired one fires too.
+		return p, def(&p.Days, 30, 1, 365, "days")
 	case "local_override":
 		// Minutes the override has been on before the rule fires (default one day, max 30 days).
 		return p, def(&p.Minutes, 1440, 1, 43200, "minutes")
@@ -177,13 +180,14 @@ func message(r store.AlertRule, p Params, sub store.Subject, transition string) 
 		return what
 	}
 	what := map[string]string{
-		"device_offline": fmt.Sprintf("device %s has not sent a heartbeat for %d minutes", sub.Name, p.Minutes),
-		"config_failed":  fmt.Sprintf("device %s failed to apply its configuration", sub.Name),
-		"config_drift":   fmt.Sprintf("device %s runs a configuration that differs from Central's", sub.Name),
-		"cert_expiring":  fmt.Sprintf("device %s certificate expires within %d days", sub.Name, p.Days),
-		"ids_alerts":     fmt.Sprintf("device %s raised %.0f IDS alerts of severity %d or worse in %d minutes", sub.Name, sub.Value, p.Severity, p.WindowMinutes),
-		"audit_denied":   fmt.Sprintf("%.0f denied requests to Central in %d minutes", sub.Value, p.WindowMinutes),
-		"local_override": fmt.Sprintf("device %s has refused Central changes (local override) for more than %d minutes", sub.Name, p.Minutes),
+		"device_offline":   fmt.Sprintf("device %s has not sent a heartbeat for %d minutes", sub.Name, p.Minutes),
+		"config_failed":    fmt.Sprintf("device %s failed to apply its configuration", sub.Name),
+		"config_drift":     fmt.Sprintf("device %s runs a configuration that differs from Central's", sub.Name),
+		"cert_expiring":    fmt.Sprintf("device %s certificate expires within %d days", sub.Name, p.Days),
+		"license_expiring": licenseMessage(sub, p.Days),
+		"ids_alerts":       fmt.Sprintf("device %s raised %.0f IDS alerts of severity %d or worse in %d minutes", sub.Name, sub.Value, p.Severity, p.WindowMinutes),
+		"audit_denied":     fmt.Sprintf("%.0f denied requests to Central in %d minutes", sub.Value, p.WindowMinutes),
+		"local_override":   fmt.Sprintf("device %s has refused Central changes (local override) for more than %d minutes", sub.Name, p.Minutes),
 	}[r.Kind]
 	if transition == "resolved" {
 		return "resolved: " + what
@@ -202,6 +206,8 @@ func (e *Engine) match(ctx context.Context, r store.AlertRule, p Params) ([]stor
 		return e.St.DriftDevices(ctx, r.GroupID)
 	case "cert_expiring":
 		return e.St.CertExpiringDevices(ctx, r.GroupID, p.Days)
+	case "license_expiring":
+		return e.St.LicenseExpiringDevices(ctx, r.GroupID, p.Days)
 	case "local_override":
 		return e.St.OverrideDevices(ctx, r.GroupID, p.Minutes)
 	case "telemetry_query":
@@ -628,4 +634,16 @@ func (e *Engine) Close() {
 	for _, f := range e.forwarder {
 		f.Close()
 	}
+}
+
+// licenseMessage names the device and its licence's days left (sub.Value; negative once expired).
+func licenseMessage(sub store.Subject, days int) string {
+	if left := int(sub.Value); left < 0 {
+		return fmt.Sprintf("device %s licence expired %d days ago (subscription updates stop when its grace period ends)", sub.Name, -left)
+	} else if left == 0 {
+		return fmt.Sprintf("device %s licence expires today", sub.Name)
+	} else if left <= days {
+		return fmt.Sprintf("device %s licence expires in %d days", sub.Name, left)
+	}
+	return fmt.Sprintf("device %s licence expires within %d days", sub.Name, days)
 }

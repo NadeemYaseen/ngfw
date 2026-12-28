@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -28,8 +29,8 @@ func (c AlertChannel) SealedSecret() string { return c.sealed }
 type AlertRule struct {
 	ID         string          `json:"id"`
 	Name       string          `json:"name" jsonschema:"required"`
-	Kind       string          `json:"kind" jsonschema:"required,enum=device_offline,enum=config_failed,enum=config_drift,enum=cert_expiring,enum=ids_alerts,enum=audit_denied,enum=local_override,enum=telemetry_query,enum=telemetry_anomaly"`
-	Params     json.RawMessage `json:"params" jsonschema:"description=device_offline and local_override: {minutes}; cert_expiring: {days}; ids_alerts: {count\\, severity\\, window_minutes}; audit_denied: {count\\, window_minutes}; telemetry_query: {query\\, window_minutes} (ADR-0117); telemetry_anomaly: {query\\, baseline\\, window_minutes} (ADR-0123)"`
+	Kind       string          `json:"kind" jsonschema:"required,enum=device_offline,enum=config_failed,enum=config_drift,enum=cert_expiring,enum=license_expiring,enum=ids_alerts,enum=audit_denied,enum=local_override,enum=telemetry_query,enum=telemetry_anomaly"`
+	Params     json.RawMessage `json:"params" jsonschema:"description=device_offline and local_override: {minutes}; cert_expiring and license_expiring: {days}; ids_alerts: {count\\, severity\\, window_minutes}; audit_denied: {count\\, window_minutes}; telemetry_query: {query\\, window_minutes} (ADR-0117); telemetry_anomaly: {query\\, baseline\\, window_minutes} (ADR-0123)"`
 	GroupID    *string         `json:"group_id"`
 	Severity   string          `json:"severity" jsonschema:"enum=critical,enum=warning,enum=info"`
 	ChannelIDs []string        `json:"channel_ids"`
@@ -482,6 +483,35 @@ func (s *Store) DriftDevices(ctx context.Context, groupID *string) ([]Subject, e
 func (s *Store) CertExpiringDevices(ctx context.Context, groupID *string, days int) ([]Subject, error) {
 	args := []any{fmt.Sprintf("%d days", days)}
 	return s.subjects(ctx, `status = 'active' AND cert_not_after < now() + $1::interval AND `+groupCond(groupID, &args), args)
+}
+
+// LicenseExpiringDevices are active devices whose assigned licence expires within days or has
+// expired (DOC-04, ADR-0173); Value is the whole days left (negative once expired).
+func (s *Store) LicenseExpiringDevices(ctx context.Context, groupID *string, days int) ([]Subject, error) {
+	ta, err := tenantArg(ctx)
+	if err != nil {
+		return nil, err
+	}
+	args := []any{fmt.Sprintf("%d days", days)}
+	cond := groupCond(groupID, &args)
+	args = append(args, ta)
+	rows, err := s.pool.Query(ctx, `SELECT d.id::text, d.name, floor(extract(epoch FROM l.expires_at - now()) / 86400)
+		FROM devices d JOIN license_assignments a ON a.device_id = d.id JOIN licenses l ON l.id = a.license_id
+		WHERE d.status = 'active' AND l.expires_at < now() + $1::interval AND `+strings.ReplaceAll(cond, "group_id", "d.group_id")+`
+		AND `+tenantCond("d.tenant_id", len(args))+` ORDER BY d.name`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Subject
+	for rows.Next() {
+		var sub Subject
+		if err := rows.Scan(&sub.ID, &sub.Name, &sub.Value); err != nil {
+			return nil, err
+		}
+		out = append(out, sub)
+	}
+	return out, rows.Err()
 }
 
 // OverrideDevices are active devices whose local override (ADR-0023) has been on for longer than

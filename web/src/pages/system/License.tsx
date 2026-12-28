@@ -144,6 +144,16 @@ export function License() {
                   )}
                 </>
               )}
+              {!lic && st.evaluation_ends_at && (
+                <>
+                  <dt>{t('license.evaluation')}</dt>
+                  <dd>
+                    {new Date(st.evaluation_ends_at) > new Date()
+                      ? t('license.evaluationEnds', { date: dateOnly(st.evaluation_ends_at) })
+                      : t('license.evaluationEnded', { date: dateOnly(st.evaluation_ends_at) })}
+                  </dd>
+                </>
+              )}
               <dt>{t('license.deviceId')}</dt>
               <dd className="mono">{st.device_id}</dd>
             </dl>

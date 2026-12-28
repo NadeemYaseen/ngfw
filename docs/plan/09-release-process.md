@@ -34,6 +34,10 @@ How a customer bundle is made, tested and tagged (first used for 0.0.1, 2026-12-
    The bundle carries the documentation site of the release (`docs/site/`, ADR-0156). To
    publish it, run `make docsite DOCS_VERSION=vX.Y.Z SITE=<copy of the published site>` and
    upload that directory: earlier versions stay listed.
+   **First release with Gencore's production licence key** (`pkg/license/keys.go`, ADR-0132
+   §8): every customer appliance must have a licence before it upgrades to it. From that
+   release on, an appliance without one gets a 30-day evaluation, after which subscription
+   updates stop (ADR-0173). Say so in the release notes.
 4. **Tag** the commit locally: `git tag -a vX.Y.Z -m "..."`. It is pushed only after the tests
    pass; if they fail, fix, commit and move the tag (`git tag -f -a`).
 5. **Bundle**: `tools/install/bundle.sh /root/work/.vpp-debs-ci/vpp /root/work/release`.

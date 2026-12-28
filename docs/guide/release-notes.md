@@ -290,7 +290,11 @@
   installs a licence file there, and the appliance checks Gencore's signature itself, offline.
   - Expiry never stops traffic. After a grace period (normally 30 days), only ruleset, threat
     feed, URL category and GeoIP updates from Gencore stop. GencoreOS updates continue.
-  - Without a licence nothing changes; the page says "No licence".
+  - Without a licence nothing changes; the page says "No licence". Once Gencore's production
+    signing key is in a release, an appliance without a licence gets a 30-day evaluation, after
+    which subscription updates stop (ADR-0173).
+  - E-mail reminders before expiry, in the grace period and at its end, through the new
+    **Licence** notification event. Central has a new alert rule, **Licence expiring**.
   - In Central, **Licences** holds the licence files and assigns them to appliances, which
     receive them with the next heartbeat. A fleet licence sets how many appliances Central
     may manage.
