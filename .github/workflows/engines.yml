@@ -1,0 +1,33 @@
+name: engines
+# The Suricata package (IDS-01): built from the pinned, signature-checked tarball
+# (engines/suricata/build.sh) and checked in a clean Debian 13 container
+# (engines/suricata/check-package.sh: pinned version, DPDK with the memif and ring drivers, no
+# debug sections, size limit, suricata -T, licence files). Runs when the package or the pins
+# change, weekly, and on demand.
+on:
+  push:
+    branches: [master]
+    paths: ["engines/suricata/**", "dataplane/VERSIONS", ".github/workflows/engines.yml"]
+  pull_request:
+    paths: ["engines/suricata/**", "dataplane/VERSIONS", ".github/workflows/engines.yml"]
+  schedule: [{ cron: "0 3 * * 0" }] # Sundays 03:00 UTC
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency:
+  group: engines-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  suricata:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the gencore-suricata package
+        run: engines/suricata/build.sh
+      - name: Check the package
+        run: engines/suricata/check-package.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: gencore-suricata-deb, path: engines/out/gencore-suricata_*.deb, retention-days: 14 }
+      - uses: actions/upload-artifact@v4
+        # Debug information of the shipped binary (not shipped; gdb finds it by build id).
+        with: { name: gencore-suricata-debug, path: engines/out/suricata.debug, retention-days: 14 }

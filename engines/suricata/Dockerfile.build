@@ -6,7 +6,7 @@
 FROM debian:trixie AS build
 ARG SURICATA_TARBALL
 ARG SURICATA_SHA256
-ARG GENCORE_REV=2
+ARG GENCORE_REV=3
 RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential autoconf automake libtool pkg-config rustc cargo cbindgen curl ca-certificates \
       libpcre2-dev libyaml-dev libjansson-dev libpcap-dev libcap-ng-dev libmagic-dev liblz4-dev zlib1g-dev \
@@ -28,6 +28,12 @@ COPY gencore-suricata.service /stage/lib/systemd/system/gencore-suricata.service
 # suricata -T (ADR-0165).
 RUN chmod 0644 /stage/etc/suricata/classification.config /stage/etc/suricata/reference.config
 RUN set -e; out=/out; mkdir -p $out; ver=$(/stage/usr/bin/suricata -V | grep -o '[0-9][0-9.]*' | head -1); \
+    # The debug information goes to suricata.debug beside the package (a CI artifact, not
+    # shipped; gdb finds it by the build id or the debuglink). The binary keeps its symbol table,
+    # so backtraces still name functions.
+    objcopy --only-keep-debug /stage/usr/bin/suricata $out/suricata.debug; \
+    strip --strip-debug /stage/usr/bin/suricata; \
+    objcopy --add-gnu-debuglink=$out/suricata.debug /stage/usr/bin/suricata; \
     rm -rf /stage/usr/include /stage/usr/lib/*.a /stage/usr/lib/*.la /stage/usr/lib/pkgconfig /stage/usr/share/doc/suricata/*.html; \
     mkdir -p /stage/usr/share/doc/gencore-suricata; cp COPYING /stage/usr/share/doc/gencore-suricata/GPL-2.0; \
     printf 'Upstream: Suricata %s (OISF), unmodified\nSource: %s\nSHA-256: %s\nLicense: GPL-2.0-only\n' \

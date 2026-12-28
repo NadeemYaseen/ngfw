@@ -25,6 +25,13 @@ Update at the end of every working session. Newest entry first.
 
 ## 2026-12-27: IPv6 flow records (patch 0015), file transfer records, domain feeds via updates
 
+- **IDS-01: Suricata package CI job and binary size** (2026-12-28).
+  - Size: the shipped binary has no debug sections, 15.8 MB against 127 MB before. The debug
+    information is a side file, not shipped. libndpi went from 13.1 to 3.7 MB the same way.
+  - `engines/suricata/check-package.sh` checks a package in a clean container, and the new
+    workflow `engines.yml` builds and checks it (its first run is pending).
+  - Node A runs the stripped package (8.0.8-3); the reload and alert-cut checks pass on it.
+  - Left: core pinning from the hardware profile.
 - **DPI-01 done: libndpi ABI check** (2026-12-28, ADR-0137 addendum).
   - The plugin build compares the built libndpi's ABI with `dataplane/ndpi/abi/libndpi.abi`
     (libabigail, registered as a build-container tool), and any change fails the build.

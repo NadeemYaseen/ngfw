@@ -67,6 +67,10 @@ RUN set -e; out=/out; mkdir -p $out; \
         "$name" "$ver" "$deps" "$desc" > $root/DEBIAN/control; \
       dpkg-deb --root-owner-group -Zxz --build $root $out/${name}_${ver}_amd64.deb >/dev/null; }; \
     rm -rf /stage/ndpi/usr/include /stage/ndpi/usr/lib/x86_64-linux-gnu/pkgconfig /stage/ndpi/usr/lib/x86_64-linux-gnu/*.a; \
+    # Shipped without its debug information (13 MB with it); the symbol table stays, for
+    # backtraces and the licence check of the shipped library (prepare.sh --check-lib). The ABI
+    # check above read the build tree's copy.
+    for l in /stage/ndpi/usr/lib/x86_64-linux-gnu/libndpi.so.*.*.*; do strip --strip-debug "$l"; done; \
     mkdir -p /stage/ndpi/usr/share/doc/gencore-libndpi; \
     sed -e "s/@TAG@/$NDPI_TAG/" -e "s/@COMMIT@/$NDPI_COMMIT/" -e "s|@REPO@|$NDPI_REPO|" \
       /src/packaging/libndpi.copyright > /stage/ndpi/usr/share/doc/gencore-libndpi/copyright; \
