@@ -442,6 +442,10 @@ const (
 // wan_rules.
 type MultiWAN struct {
 	Links []WANLink `json:"links,omitempty" jsonschema:"maxItems=8,description=The Internet links (up to 8)"`
+	// IPv6Prefix is the prefix the LANs are numbered from (ADR-0171): IPv6 connections are
+	// spread over the links with an ipv6_prefix, translated into each link's prefix where it
+	// differs (NPTv6). Empty: IPv6 follows the main table's default route, not the links.
+	IPv6Prefix string `json:"ipv6_prefix,omitempty" jsonschema:"description=The IPv6 prefix the LANs are numbered from (/16 to /64): one link's own prefix or a unique local prefix. IPv6 connections then use the links with an ipv6_prefix of the same length\\, translated into it (NPTv6). Empty: IPv6 does not use the links"`
 }
 
 // MaxWANLinks bounds network.multi_wan.links (gdpi's link table).
@@ -458,6 +462,13 @@ type WANLink struct {
 	Interface string `json:"interface" jsonschema:"required,description=Its interface: physical\\, VLAN\\, bond or PPPoE\\, in the main routing table"`
 	// Gateway is the next hop to the ISP; empty: the DHCP lease's router or the PPPoE peer.
 	Gateway string `json:"gateway,omitempty" jsonschema:"description=IPv4 gateway; empty on a DHCP or PPPoE interface: the one the ISP gives"`
+	// IPv6Gateway is the IPv6 next hop (ADR-0171); empty: the router that advertises a default
+	// route on the interface (router advertisements). A link-local address is reached on the
+	// link's interface.
+	IPv6Gateway string `json:"ipv6_gateway,omitempty" jsonschema:"description=IPv6 gateway; empty: the router that advertises itself on the interface"`
+	// IPv6Prefix is the prefix the ISP routes to the link (ADR-0171): LAN connections that leave
+	// by this link are translated into it (NPTv6, RFC 6296) unless they are numbered from it.
+	IPv6Prefix string `json:"ipv6_prefix,omitempty" jsonschema:"description=The IPv6 prefix this ISP routes to the link: delegated or routed to it\\, not its on-link prefix. With network.multi_wan.ipv6_prefix\\, IPv6 connections leave by this link translated into it (NPTv6) unless it is that prefix. Empty: IPv6 connections do not use this link"`
 	// Weight is the link's share of new connections within its tier; 0: 1.
 	Weight int `json:"weight,omitempty" jsonschema:"minimum=1,maximum=100,default=1,description=Share of new connections among the links of its tier"`
 	// Tier orders links: the lowest tier with a healthy link carries the traffic; 0: 1.

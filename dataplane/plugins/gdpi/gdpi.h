@@ -258,6 +258,8 @@ typedef struct
   u32 table_id;	 /* its FIB table: a default route via the link's gateway */
   u32 fib_index; /* locked while in use */
   u32 sw_if_index; /* its interface: flows arriving here reply by it; ~0 none */
+  u8 up6;	    /* it carries IPv6 (ADR-0171): IPv6 flows pick among such links */
+  u32 fib_index6;   /* its IPv6 table of the same id (locked while up6), ~0 without */
 } gdpi_wan_link_t;
 
 /* The link of a policy route (an entry of the route ACL), by its table. */
@@ -458,6 +460,7 @@ typedef struct
   u32 wan_gen;
   u8 *wan_by_sw_if;	  /* sw_if_index -> slot + 1, 0 = not a link's interface */
   volatile u32 wan_default_lbi; /* the main table's default route (load-balance), ~0 none */
+  volatile u32 wan_default_lbi6; /* the main IPv6 table's default route, ~0 none */
   gdpi_ips_t *wan_route;	  /* [0]: the route ACL in its own lookup context */
   gdpi_wan_route_t *wan_routes;	  /* by route ACL entry */
   u8 *wan_route_links; /* by route ACL entry: slot | GDPI_WAN_NO_FALLBACK, or NONE (derived) */

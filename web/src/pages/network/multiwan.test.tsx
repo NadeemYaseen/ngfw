@@ -156,3 +156,59 @@ describe('Multi-WAN', () => {
     expect(within(table).getByText('from DHCP or PPPoE')).toBeInTheDocument()
   })
 })
+
+describe('Multi-WAN IPv6 (ADR-0171)', () => {
+  const v6 = {
+    ...base,
+    network: {
+      ...base.network,
+      interfaces: [...base.network.interfaces, { name: 'eth2', dhcp_client: true }],
+      multi_wan: {
+        links: [
+          {
+            name: 'fiber',
+            interface: 'wan0',
+            gateway: '192.0.2.1',
+            ipv6_prefix: '2001:db8:a::/48',
+          },
+          { name: 'cable', interface: 'eth2' },
+        ],
+      },
+    },
+  }
+
+  it("sets the LANs' prefix and a link's IPv6 prefix and gateway", async () => {
+    const { patches } = routes(v6)
+    const user = userEvent.setup()
+    renderAt('/network')
+    const lan = await screen.findByLabelText('IPv6 prefix of the LANs')
+    await user.type(lan, '2001:db8:a::/72')
+    expect(
+      screen.getByText('An IPv6 prefix from /16 to /64, such as 2001:db8:a::/48'),
+    ).toBeInTheDocument()
+    await user.clear(lan)
+    await user.type(lan, '2001:db8:a::/48')
+    await user.click(lan.closest('.gc-form')!.querySelector('button')!)
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0]).toEqual([
+      { op: 'add', path: '/network/multi_wan/ipv6_prefix', value: '2001:db8:a::/48' },
+    ])
+
+    await user.click(screen.getByRole('button', { name: 'Edit cable' }))
+    const dialog = screen.getByRole('dialog')
+    await user.type(within(dialog).getByLabelText('IPv6 prefix'), '2001:db8:b::/48')
+    await user.type(within(dialog).getByLabelText('IPv6 gateway'), 'fe80::1')
+    await user.click(within(dialog).getByRole('button', { name: 'Save to candidate' }))
+    await waitFor(() => expect(patches).toHaveLength(2))
+    expect(patches[1]).toContainEqual({
+      op: 'replace',
+      path: '/network/multi_wan/links/1',
+      value: {
+        name: 'cable',
+        interface: 'eth2',
+        ipv6_prefix: '2001:db8:b::/48',
+        ipv6_gateway: 'fe80::1',
+      },
+    })
+  })
+})

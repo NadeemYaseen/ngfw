@@ -1,7 +1,8 @@
 package vpprender
 
 // Multi-WAN (DP-18, ADR-0073): the links' tables and routes, NAT by link, and gdpi's link table
-// and policy routes.
+// and policy routes. IPv6 (ADR-0171): each link with an IPv6 prefix and gateway gets an IPv6
+// default route in its table, and the LANs' prefix is translated into its prefix (NPTv6).
 
 import (
 	"fmt"
@@ -43,6 +44,15 @@ type WANLink struct {
 	Tier      uint8
 	// Up: healthy (ADR-0073 §2). Until the link has an address and a gateway, it is down.
 	Up bool
+	// Up6: it carries IPv6 (ADR-0171): its table has an IPv6 default route, and the LANs'
+	// prefix is its own or translated into it.
+	Up6 bool
+}
+
+// NPTBinding is an NPTv6 binding (ADR-0171): on its interface, sources in Internal leave as
+// External and destinations in External come in as Internal. The lengths are equal.
+type NPTBinding struct {
+	Internal, External netip.Prefix
 }
 
 // WANRoute is the link of one entry of the policy routes' ACL.
@@ -59,7 +69,14 @@ type WANMeta struct {
 	// peer.
 	Gateway netip.Addr
 	// Source is the link's IPv4 address (lowerWAN: configured or leased; invalid: none yet).
-	Source  netip.Addr
+	Source netip.Addr
+	// Gateway6 is the configured IPv6 gateway; lowerWAN fills in the router of the link's
+	// router advertisements. Prefix6 is the prefix the ISP routes to the link, Internal6 the
+	// LANs' (network.multi_wan.ipv6_prefix): both invalid without IPv6 multi-WAN.
+	Gateway6, Source6  netip.Addr
+	Prefix6, Internal6 netip.Prefix
+	// NoNPT: the link would carry IPv6 translated, but VPP has no npt66 (lowerWAN6).
+	NoNPT   bool
 	Monitor appconfig.WANMonitor
 	Weight  int
 	Tier    int
@@ -121,6 +138,14 @@ func compileWAN(cfg *appconfig.Config, st *State, health func(link string) bool)
 		if gw, err := netip.ParseAddr(l.Gateway); err == nil {
 			m.Gateway = gw
 		}
+		if lan6, err := netip.ParsePrefix(cfg.Network.MultiWAN.IPv6Prefix); err == nil {
+			if p, err := netip.ParsePrefix(l.IPv6Prefix); err == nil && p.Bits() == lan6.Bits() {
+				m.Prefix6, m.Internal6 = p.Masked(), lan6.Masked()
+				if gw, err := netip.ParseAddr(l.IPv6Gateway); err == nil {
+					m.Gateway6 = gw
+				}
+			}
+		}
 		st.WAN.Meta[t] = m
 	}
 }
@@ -168,9 +193,12 @@ func (c *fwCompiler) compileWANRules(cfg *appconfig.Config) {
 				continue // nobody of the rule's users is logged in
 			}
 		}
-		// gdpi pins IPv4 only (ADR-0073 §5).
-		src = slices.DeleteFunc(src, func(p netip.Prefix) bool { return !p.Addr().Is4() })
-		dst = slices.DeleteFunc(dst, func(p netip.Prefix) bool { return !p.Addr().Is4() })
+		// IPv6 is pinned with the LANs' prefix configured (ADR-0171), else it follows the main
+		// table (ADR-0073 §5).
+		if cfg.Network.MultiWAN.IPv6Prefix == "" {
+			src = slices.DeleteFunc(src, func(p netip.Prefix) bool { return !p.Addr().Is4() })
+			dst = slices.DeleteFunc(dst, func(p netip.Prefix) bool { return !p.Addr().Is4() })
+		}
 		n := len(rules)
 		rules = emit(rules, ACLPermit, src, dst, c.services(r.Services))
 		for range len(rules) - n {
@@ -202,7 +230,7 @@ func (c *fwCompiler) compileWANRules(cfg *appconfig.Config) {
 //     prefers on their own interface (an interface address in the pool is bound to no table,
 //     and the egress interface does not choose it).
 //
-// A link without an address or a gateway is down.
+// A link without an address or a gateway is down. IPv6 (ADR-0171) is lowered by lowerWAN6.
 func lowerWAN(want, cur *State) (fallback bool) {
 	if len(want.WAN.Links) == 0 {
 		want.WAN = newWAN()
@@ -258,6 +286,9 @@ func lowerWAN(want, cur *State) (fallback bool) {
 			}
 		}
 	}
+	for t := range want.WAN.Links {
+		lowerWAN6(want, cur, t)
+	}
 	if cur.NoDPI || cur.NoWAN || len(want.DPI) == 0 {
 		for t := range want.WAN.Links {
 			delete(want.Tables, t)
@@ -272,6 +303,60 @@ func lowerWAN(want, cur *State) (fallback bool) {
 		return true
 	}
 	return false
+}
+
+// lowerWAN6 completes link t's IPv6 (ADR-0171). A link carries IPv6 (Up6) when it has an IPv6
+// prefix and gateway (configured, else its router advertisements' router) and the LANs' prefix
+// is its own or can be translated into it (VPP has npt66). It then gets:
+//   - its table's IPv6 default route via the gateway (a link-local one on the link's
+//     interface), resolved in the main table;
+//   - its path of the main table's IPv6 default route, with its tier and weight, so IPv6 to the
+//     Internet is recognised (gdpi pins flows to the main table's default route) and still
+//     flows without gdpi; the agent's source outranks router discovery's route;
+//   - unless the LANs are numbered from its prefix, the NPTv6 binding of its interface.
+func lowerWAN6(want, cur *State, t uint32) {
+	l, m := want.WAN.Links[t], want.WAN.Meta[t]
+	if !m.Prefix6.IsValid() {
+		return
+	}
+	i, ok := want.Interfaces[l.Interface]
+	gw := m.Gateway6
+	if !gw.IsValid() {
+		gw = cur.RARouters[l.Interface]
+	}
+	m.Gateway6, m.Source6 = gw, netip.Addr{}
+	addrs := i.Addresses
+	if i.DHCP || i.V6Auto || i.V6Address {
+		addrs = append(slices.Clone(addrs), cur.V6Dynamic[l.Interface]...)
+	}
+	for _, a := range addrs {
+		if a.Addr().Is6() && !a.Addr().IsLinkLocalUnicast() {
+			m.Source6 = a.Addr()
+			break
+		}
+	}
+	translate := m.Prefix6 != m.Internal6
+	m.NoNPT = translate && cur.NoNPT
+	want.WAN.Meta[t] = m
+	if !ok || !gw.IsValid() || m.NoNPT {
+		return
+	}
+	def := netip.PrefixFrom(netip.IPv6Unspecified(), 0)
+	link := RouteKey{Table: t, Prefix: def, NextHop: gw, ViaMain: true}
+	main := RouteKey{Prefix: def, NextHop: gw}
+	if gw.IsLinkLocalUnicast() {
+		// On the link's interface; VPP reports such a path in the main table (ViaMain).
+		link.Interface, main.Interface = l.Interface, l.Interface
+	}
+	want.Routes[link] = Route{RouteKey: link, Preference: 1, Weight: 1}
+	if l.Up {
+		want.Routes[main] = Route{RouteKey: main, Preference: l.Tier, Weight: uint8(min(l.Weight, 255))}
+	}
+	if translate {
+		want.NPT[l.Interface] = NPTBinding{Internal: m.Internal6, External: m.Prefix6}
+	}
+	l.Up6 = true
+	want.WAN.Links[t] = l
 }
 
 // wanLinksEqual compares gdpi's link tables.
@@ -291,8 +376,15 @@ type WANInfo struct {
 	// Source and Gateway are invalid while the link has no address or gateway (a DHCP link
 	// before its lease); it is then down whatever its health.
 	Source, Gateway netip.Addr
-	Weight, Tier    int
-	Monitor         appconfig.WANMonitor
+	// Source6 and Gateway6 are the link's IPv6 address and gateway, Prefix6 the prefix the LANs
+	// leave by it as (ADR-0171); invalid without IPv6 multi-WAN.
+	Source6, Gateway6 netip.Addr
+	Prefix6           netip.Prefix
+	// IPv6: the link carries IPv6; Translated: by NPTv6 (the LANs' prefix is another);
+	// NoNPT: it would, but VPP has no npt66.
+	IPv6, Translated, NoNPT bool
+	Weight, Tier            int
+	Monitor                 appconfig.WANMonitor
 	// Rules are the policy routes to the link.
 	Rules []string
 	// Pinned: gdpi pins connections to the link; false: the FIB fallback (ADR-0073 §1).
@@ -304,6 +396,9 @@ func wanInfos(st *State, pinned bool) []WANInfo {
 	out := make([]WANInfo, 0, len(st.WAN.Meta))
 	for t, m := range st.WAN.Meta {
 		out = append(out, WANInfo{Name: m.Name, Interface: m.Interface, Table: t, Source: m.Source, Gateway: m.Gateway,
+			Source6: m.Source6, Gateway6: m.Gateway6, Prefix6: m.Prefix6, Translated: m.Prefix6 != m.Internal6,
+			IPv6:   m.Prefix6.IsValid() && m.Gateway6.IsValid() && (m.Prefix6 == m.Internal6 || st.NPT[m.Interface] != NPTBinding{}),
+			NoNPT:  m.NoNPT,
 			Weight: m.Weight, Tier: m.Tier, Monitor: m.Monitor, Rules: slices.Clone(m.Rules), Pinned: pinned})
 	}
 	slices.SortFunc(out, func(a, b WANInfo) int { return strings.Compare(a.Name, b.Name) })

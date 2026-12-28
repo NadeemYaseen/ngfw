@@ -2,6 +2,7 @@ package vpprender
 
 import (
 	"fmt"
+	"maps"
 	"net/netip"
 	"slices"
 	"testing"
@@ -249,4 +250,114 @@ func sortedAddrs(m map[netip.Addr]bool) []netip.Addr {
 	}
 	slices.SortFunc(out, netip.Addr.Compare)
 	return out
+}
+
+// TestWANIPv6 checks IPv6 multi-WAN (ADR-0171): the LANs are numbered from fiber's prefix;
+// cable's connections are translated into its own. Fiber has a configured global gateway,
+// cable learns its router from router advertisements.
+func TestWANIPv6(t *testing.T) {
+	fake := NewFakeDataplane("eth1", "eth2", "eth3")
+	cfg := wanConfig()
+	n := &cfg.Network
+	n.MultiWAN.IPv6Prefix = "2001:db8:a::/48"
+	n.MultiWAN.Links[0].IPv6Prefix, n.MultiWAN.Links[0].IPv6Gateway = "2001:db8:a::/48", "2001:db8:1::2"
+	n.MultiWAN.Links[1].IPv6Prefix = "2001:db8:b::/48"
+	for k := range n.Interfaces {
+		switch n.Interfaces[k].Name {
+		case "eth2":
+			n.Interfaces[k].Addresses = append(n.Interfaces[k].Addresses, "2001:db8:1::1/64")
+		case "eth3":
+			n.Interfaces[k].IPv6Client = &appconfig.IPv6Client{}
+		}
+	}
+	cfg.Policy.WANRules = append(cfg.Policy.WANRules, policy.WANRule{ID: "w3", Name: "v6 to cable", Enabled: true, Dst: []string{"v6-site"}, Link: "cable"})
+	cfg.Policy.AddressObjects = append(cfg.Policy.AddressObjects, policy.AddressObject{Name: "v6-site", Type: policy.AddressPrefix, Values: []string{"2001:db8:ff::/64"}})
+	tables := wanTables(n.MultiWAN.Links)
+	fiber, cable := tables["fiber"], tables["cable"]
+	def6 := netip.MustParsePrefix("::/0")
+
+	// The IPv6 Internet is in the links' zone: the LAN's allow rule to wan reaches it.
+	compiled, _ := Compile(cfg, wanPorts)
+	if !slices.ContainsFunc(compiled.ACLs[inTag("eth1")], func(r ACLRule) bool {
+		return r.Action == ACLReflect && r.Dst.Contains(netip.MustParseAddr("2001:db8:ff::1"))
+	}) {
+		t.Fatalf("lan to wan does not reach the IPv6 Internet:\n%v", compiled.ACLs[inTag("eth1")])
+	}
+
+	// Before cable's router advertisement: fiber carries IPv6, cable does not (no gateway),
+	// and nothing is translated yet.
+	wanApply(t, fake, cfg)
+	lease(fake)
+	wanApply(t, fake, cfg)
+	st, _ := fake.Dump(t.Context())
+	if !st.WAN.Links[fiber].Up6 || st.WAN.Links[cable].Up6 || len(st.NPT) != 0 {
+		t.Fatalf("before the RA: fiber %+v cable %+v npt %v", st.WAN.Links[fiber], st.WAN.Links[cable], st.NPT)
+	}
+
+	// The advertisement comes: cable gets its IPv6 default route on its interface (a
+	// link-local router), its path of the main table's, and the NPTv6 binding.
+	ra := netip.MustParseAddr("fe80::9")
+	fake.Mutate(func(st *State) { st.RARouters["eth3"] = ra })
+	want, _ := wanApply(t, fake, cfg)
+	st, _ = fake.Dump(t.Context())
+	if !st.WAN.Links[fiber].Up6 || !st.WAN.Links[cable].Up6 {
+		t.Fatalf("after the RA: fiber %+v cable %+v", st.WAN.Links[fiber], st.WAN.Links[cable])
+	}
+	routes := map[RouteKey]Route{}
+	for k, r := range st.Routes {
+		if k.Prefix == def6 {
+			routes[k] = r
+		}
+	}
+	expect := map[RouteKey]Route{}
+	for _, r := range []Route{
+		{RouteKey: RouteKey{Table: fiber, Prefix: def6, NextHop: netip.MustParseAddr("2001:db8:1::2"), ViaMain: true}, Preference: 1, Weight: 1},
+		{RouteKey: RouteKey{Table: cable, Prefix: def6, NextHop: ra, Interface: "eth3", ViaMain: true}, Preference: 1, Weight: 1},
+		{RouteKey: RouteKey{Prefix: def6, NextHop: netip.MustParseAddr("2001:db8:1::2")}, Preference: 1, Weight: 3},
+		{RouteKey: RouteKey{Prefix: def6, NextHop: ra, Interface: "eth3"}, Preference: 1, Weight: 1},
+	} {
+		expect[r.RouteKey] = r
+	}
+	if !maps.Equal(routes, expect) {
+		t.Fatalf("IPv6 default routes:\n got %v\nwant %v", routes, expect)
+	}
+	if b := st.NPT["eth3"]; len(st.NPT) != 1 || b.Internal.String() != "2001:db8:a::/48" || b.External.String() != "2001:db8:b::/48" {
+		t.Fatalf("npt66: %v", st.NPT)
+	}
+	// The IPv6 policy route pins to cable.
+	if !slices.ContainsFunc(st.ACLs[wanRouteTag], func(r ACLRule) bool { return r.Dst.String() == "2001:db8:ff::/64" }) {
+		t.Fatalf("policy routes: %v", st.ACLs[wanRouteTag])
+	}
+	ws := wanInfos(want, true)
+	if ws[0].Name != "cable" || !ws[0].IPv6 || !ws[0].Translated || ws[0].Gateway6 != ra || ws[1].Translated || !ws[1].IPv6 {
+		t.Fatalf("links: %+v", ws)
+	}
+
+	// A VPP without npt66: cable does not carry IPv6; fiber, which needs no translation, does.
+	nonpt := NewFakeDataplane("eth1", "eth2", "eth3")
+	nonpt.Mutate(func(st *State) { st.NoNPT = true })
+	wanApply(t, nonpt, cfg)
+	lease(nonpt)
+	nonpt.Mutate(func(st *State) { st.RARouters["eth3"] = ra })
+	want, _ = wanApply(t, nonpt, cfg)
+	st, _ = nonpt.Dump(t.Context())
+	if !st.WAN.Links[fiber].Up6 || st.WAN.Links[cable].Up6 || len(st.NPT) != 0 {
+		t.Fatalf("without npt66: fiber %+v cable %+v npt %v", st.WAN.Links[fiber], st.WAN.Links[cable], st.NPT)
+	}
+	if ws := wanInfos(want, true); !ws[0].NoNPT || ws[0].IPv6 {
+		t.Fatalf("without npt66: %+v", ws[0])
+	}
+
+	// IPv6 multi-WAN off again: the binding, the IPv6 routes and the IPv6 policy route go.
+	n.MultiWAN.IPv6Prefix = ""
+	wanApply(t, fake, cfg)
+	st, _ = fake.Dump(t.Context())
+	for k := range st.Routes {
+		if k.Prefix == def6 {
+			t.Fatalf("IPv6 route left: %+v", k)
+		}
+	}
+	if len(st.NPT) != 0 || st.WAN.Links[fiber].Up6 || slices.ContainsFunc(st.ACLs[wanRouteTag], func(r ACLRule) bool { return r.Dst.Addr().Is6() }) {
+		t.Fatalf("after turning IPv6 off: npt %v links %+v acl %v", st.NPT, st.WAN.Links, st.ACLs[wanRouteTag])
+	}
 }

@@ -86,6 +86,8 @@ const (
 	OpSetQueues         OpKind = "set-queues"
 	OpSetWANLinks       OpKind = "set-wan-links"
 	OpSetWANRoutes      OpKind = "set-wan-routes"
+	OpSetNPT            OpKind = "set-npt66"
+	OpDelNPT            OpKind = "del-npt66"
 	OpSetShaper         OpKind = "set-shaper"
 	OpCaptureOn         OpKind = "capture-enable"
 	OpLoadURLDB         OpKind = "load-url-db"
@@ -164,6 +166,8 @@ type Op struct {
 	// WAN is gdpi's multi-WAN state: the links of OpSetWANLinks, the routes of OpSetWANRoutes
 	// (ADR-0073).
 	WAN WAN
+	// NPT is the binding of OpSetNPT on Interface (OpDelNPT: the one it holds, ADR-0171).
+	NPT NPTBinding
 	// DenyLog is the content of OpSetDenyLog on AppKey (ADR-0056); OpDenyLogOn uses On.
 	DenyLog DenyLogPoint
 	// GfwV2 carries the mode and timeouts of OpSetGfwV2; V2Zone the zone of OpSetV2Zone on
@@ -473,6 +477,8 @@ func (o Op) String() string {
 		return fmt.Sprintf("%s (%d links)", o.Kind, len(o.WAN.Links))
 	case OpSetWANRoutes:
 		return fmt.Sprintf("%s %q (%d entries)", o.Kind, o.WAN.RouteACL, len(o.WAN.Routes))
+	case OpSetNPT, OpDelNPT:
+		return fmt.Sprintf("%s %s %s -> %s", o.Kind, o.Interface.Name, o.NPT.Internal, o.NPT.External)
 	case OpDenyLogOn:
 		return fmt.Sprintf("%s %t", o.Kind, o.On)
 	case OpSetGfwV2:
@@ -681,6 +687,14 @@ func Diff(cur, want *State) []Op {
 		if len(keep) < len(cur.WAN.Links) {
 			add(Op{Kind: OpSetWANLinks, WAN: WAN{Links: keep}})
 			wanCleared = true
+		}
+	}
+	// 1d. NPTv6 bindings no longer wanted or on interfaces that go (ADR-0171).
+	if !cur.NoNPT {
+		for _, n := range sortedKeys(cur.NPT) {
+			if _, ok := want.NPT[n]; !ok || gone(n) {
+				add(Op{Kind: OpDelNPT, Interface: cur.Interfaces[n], NPT: cur.NPT[n]})
+			}
 		}
 	}
 	// 1d. gdpi on interfaces that no longer want it or go away (nothing when VPP has no gdpi).
@@ -1162,6 +1176,14 @@ func Diff(cur, want *State) []Op {
 		c, ok := cur.Routes[r.RouteKey]
 		if !ok || c.Preference != r.Preference || c.weight() != r.weight() || (r.Interface != "" && recreate[r.Interface]) {
 			add(Op{Kind: OpAddRoute, Route: r})
+		}
+	}
+	// 10a. NPTv6 bindings (ADR-0171), before gdpi sends IPv6 by them: set in place when changed.
+	if !cur.NoNPT {
+		for _, n := range sortedKeys(want.NPT) {
+			if c, ok := cur.NPT[n]; !ok || c != want.NPT[n] || recreate[n] {
+				add(Op{Kind: OpSetNPT, Interface: want.Interfaces[n], NPT: want.NPT[n]})
+			}
 		}
 	}
 	// 10b. Multi-WAN (ADR-0073): gdpi's links once their tables have routes and their interfaces

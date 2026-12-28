@@ -36,6 +36,15 @@ export interface WANLinksStatus {
     latency_ms: number
     policy_routes?: string[]
     pinned: boolean
+    /** ADR-0171; absent without IPv6 multi-WAN on the link */
+    ipv6?: {
+      carries: boolean
+      reason?: string
+      prefix: string
+      translated: boolean
+      address?: string
+      gateway?: string
+    }
   }>
 }
 
@@ -46,6 +55,18 @@ interface Row {
 
 const NAME = /^[a-zA-Z][a-zA-Z0-9_-]{0,31}$/
 const IPV4 = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/
+
+/** An IPv6 address (shape only; the appliance validates it). */
+function isIPv6(s: string): boolean {
+  return /^[0-9a-fA-F:]+$/.test(s) && s.includes(':') && (s.match(/::/g) ?? []).length <= 1
+}
+
+/** An IPv6 prefix of /16 to /64 for NPTv6 (shape only). */
+function isWANPrefix6(s: string): boolean {
+  const [addr, len, ...rest] = s.split('/')
+  const n = Number(len)
+  return rest.length === 0 && isIPv6(addr) && Number.isInteger(n) && n >= 16 && n <= 64
+}
 
 /** Interfaces that can be a link: routed, in the main VRF, not management, not a member. */
 function candidates(net: Network): string[] {
@@ -116,6 +137,25 @@ export function MultiWanCard({
           {r.l.gateway ?? state(r.l.name)?.gateway ?? t('wan.gatewayAuto')}
         </span>
       ),
+    },
+    {
+      id: 'ipv6',
+      header: t('wan.ipv6'),
+      accessor: (r) => r.l.ipv6_prefix ?? '',
+      cell: (r) => {
+        if (!r.l.ipv6_prefix) return <span className="gc-muted">—</span>
+        const s = state(r.l.name)?.ipv6
+        return (
+          <span title={s?.reason}>
+            {r.l.ipv6_prefix}{' '}
+            {s && !s.carries ? (
+              <Badge tone="warning">{t('wan.ipv6Not')}</Badge>
+            ) : s?.translated ? (
+              <Badge>{t('wan.ipv6Translated')}</Badge>
+            ) : null}
+          </span>
+        )
+      },
     },
     { id: 'weight', header: t('wan.weight'), accessor: (r) => r.l.weight ?? 1 },
     { id: 'tier', header: t('wan.tier'), accessor: (r) => r.l.tier ?? 1 },
@@ -209,6 +249,9 @@ export function MultiWanCard({
     >
       {del.error && <Alert tone="danger">{del.error}</Alert>}
       {unpinned && <Alert tone="warning">{t('wan.fallback')}</Alert>}
+      {list.length > 0 && (
+        <LANPrefix6 current={net.multi_wan?.ipv6_prefix ?? ''} canEdit={canEdit} />
+      )}
       <DataTable
         columns={columns}
         rows={rows}
@@ -227,6 +270,41 @@ export function MultiWanCard({
         />
       )}
     </Card>
+  )
+}
+
+/** network.multi_wan.ipv6_prefix: the prefix the LANs are numbered from (ADR-0171). */
+function LANPrefix6({ current, canEdit }: { current: string; canEdit: boolean }) {
+  const [value, setValue] = useState(current)
+  const { save, busy, error } = useSave()
+  const bad = value !== '' && !isWANPrefix6(value)
+  const path = '/network/multi_wan/ipv6_prefix'
+  const submit = () =>
+    save(
+      value === ''
+        ? [{ op: 'remove', path }]
+        : [{ op: current === '' ? 'add' : 'replace', path, value }],
+    )
+  return (
+    <div className="gc-form">
+      {error && <Alert tone="danger">{error}</Alert>}
+      <div className="gc-form__row">
+        <Input
+          label={t('wan.lanPrefix6')}
+          value={value}
+          placeholder={t('wan.lanPrefix6None')}
+          hint={t('wan.lanPrefix6Hint')}
+          disabled={!canEdit}
+          onChange={(e) => setValue(e.target.value.trim())}
+          error={bad ? t('wan.prefix6Bad') : undefined}
+        />
+        {canEdit && value !== current && (
+          <Button size="sm" onClick={submit} disabled={busy || bad}>
+            {t('network.saveToCandidate')}
+          </Button>
+        )}
+      </div>
+    </div>
   )
 }
 
@@ -254,11 +332,15 @@ function EditLink({
   const [weight, setWeight] = useState(l?.weight ? String(l.weight) : '')
   const [tier, setTier] = useState(l?.tier ? String(l.tier) : '')
   const [targets, setTargets] = useState((l?.monitor?.targets ?? []).join(' '))
+  const [prefix6, setPrefix6] = useState(l?.ipv6_prefix ?? '')
+  const [gateway6, setGateway6] = useState(l?.ipv6_gateway ?? '')
   const { save, busy, error } = useSave(onClose)
 
   const nameBad = !NAME.test(name)
   const nameTaken = names.some((n, i) => n === name && i !== row?.index)
   const gwBad = gateway !== '' && !IPV4.test(gateway)
+  const prefix6Bad = prefix6 !== '' && !isWANPrefix6(prefix6)
+  const gw6Bad = gateway6 !== '' && !isIPv6(gateway6)
   const between = (v: string, lo: number, hi: number) => {
     if (v === '') return false
     const n = Number(v)
@@ -271,6 +353,8 @@ function EditLink({
     nameTaken ||
     !iface ||
     gwBad ||
+    prefix6Bad ||
+    gw6Bad ||
     between(weight, 1, 100) ||
     between(tier, 1, 4) ||
     targetsBad
@@ -282,6 +366,8 @@ function EditLink({
       name,
       interface: iface,
       gateway: gateway || undefined,
+      ipv6_prefix: prefix6 || undefined,
+      ipv6_gateway: gateway6 || undefined,
       weight: weight ? Number(weight) : undefined,
       tier: tier ? Number(tier) : undefined,
       monitor: Object.values(monitor).some((v) => v !== undefined) ? compact(monitor) : undefined,
@@ -345,6 +431,24 @@ function EditLink({
           onChange={(e) => setGateway(e.target.value.trim())}
           error={gwBad ? t('wan.gatewayBad') : undefined}
         />
+        <div className="gc-form__row">
+          <Input
+            label={t('wan.prefix6')}
+            value={prefix6}
+            placeholder={t('wan.prefix6None')}
+            hint={t('wan.prefix6Hint')}
+            onChange={(e) => setPrefix6(e.target.value.trim())}
+            error={prefix6Bad ? t('wan.prefix6Bad') : undefined}
+          />
+          <Input
+            label={t('wan.gateway6')}
+            value={gateway6}
+            placeholder={t('wan.gateway6Auto')}
+            hint={t('wan.gateway6Hint')}
+            onChange={(e) => setGateway6(e.target.value.trim())}
+            error={gw6Bad ? t('wan.gateway6Bad') : undefined}
+          />
+        </div>
         <div className="gc-form__row">
           <Input
             label={t('wan.weight')}

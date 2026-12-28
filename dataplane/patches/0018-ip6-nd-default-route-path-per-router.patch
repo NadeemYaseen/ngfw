@@ -1,0 +1,196 @@
+From 88222e8fb16272246b8283572401b8e3ec5f0bae Mon Sep 17 00:00:00 2001
+From: Gencore <dev@invalid>
+Date: Mon, 28 Dec 2026 02:10:00 +0000
+Subject: [PATCH 2/2] ip6-nd: keep a default route path per router
+
+Type: fix
+
+Router discovery (rd_cp) keeps a list of default routers, but installed
+each one with fib_table_entry_update_one_path, which replaces the
+default route's paths: with routers on two interfaces (or two routers
+on one link) the default route held whichever advertised last, and
+when that router's lifetime expired its path was removed, leaving no
+default route while the other router was still valid. Each router now
+adds its own path, which remove_default_route already removes alone,
+so the default route has one path per valid router (RFC 4861, 6.3.6).
+
+Change-Id: I0000000000000000000000000000000000000018
+Signed-off-by: Gencore <dev@invalid>
+---
+ src/vnet/ip6-nd/rd_cp.api   | 27 ++++++++++++++++++++++++++-
+ src/vnet/ip6-nd/rd_cp.c     | 32 +++++++++++++++++++++++++-------
+ src/vnet/ip6-nd/rd_cp.h     |  8 ++++++++
+ src/vnet/ip6-nd/rd_cp_api.c | 36 ++++++++++++++++++++++++++++++++++++
+ 4 files changed, 95 insertions(+), 8 deletions(-)
+
+diff --git a/src/vnet/ip6-nd/rd_cp.api b/src/vnet/ip6-nd/rd_cp.api
+index 5848078..cb5101c 100644
+--- a/src/vnet/ip6-nd/rd_cp.api
++++ b/src/vnet/ip6-nd/rd_cp.api
+@@ -13,9 +13,10 @@
+  * limitations under the License.
+  */
+ 
+-option version = "1.0.1";
++option version = "1.1.0";
+ 
+ import "vnet/interface_types.api";
++import "vnet/ip/ip_types.api";
+ 
+ /** \brief Enable/disable IPv6 ND address autoconfiguration
+            and setting up default routes
+@@ -37,6 +38,30 @@ autoreply define ip6_nd_address_autoconfig
+   bool install_default_routes;
+ };
+ 
++/** \brief Dump the default routers learned from router advertisements
++    @param client_index - opaque cookie to identify the sender
++    @param context - sender context, to match reply w/ request
++*/
++define ip6_nd_default_router_dump
++{
++  u32 client_index;
++  u32 context;
++};
++
++/** \brief A default router learned from router advertisements
++    @param context - sender context, to match reply w/ request
++    @param sw_if_index - the interface it advertised on
++    @param router - its (link-local) address
++    @param lifetime - seconds left of its router lifetime
++*/
++define ip6_nd_default_router_details
++{
++  u32 context;
++  vl_api_interface_index_t sw_if_index;
++  vl_api_ip6_address_t router;
++  f64 lifetime;
++};
++
+ /*
+  * Local Variables:
+  * eval: (c-set-style "gnu")
+diff --git a/src/vnet/ip6-nd/rd_cp.c b/src/vnet/ip6-nd/rd_cp.c
+index 9a5e8fb..fde3873 100644
+--- a/src/vnet/ip6-nd/rd_cp.c
++++ b/src/vnet/ip6-nd/rd_cp.c
+@@ -4,6 +4,7 @@
+  */
+ 
+ #include <vnet/ip6-nd/ip6_ra.h>
++#include <vnet/ip6-nd/rd_cp.h>
+ 
+ #include <vnet/ip/ip6.h>
+ #include <vnet/ip/ip6_link.h>
+@@ -125,13 +126,15 @@ add_default_route (vlib_main_t * vm, u32 sw_if_index,
+     ip46_address_t nh = {
+       .ip6 = default_route->router_address,
+     };
+-    fib_table_entry_update_one_path (fib_index, &pfx,
+-				     FIB_SOURCE_API,
+-				     FIB_ENTRY_FLAG_NONE,
+-				     DPO_PROTO_IP6,
+-				     &nh,
+-				     default_route->sw_if_index,
+-				     0, 1, NULL, FIB_ROUTE_PATH_FLAG_NONE);
++    /* A path per router: each default router of each interface keeps its path, as
++     * remove_default_route removes only its own (RFC 4861 6.3.6). */
++    fib_table_entry_path_add (fib_index, &pfx,
++			      FIB_SOURCE_API,
++			      FIB_ENTRY_FLAG_NONE,
++			      DPO_PROTO_IP6,
++			      &nh,
++			      default_route->sw_if_index,
++			      0, 1, NULL, FIB_ROUTE_PATH_FLAG_NONE);
+   }
+ }
+ 
+@@ -150,6 +153,21 @@ remove_slaac_address (vlib_main_t * vm, slaac_address_t * slaac_address)
+   return rv != 0;
+ }
+ 
++void
++rd_cp_default_router_walk (rd_cp_default_router_walk_cb_t cb, void *ctx)
++{
++  rd_cp_main_t *rm = &rd_cp_main;
++  default_route_t *default_route;
++  f64 now = vlib_time_now (vlib_get_main ());
++
++  pool_foreach (default_route, rm->default_route_pool)
++    {
++      if (cb (default_route->sw_if_index, &default_route->router_address,
++	      default_route->due_time - now, ctx) == WALK_STOP)
++	break;
++    }
++}
++
+ static void
+ remove_default_route (vlib_main_t * vm, default_route_t * default_route)
+ {
+diff --git a/src/vnet/ip6-nd/rd_cp.h b/src/vnet/ip6-nd/rd_cp.h
+index 93518c5..ea0a8eb 100644
+--- a/src/vnet/ip6-nd/rd_cp.h
++++ b/src/vnet/ip6-nd/rd_cp.h
+@@ -12,4 +12,12 @@ extern int rd_cp_set_address_autoconfig (u32 sw_if_index,
+ 					 u8 enable,
+ 					 u8 install_default_routes);
+ 
++/* The default routers learned from router advertisements, with the seconds left of each
++ * one's lifetime. */
++typedef walk_rc_t (*rd_cp_default_router_walk_cb_t) (u32 sw_if_index,
++						     const ip6_address_t *router,
++						     f64 lifetime, void *ctx);
++extern void rd_cp_default_router_walk (rd_cp_default_router_walk_cb_t cb,
++				       void *ctx);
++
+ #endif
+diff --git a/src/vnet/ip6-nd/rd_cp_api.c b/src/vnet/ip6-nd/rd_cp_api.c
+index de79a8c..65ac26c 100644
+--- a/src/vnet/ip6-nd/rd_cp_api.c
++++ b/src/vnet/ip6-nd/rd_cp_api.c
+@@ -43,6 +43,42 @@ vl_api_ip6_nd_address_autoconfig_t_handler (vl_api_ip6_nd_address_autoconfig_t
+   REPLY_MACRO (VL_API_IP6_ND_ADDRESS_AUTOCONFIG_REPLY);
+ }
+ 
++typedef struct
++{
++  vl_api_registration_t *reg;
++  u32 context;
++} rd_cp_router_dump_ctx_t;
++
++static walk_rc_t
++send_ip6_nd_default_router_details (u32 sw_if_index, const ip6_address_t *router,
++				    f64 lifetime, void *arg)
++{
++  rd_cp_router_dump_ctx_t *ctx = arg;
++  vl_api_ip6_nd_default_router_details_t *rmp;
++
++  rmp = vl_msg_api_alloc_zero (sizeof (*rmp));
++  rmp->_vl_msg_id = htons (VL_API_IP6_ND_DEFAULT_ROUTER_DETAILS + REPLY_MSG_ID_BASE);
++  rmp->context = ctx->context;
++  rmp->sw_if_index = htonl (sw_if_index);
++  clib_memcpy (rmp->router, router, sizeof (rmp->router));
++  rmp->lifetime = clib_host_to_net_f64 (lifetime);
++  vl_api_send_msg (ctx->reg, (u8 *) rmp);
++  return WALK_CONTINUE;
++}
++
++static void
++vl_api_ip6_nd_default_router_dump_t_handler (vl_api_ip6_nd_default_router_dump_t *mp)
++{
++  rd_cp_router_dump_ctx_t ctx = {
++    .reg = vl_api_client_index_to_registration (mp->client_index),
++    .context = mp->context,
++  };
++
++  if (!ctx.reg)
++    return;
++  rd_cp_default_router_walk (send_ip6_nd_default_router_details, &ctx);
++}
++
+ #include <vnet/ip6-nd/rd_cp.api.c>
+ 
+ static clib_error_t *
+-- 
+2.43.0
+

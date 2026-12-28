@@ -196,6 +196,23 @@ type WANLinkState struct {
 	// Pinned: connections are pinned to the link (gdpi); false: plain routes share traffic
 	// (DPI off or gdpi missing, ADR-0073 §1).
 	Pinned bool `json:"pinned"`
+	// IPv6 is the link's IPv6 (ADR-0171); absent without IPv6 multi-WAN on the link
+	// (network.multi_wan.ipv6_prefix and the link's ipv6_prefix).
+	IPv6 *WANLinkIPv6 `json:"ipv6,omitempty"`
+}
+
+// WANLinkIPv6 is a multi-WAN link's IPv6 (ADR-0171).
+type WANLinkIPv6 struct {
+	// Carries: IPv6 connections use the link. It needs a gateway (configured or advertised)
+	// and, unless the LANs are numbered from its prefix, NPTv6 in the data plane.
+	Carries bool `json:"carries"`
+	// Reason is why it does not.
+	Reason string `json:"reason,omitempty"`
+	// Prefix is the prefix the LANs' connections leave by the link as; Translated: by NPTv6.
+	Prefix     string `json:"prefix"`
+	Translated bool   `json:"translated"`
+	Address    string `json:"address,omitempty"`
+	Gateway    string `json:"gateway,omitempty"`
 }
 
 func (s *Server) handleWANLinks(_ http.ResponseWriter, _ *http.Request, _ *Principal) (any, error) {

@@ -1041,7 +1041,12 @@ func (v *validator) multiWAN() {
 	if len(links) > MaxWANLinks {
 		v.err(ptr("network", "multi_wan", "links", MaxWANLinks), "net.wan_count", "at most %d links", MaxWANLinks)
 	}
-	names, ifaces := map[string]int{}, map[string]int{}
+	names, ifaces, prefixes6 := map[string]int{}, map[string]int{}, map[netip.Prefix]int{}
+	lan6, lan6Err := netip.Prefix{}, false
+	if s := v.c.Network.MultiWAN.IPv6Prefix; s != "" {
+		lan6, lan6Err = v.wanPrefix6(ptr("network", "multi_wan", "ipv6_prefix"), s)
+		lan6Err = !lan6Err
+	}
 	for i, l := range links {
 		p := ptr("network", "multi_wan", "links", i)
 		if !reWANName.MatchString(l.Name) {
@@ -1062,6 +1067,25 @@ func (v *validator) multiWAN() {
 			v.err(p+"/tier", "net.wan_tier", "tier %d out of range 1..4", l.Tier)
 		}
 		v.wanMonitor(p+"/monitor", l.Monitor)
+		if l.IPv6Gateway != "" {
+			if gw, err := netip.ParseAddr(l.IPv6Gateway); err != nil || !gw.Is6() || gw.Is4In6() || gw.Zone() != "" {
+				v.err(p+"/ipv6_gateway", "net.wan_gateway6", "%q is not an IPv6 address", l.IPv6Gateway)
+			}
+		}
+		if l.IPv6Prefix != "" {
+			if pfx, ok := v.wanPrefix6(p+"/ipv6_prefix", l.IPv6Prefix); ok {
+				if j, dup := prefixes6[pfx]; dup {
+					v.err(p+"/ipv6_prefix", "net.wan_prefix6_duplicate", "%s is already link %q's prefix", pfx, links[j].Name)
+				}
+				prefixes6[pfx] = i
+				if lan6.IsValid() && pfx.Bits() != lan6.Bits() {
+					v.err(p+"/ipv6_prefix", "net.wan_prefix6_length", "%s: NPTv6 translates between prefixes of one length: make it a /%d like network.multi_wan.ipv6_prefix", pfx, lan6.Bits())
+				}
+				if lan6.IsValid() && pfx != lan6 && pfx.Overlaps(lan6) {
+					v.err(p+"/ipv6_prefix", "net.wan_prefix6_overlap", "%s overlaps network.multi_wan.ipv6_prefix %s without being it", pfx, lan6)
+				}
+			}
+		}
 		it, ok := v.requireDataIface(p+"/interface", l.Interface, "net.wan_interface")
 		if !ok {
 			continue
@@ -1095,14 +1119,42 @@ func (v *validator) multiWAN() {
 		}
 	}
 	if len(links) == 0 {
+		if v.c.Network.MultiWAN.IPv6Prefix != "" && !lan6Err {
+			v.err(ptr("network", "multi_wan", "ipv6_prefix"), "net.wan_prefix6_links", "no links to spread IPv6 over: add links or remove ipv6_prefix")
+		}
 		return
 	}
 	for i, r := range v.c.Network.StaticRoutes {
-		if pfx, err := netip.ParsePrefix(r.Prefix); err == nil && pfx.Bits() == 0 && pfx.Addr().Is4() && r.VRF == "" && !r.Blackhole {
+		pfx, err := netip.ParsePrefix(r.Prefix)
+		if err != nil || pfx.Bits() != 0 || r.VRF != "" || r.Blackhole {
+			continue
+		}
+		switch {
+		case pfx.Addr().Is4():
 			v.err(ptr("network", "static_routes", i, "prefix"), "net.wan_default_route",
 				"the multi-WAN links route the Internet: remove this IPv4 default route")
+		case lan6.IsValid():
+			v.err(ptr("network", "static_routes", i, "prefix"), "net.wan_default_route",
+				"the multi-WAN links route the IPv6 Internet (network.multi_wan.ipv6_prefix): remove this IPv6 default route")
 		}
 	}
+}
+
+// wanPrefix6 parses a multi-WAN IPv6 prefix: /16 to /64 (NPTv6's checksum-neutral rewrite
+// needs the bits 48-63 or an interface identifier word), no host bits.
+func (v *validator) wanPrefix6(p, s string) (netip.Prefix, bool) {
+	pfx, err := netip.ParsePrefix(s)
+	switch {
+	case err != nil || !pfx.Addr().Is6() || pfx.Addr().Is4In6() || pfx.Addr().Zone() != "":
+		v.err(p, "net.wan_prefix6", "%q is not an IPv6 prefix", s)
+	case pfx.Bits() > 64 || pfx.Bits() < 16:
+		v.err(p, "net.wan_prefix6", "%s: the prefix length must be /16 to /64", pfx)
+	case pfx != pfx.Masked():
+		v.err(p, "net.wan_prefix6", "%s has host bits set: %s", pfx, pfx.Masked())
+	default:
+		return pfx, true
+	}
+	return netip.Prefix{}, false
 }
 
 func (v *validator) wanMonitor(p string, m WANMonitor) {

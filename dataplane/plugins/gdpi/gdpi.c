@@ -584,7 +584,7 @@ gdpi_init (vlib_main_t *vm)
 {
   gdpi_main_t *gm = &gdpi_main;
   gm->vlib_main = vm;
-  gm->wan_default_lbi = ~0;
+  gm->wan_default_lbi = gm->wan_default_lbi6 = ~0;
   gm->vnet_main = vnet_get_main ();
   if (!gm->max_packets)
     gm->max_packets = GDPI_DEFAULT_MAX_PACKETS;

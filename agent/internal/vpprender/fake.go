@@ -499,6 +499,22 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 			return fmt.Errorf("del qos point %s: none", op.AppKey.Interface)
 		}
 		delete(st.QoS.Points, op.AppKey)
+	case OpSetNPT:
+		if st.NoNPT {
+			return fmt.Errorf("set npt66: no npt66 plugin")
+		}
+		if _, ok := st.Interfaces[op.Interface.Name]; !ok {
+			return fmt.Errorf("set npt66: interface %s missing", op.Interface.Name)
+		}
+		if op.NPT.Internal.Bits() > 64 || op.NPT.External.Bits() > 64 {
+			return fmt.Errorf("set npt66: prefixes longer than /64")
+		}
+		st.NPT[op.Interface.Name] = op.NPT
+	case OpDelNPT:
+		if _, ok := st.NPT[op.Interface.Name]; !ok {
+			return fmt.Errorf("del npt66 %s: none", op.Interface.Name)
+		}
+		delete(st.NPT, op.Interface.Name)
 	case OpSetWANLinks:
 		if st.NoDPI || st.NoWAN {
 			return fmt.Errorf("set wan links: no gdpi multi-WAN")
@@ -797,6 +813,9 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 			if l.Interface == i.Name {
 				return fmt.Errorf("interface %s is the interface of wan link %d", i.Name, t)
 			}
+		}
+		if _, ok := st.NPT[i.Name]; ok {
+			return fmt.Errorf("interface %s has an npt66 binding", i.Name)
 		}
 		for _, x := range st.Interfaces {
 			if (x.Kind == KindVLAN || x.Kind == KindPPPoE) && x.Parent == i.Name {

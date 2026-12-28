@@ -249,6 +249,55 @@ func TestMultiWAN(t *testing.T) {
 	}
 }
 
+// TestMultiWANIPv6 checks IPv6 multi-WAN's prefixes and gateways (ADR-0171).
+func TestMultiWANIPv6(t *testing.T) {
+	base := func() *Config {
+		c := load(t)
+		c.Network.StaticRoutes = c.Network.StaticRoutes[1:]
+		c.Network.Interfaces = append(c.Network.Interfaces, Interface{Name: "wan1", IPConfig: IPConfig{DHCPClient: true}})
+		c.Policy.Zones[0].Interfaces = append(c.Policy.Zones[0].Interfaces, "wan1")
+		c.Network.MultiWAN.IPv6Prefix = "2001:db8:a::/48"
+		c.Network.MultiWAN.Links = []WANLink{
+			{Name: "fiber", Interface: "wan0", Gateway: "203.0.113.1", IPv6Prefix: "2001:db8:a::/48", IPv6Gateway: "fe80::1"},
+			{Name: "cable", Interface: "wan1", IPv6Prefix: "2001:db8:b::/48"}, // the advertised router
+		}
+		return c
+	}
+	if ps := Validate(base()); ps.HasErrors() {
+		t.Fatalf("valid IPv6 multi-WAN refused:\n%s", ps.Error())
+	}
+	c := base()
+	c.Network.MultiWAN.Links[0].IPv6Gateway = "192.0.2.1"
+	c.Network.MultiWAN.Links[1].IPv6Prefix = "2001:db8:b::/56"
+	ps := Validate(c)
+	mustHave(t, ps, "net.wan_gateway6", "/network/multi_wan/links/0/ipv6_gateway")
+	mustHave(t, ps, "net.wan_prefix6_length", "/network/multi_wan/links/1/ipv6_prefix")
+
+	c = base()
+	c.Network.MultiWAN.Links[1].IPv6Prefix = "2001:db8:a::/48"
+	mustHave(t, Validate(c), "net.wan_prefix6_duplicate", "/network/multi_wan/links/1/ipv6_prefix")
+
+	c = base()
+	c.Network.MultiWAN.Links[1].IPv6Prefix = "2001:db8::/32"
+	ps = Validate(c)
+	mustHave(t, ps, "net.wan_prefix6_length", "/network/multi_wan/links/1/ipv6_prefix")
+	mustHave(t, ps, "net.wan_prefix6_overlap", "/network/multi_wan/links/1/ipv6_prefix")
+
+	for _, bad := range []string{"2001:db8:a::/72", "2001:db8:a::1/48", "10.0.0.0/8", "fe80::/10%eth0"} {
+		c = base()
+		c.Network.MultiWAN.IPv6Prefix = bad
+		mustHave(t, Validate(c), "net.wan_prefix6", "/network/multi_wan/ipv6_prefix")
+	}
+
+	c = base()
+	c.Network.StaticRoutes = append(c.Network.StaticRoutes, StaticRoute{Prefix: "::/0", NextHop: "fe80::1", Interface: "wan0"})
+	mustHave(t, Validate(c), "net.wan_default_route", fmt.Sprintf("/network/static_routes/%d/prefix", len(c.Network.StaticRoutes)-1))
+
+	c = base()
+	c.Network.MultiWAN.Links = nil
+	mustHave(t, Validate(c), "net.wan_prefix6_links", "/network/multi_wan/ipv6_prefix")
+}
+
 func TestAddressOverlapAndMTU(t *testing.T) {
 	c := load(t)
 	c.Network.VLANs[1].Addresses = []string{"10.20.10.129/25"}    // overlaps bond0.10 in default VRF

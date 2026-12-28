@@ -235,10 +235,13 @@ func (c *fwCompiler) zoneSets(cfg *appconfig.Config) {
 		}
 	}
 	// The multi-WAN links' default routes (installed once VPP is read back, ADR-0073): the
-	// Internet is in the links' zone.
+	// Internet is in the links' zone, and the IPv6 Internet with IPv6 multi-WAN (ADR-0171).
 	for _, t := range slices.Sorted(maps.Keys(c.st.WAN.Links)) {
 		if zone, ok := c.zoneOf[c.st.WAN.Links[t].Interface]; ok {
 			byTable[0] = append(byTable[0], entry{netip.MustParsePrefix("0.0.0.0/0"), zone})
+			if c.st.WAN.Meta[t].Prefix6.IsValid() {
+				byTable[0] = append(byTable[0], entry{netip.MustParsePrefix("::/0"), zone})
+			}
 		}
 	}
 	// Learned routes (BGP, OSPF; default table only, where FRR runs) join the zone of their

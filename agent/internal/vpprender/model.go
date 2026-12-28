@@ -352,6 +352,15 @@ type State struct {
 	// gdpi plugin predates multi-WAN.
 	WAN   WAN
 	NoWAN bool
+	// NPT are the NPTv6 bindings (ADR-0171) by interface: the LANs' prefix translated into a
+	// multi-WAN link's. NoNPT is read back: VPP has no npt66 plugin (or one without patch 0017's
+	// dump), and IPv6 uses only the links that need no translation.
+	NPT   map[string]NPTBinding
+	NoNPT bool
+	// RARouters is, per interface, the default router its router advertisements gave (VPP's
+	// router discovery, ADR-0079): readback only, the IPv6 gateway of a multi-WAN link with
+	// none configured (ADR-0171). The lowest address when several routers advertise.
+	RARouters map[string]netip.Addr
 	// LLDP are the ports that run LLDP, by interface; LLDPName the system name announced
 	// (ENG-06, ADR-0076). Read back from lldp_dump; NoLLDP: VPP has no lldp plugin.
 	LLDP     map[string]LLDPPort
@@ -665,7 +674,7 @@ func (n NAT) clone() NAT {
 // NewState returns an empty state.
 func NewState() *State {
 	return &State{Tables: map[uint32]string{}, Interfaces: map[string]Interface{}, Routes: map[RouteKey]Route{}, ACLs: map[string][]ACLRule{}, WGPeers: map[string]WGPeer{}, IKE: map[string]IKEProfile{}, URPF: map[string]string{}, NAT: newNAT(), Flows: FlowExport{Observe: map[string]bool{}}, DPI: map[string]bool{},
-		IDS: IDSMirror{Mirror: map[string]bool{}}, Zeek: IDSMirror{Mirror: map[string]bool{}}, IPS: IPSSteer{Steer: map[string]SteerMode{}}, IPSPolicy: map[AppPolicyKey]IPSPolicy{}, QoS: newQoS(), Capture: newCapture(), Shapers: map[ShaperKey]Shaper{}, SegmentOrigins: map[string][]string{}, AppRules: map[uint32]AppRule{}, Bypass: map[uint8]IPSBypass{}, AppPolicy: map[AppPolicyKey][]AppSegment{}, Down: map[string]bool{}, DHCPRouters: map[string]netip.Addr{}, DHCPDNS: map[string][]netip.Addr{}, V6Dynamic: map[string][]netip.Prefix{},
+		IDS: IDSMirror{Mirror: map[string]bool{}}, Zeek: IDSMirror{Mirror: map[string]bool{}}, IPS: IPSSteer{Steer: map[string]SteerMode{}}, IPSPolicy: map[AppPolicyKey]IPSPolicy{}, QoS: newQoS(), Capture: newCapture(), Shapers: map[ShaperKey]Shaper{}, SegmentOrigins: map[string][]string{}, AppRules: map[uint32]AppRule{}, Bypass: map[uint8]IPSBypass{}, AppPolicy: map[AppPolicyKey][]AppSegment{}, Down: map[string]bool{}, DHCPRouters: map[string]netip.Addr{}, RARouters: map[string]netip.Addr{}, NPT: map[string]NPTBinding{}, DHCPDNS: map[string][]netip.Addr{}, V6Dynamic: map[string][]netip.Prefix{},
 		DenyLog: DenyLog{Points: map[AppPolicyKey]DenyLogPoint{}}, GfwV2: newGfwV2(), WAN: newWAN()}
 }
 
@@ -750,6 +759,9 @@ func (s *State) Clone() *State {
 		c.Down[k] = true
 	}
 	maps.Copy(c.DHCPRouters, s.DHCPRouters)
+	maps.Copy(c.RARouters, s.RARouters)
+	maps.Copy(c.NPT, s.NPT)
+	c.NoNPT = s.NoNPT
 	for k, v := range s.DHCPDNS {
 		c.DHCPDNS[k] = slices.Clone(v)
 	}

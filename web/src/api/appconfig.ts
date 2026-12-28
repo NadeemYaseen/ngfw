@@ -266,6 +266,10 @@ export interface WANLink {
   /** 1-4, default 1: a higher tier carries traffic only when every link of the lower is down */
   tier?: number
   monitor?: WANMonitor
+  /** IPv6 multi-WAN (ADR-0171): the prefix this ISP routes to the link (/16-/64) */
+  ipv6_prefix?: string
+  /** IPv6 gateway; empty: the router of the link's router advertisements */
+  ipv6_gateway?: string
   disabled?: boolean
   description?: string
 }
@@ -313,7 +317,9 @@ export interface Network {
   pppoe?: PPPoE[]
   pppoe_server?: PPPoEServer
   shapers?: Shaper[]
-  multi_wan?: { links?: WANLink[] }
+  /** ipv6_prefix: the prefix the LANs are numbered from (ADR-0171); empty: IPv6 does not use
+   *  the links */
+  multi_wan?: { links?: WANLink[]; ipv6_prefix?: string }
   router_advertisements?: RouterAdvert[]
   /** LLDP on these physical interfaces (ENG-06, ADR-0076). */
   lldp?: { interfaces: string[] }

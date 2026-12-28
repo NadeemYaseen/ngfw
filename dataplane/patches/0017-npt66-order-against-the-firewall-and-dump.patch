@@ -1,0 +1,171 @@
+From f8082060e0aa844a3bf0277e9ca978593b81c463 Mon Sep 17 00:00:00 2001
+From: Gencore <dev@invalid>
+Date: Mon, 28 Dec 2026 02:00:00 +0000
+Subject: [PATCH 1/2] npt66: run before the firewall on input and after it on
+ output; dump the bindings
+
+Type: improvement
+
+npt66's features state no order on their arcs, so where they run
+against the ACL plugin, SFDP or any other stateful or policy feature on
+the same interface depends on plugin load order. On input, a reply
+must be translated back to the inside prefix before a session lookup
+matches it, and on output a packet must be matched and recorded with
+its inside source before it is translated. npt66-input now runs before
+SFDP, the ACL plugin, shallow reassembly and flowprobe on ip6-unicast;
+npt66-output runs after the ACL plugin and flowprobe on ip6-output
+(and after the Gencore features gfw, gdpi, gsteer and gshape where
+loaded). Absent nodes are skipped.
+
+Also fixed: an ICMPv6 error an inside host sends (about a packet it
+received) had the destination of its quoted packet matched against the
+external prefix and rewritten to the internal one. That packet was
+translated to the inside on its way in, so its destination is inside:
+it is now matched against the internal prefix and rewritten to the
+external one, as the outer source is.
+
+The bindings could be set but not read back: npt66_binding_dump lists
+them (interface, internal and external prefix), npt66 API 0.0.2. The
+per-call debug log of npt66_binding_add_del is gone.
+
+Change-Id: I0000000000000000000000000000000000000017
+Signed-off-by: Gencore <dev@invalid>
+---
+ src/plugins/npt66/npt66.api    | 23 ++++++++++++++++++++++-
+ src/plugins/npt66/npt66_api.c  | 24 +++++++++++++++++++++++-
+ src/plugins/npt66/npt66_node.c | 20 +++++++++++++++-----
+ 3 files changed, 60 insertions(+), 7 deletions(-)
+
+diff --git a/src/plugins/npt66/npt66.api b/src/plugins/npt66/npt66.api
+index dab09cd..c3e9c04 100644
+--- a/src/plugins/npt66/npt66.api
++++ b/src/plugins/npt66/npt66.api
+@@ -1,7 +1,7 @@
+ // SPDX-License-Identifier: Apache-2.0
+ // Copyright(c) 2023 Cisco Systems, Inc.
+ 
+-option version = "0.0.1";
++option version = "0.0.2";
+ 
+ import "vnet/interface_types.api";
+ import "vnet/ip/ip_types.api";
+@@ -17,6 +17,27 @@ autoendian autoreply define npt66_binding_add_del
+     vl_api_ip6_prefix_t external;
+ };
+ 
++/** \brief Dump the bindings (one per interface)
++*/
++autoendian define npt66_binding_dump
++{
++    u32 client_index;
++    u32 context;
++};
++
++/** \brief A binding
++    @param sw_if_index - its interface
++    @param internal - the inside prefix
++    @param external - the prefix it is translated to on the interface
++*/
++autoendian define npt66_binding_details
++{
++    u32 context;
++    vl_api_interface_index_t sw_if_index;
++    vl_api_ip6_prefix_t internal;
++    vl_api_ip6_prefix_t external;
++};
++
+ counters npt66 {
+     rx {
+         severity info;
+diff --git a/src/plugins/npt66/npt66_api.c b/src/plugins/npt66/npt66_api.c
+index ab27cec..59a233f 100644
+--- a/src/plugins/npt66/npt66_api.c
++++ b/src/plugins/npt66/npt66_api.c
+@@ -25,7 +25,6 @@ vl_api_npt66_binding_add_del_t_handler (vl_api_npt66_binding_add_del_t *mp)
+ {
+   vl_api_npt66_binding_add_del_reply_t *rmp;
+   int rv;
+-  clib_warning ("Interface index: %d", mp->sw_if_index);
+   VALIDATE_SW_IF_INDEX_END (mp);
+ 
+   rv = npt66_binding_add_del (
+@@ -36,6 +35,29 @@ bad_sw_if_index:
+   REPLY_MACRO_END (VL_API_NPT66_BINDING_ADD_DEL_REPLY);
+ }
+ 
++static void
++vl_api_npt66_binding_dump_t_handler (vl_api_npt66_binding_dump_t *mp)
++{
++  npt66_main_t *nm = &npt66_main;
++  vl_api_registration_t *reg = vl_api_client_index_to_registration (mp->client_index);
++  vl_api_npt66_binding_details_t *rmp;
++  npt66_binding_t *b;
++  u32 context = mp->context; /* the macro's parameter name */
++
++  if (!reg)
++    return;
++  pool_foreach (b, nm->bindings)
++    {
++      REPLY_MACRO_DETAILS4_END (VL_API_NPT66_BINDING_DETAILS, reg, context, ({
++				  rmp->sw_if_index = b->sw_if_index;
++				  clib_memcpy (rmp->internal.address, &b->internal, 16);
++				  rmp->internal.len = b->internal_plen;
++				  clib_memcpy (rmp->external.address, &b->external, 16);
++				  rmp->external.len = b->external_plen;
++				}));
++    }
++}
++
+ /* API definitions */
+ #include <vnet/format_fns.h>
+ #include <npt66/npt66.api.c>
+diff --git a/src/plugins/npt66/npt66_node.c b/src/plugins/npt66/npt66_node.c
+index 0d0c475..83ed8d4 100644
+--- a/src/plugins/npt66/npt66_node.c
++++ b/src/plugins/npt66/npt66_node.c
+@@ -194,14 +194,16 @@ npt66_icmp6_translate (vlib_buffer_t *b, ip6_header_t *outer_ip,
+     }
+   else
+     {
+-      if (!ip6_prefix_cmp (ip->dst_address, binding->external,
+-			   binding->external_plen))
++      /* An error an inside host sends about a packet it received: that packet was translated
++       * to the inside on its way in, so its destination goes back to the outside. */
++      if (!ip6_prefix_cmp (ip->dst_address, binding->internal,
++			   binding->internal_plen))
+ 	{
+ 	  /* Not for us */
+ 	  goto done;
+ 	}
+-      ip->dst_address = ip6_prefix_copy (ip->dst_address, binding->internal,
+-					 binding->internal_plen);
++      ip->dst_address = ip6_prefix_copy (ip->dst_address, binding->external,
++					 binding->external_plen);
+       rv = npt66_adjust_checksum (binding->internal_plen, false,
+ 				  binding->delta, &ip->dst_address);
+     }
+@@ -352,12 +354,20 @@ VLIB_REGISTER_NODE (npt66_output_node) = {
+   .sibling_of = "npt66-input",
+ };
+ 
+-/* Hook up features */
++/* Hook up features. Translate before anything that keeps state or applies policy sees the
++ * packet, and after all of them on the way out, so they all see the inside addresses: a reply
++ * is translated back before it is matched with its session. Absent nodes are skipped. */
+ VNET_FEATURE_INIT (npt66_input, static) = {
+   .arc_name = "ip6-unicast",
+   .node_name = "npt66-input",
++  .runs_before = VNET_FEATURES ("sfdp-interface-input-ip6", "gfw-input-ip6",
++				"acl-plugin-in-ip6-fa", "ip6-sv-reassembly-feature",
++				"flowprobe-input-ip6", "gdpi-ip6-input"),
+ };
+ VNET_FEATURE_INIT (npt66_output, static) = {
+   .arc_name = "ip6-output",
+   .node_name = "npt66-output",
++  .runs_after = VNET_FEATURES ("acl-plugin-out-ip6-fa", "gdpi-ip6-output",
++			       "gsteer-ip6-output", "flowprobe-output-ip6",
++			       "gshape-ip6-output"),
+ };
+-- 
+2.43.0
+

@@ -766,7 +766,7 @@ vl_api_gdpi_wan_links_set_t_handler (vl_api_gdpi_wan_links_set_t *mp)
     {
       vl_api_gdpi_wan_link_t *l = mp->links + i;
       gdpi_wan_link_t w = { .table_id = ntohl (l->table_id), .sw_if_index = ntohl (l->sw_if_index),
-			    .weight = ntohs (l->weight), .tier = l->tier, .up = l->up };
+			    .weight = ntohs (l->weight), .tier = l->tier, .up = l->up, .up6 = l->up6 };
       vec_add1 (links, w);
     }
   if (gdpi_wan_links_set (gm, links, &err))
@@ -844,6 +844,7 @@ vl_api_gdpi_wan_link_dump_t_handler (vl_api_gdpi_wan_link_dump_t *mp)
       rmp->link.weight = htons (l->weight);
       rmp->link.tier = l->tier;
       rmp->link.up = l->up;
+      rmp->link.up6 = l->up6;
       rmp->flows = clib_host_to_net_u64 (flows[s]);
       vl_api_send_msg (reg, (u8 *) rmp);
     }

@@ -346,7 +346,7 @@ gdpi_point_match (gdpi_ips_t *p, fa_5tuple_t *t0, u32 *acl_match, u32 *rule_matc
 int
 gdpi_wan_route_match (gdpi_main_t *gm, gdpi_flow_t *f, u32 *acl_match, u32 *entry)
 {
-  if (gdpi_acl_user_id == ~0 || !gm->wan_route || gm->wan_route[0].lc_index == ~0 || f->is_ip6)
+  if (gdpi_acl_user_id == ~0 || !gm->wan_route || gm->wan_route[0].lc_index == ~0)
     return 0;
   fa_5tuple_t t;
   gdpi_flow_tuple (f, &t);

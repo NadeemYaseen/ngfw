@@ -4,13 +4,17 @@ package rd_cp
 
 import (
 	"context"
+	"fmt"
+	"io"
 
+	memclnt "github.com/gencore/ngfw/agent/internal/vppapi/memclnt"
 	api "go.fd.io/govpp/api"
 )
 
 // RPCService defines RPC service rd_cp.
 type RPCService interface {
 	IP6NdAddressAutoconfig(ctx context.Context, in *IP6NdAddressAutoconfig) (*IP6NdAddressAutoconfigReply, error)
+	IP6NdDefaultRouterDump(ctx context.Context, in *IP6NdDefaultRouterDump) (RPCService_IP6NdDefaultRouterDumpClient, error)
 }
 
 type serviceClient struct {
@@ -28,4 +32,47 @@ func (c *serviceClient) IP6NdAddressAutoconfig(ctx context.Context, in *IP6NdAdd
 		return nil, err
 	}
 	return out, api.RetvalToVPPApiError(out.Retval)
+}
+
+func (c *serviceClient) IP6NdDefaultRouterDump(ctx context.Context, in *IP6NdDefaultRouterDump) (RPCService_IP6NdDefaultRouterDumpClient, error) {
+	stream, err := c.conn.NewStream(ctx)
+	if err != nil {
+		return nil, err
+	}
+	x := &serviceClient_IP6NdDefaultRouterDumpClient{stream}
+	if err := x.Stream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err = x.Stream.SendMsg(&memclnt.ControlPing{}); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+type RPCService_IP6NdDefaultRouterDumpClient interface {
+	Recv() (*IP6NdDefaultRouterDetails, error)
+	api.Stream
+}
+
+type serviceClient_IP6NdDefaultRouterDumpClient struct {
+	api.Stream
+}
+
+func (c *serviceClient_IP6NdDefaultRouterDumpClient) Recv() (*IP6NdDefaultRouterDetails, error) {
+	msg, err := c.Stream.RecvMsg()
+	if err != nil {
+		return nil, err
+	}
+	switch m := msg.(type) {
+	case *IP6NdDefaultRouterDetails:
+		return m, nil
+	case *memclnt.ControlPingReply:
+		err = c.Stream.Close()
+		if err != nil {
+			return nil, err
+		}
+		return nil, io.EOF
+	default:
+		return nil, fmt.Errorf("unexpected message: %T %v", m, m)
+	}
 }

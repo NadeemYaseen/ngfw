@@ -396,6 +396,12 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 	if _, err := g.dumpLLDP(ctx, st); err != nil {
 		return nil, err
 	}
+	if err := g.dumpNPT(ctx, st, names); err != nil {
+		return nil, err
+	}
+	if err := g.dumpRARouters(ctx, st, names); err != nil {
+		return nil, err
+	}
 	lcpOn := map[interface_types.InterfaceIndex]bool{}
 	if err := g.lcpPairs(ctx, func(d *lcp.LcpItfPairDetails) { lcpOn[d.PhySwIfIndex] = true }); err != nil {
 		return nil, err
@@ -1003,6 +1009,8 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 		return nil
 	case OpSetWANLinks, OpSetWANRoutes:
 		return g.wanExec(ctx, op)
+	case OpSetNPT, OpDelNPT:
+		return g.nptExec(ctx, op)
 	case OpSetQoSACL, OpDelQoSACL:
 		idx, ok := g.aclIndex(op.ACL)
 		if !ok && !strings.HasPrefix(op.ACL, foreignACL) {
@@ -2364,7 +2372,7 @@ func (g *GoVPP) dumpWAN(ctx context.Context, st *State) error {
 	}
 	for _, d := range ls {
 		l := d.Link
-		st.WAN.Links[l.TableID] = WANLink{Interface: g.names[l.SwIfIndex], Weight: l.Weight, Tier: l.Tier, Up: l.Up}
+		st.WAN.Links[l.TableID] = WANLink{Interface: g.names[l.SwIfIndex], Weight: l.Weight, Tier: l.Tier, Up: l.Up, Up6: l.Up6}
 	}
 	r, err := c.GdpiWanRouteGet(ctx, &gdpi.GdpiWanRouteGet{})
 	if err != nil {
@@ -2402,7 +2410,7 @@ func (g *GoVPP) wanExec(ctx context.Context, op Op) error {
 			if err != nil {
 				return err
 			}
-			req.Links = append(req.Links, gdpi.GdpiWanLink{TableID: t, SwIfIndex: sw, Weight: l.Weight, Tier: l.Tier, Up: l.Up})
+			req.Links = append(req.Links, gdpi.GdpiWanLink{TableID: t, SwIfIndex: sw, Weight: l.Weight, Tier: l.Tier, Up: l.Up, Up6: l.Up6})
 		}
 		req.NLinks = uint8(len(req.Links))
 		if _, err := c.GdpiWanLinksSet(ctx, req); err != nil {

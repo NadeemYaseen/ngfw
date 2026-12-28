@@ -267,3 +267,8 @@ The acceptance of §6 step 5 passed on the KVM lab (`tools/lab/multiwan-check.sh
 
 Not exercised: the failure of the weight-1 link (each run cut the link the UDP flow happened to
 use, which was the weight-3 link), a DHCP or PPPoE link, and policy routes over real links.
+
+## Addendum 2026-12-28: IPv6
+
+IPv6 is now pinned, with NPTv6 on the links whose prefix the LANs are not numbered from, when
+`network.multi_wan.ipv6_prefix` is set (ADR-0171). Without it, IPv6 behaves as §5 says.

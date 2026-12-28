@@ -13,7 +13,9 @@
  *     forgot after its idle timeout gets the same link again, and a link that fails or comes
  *     back moves only the flows that pick it.
  * Every packet of the pinned direction then gets sw_if_index[VLIB_TX] = the link's FIB index,
- * which ip4-lookup uses as the table to route in. Links change on the main thread under the
+ * which ip4-lookup uses as the table to route in. IPv6 flows are pinned the same way, to the
+ * links that carry IPv6 (up6: an IPv6 table of the same id with a default route, ADR-0171),
+ * against the main IPv6 table's default route. Links change on the main thread under the
  * barrier; wan_gen counts the changes so a flow re-checks its link once per change: a flow on a
  * link that went down moves to a healthy one (new flows), or is unpinned (inbound flows).
  * Recovery moves nothing that is pinned.
@@ -24,6 +26,7 @@
 #include <vnet/vnet.h>
 #include <vnet/fib/fib_table.h>
 #include <vnet/fib/ip4_fib.h>
+#include <vnet/fib/ip6_fib.h>
 #include <vnet/dpo/load_balance.h>
 #include <math.h>
 
@@ -64,10 +67,10 @@ gdpi_wan_fib_source (void)
 
 /* The main table's default route as forwarding resolves it (load-balance index), or ~0.
  * Main thread: after every link change and from the expiry process. */
-void
-gdpi_wan_refresh_default (gdpi_main_t *gm)
+static u32
+gdpi_wan_default_lbi (gdpi_main_t *gm, fib_protocol_t proto)
 {
-  fib_prefix_t pfx = { .fp_proto = FIB_PROTOCOL_IP4, .fp_len = 0 };
+  fib_prefix_t pfx = { .fp_proto = proto, .fp_len = 0 };
   u32 lbi = ~0;
   if (gm->wan_n_links)
     {
@@ -75,13 +78,23 @@ gdpi_wan_refresh_default (gdpi_main_t *gm)
       if (fei != FIB_NODE_INDEX_INVALID)
 	{
 	  dpo_id_t dpo = DPO_INVALID;
-	  fib_entry_contribute_forwarding (fei, FIB_FORW_CHAIN_TYPE_UNICAST_IP4, &dpo);
+	  fib_entry_contribute_forwarding (fei,
+					   proto == FIB_PROTOCOL_IP6 ? FIB_FORW_CHAIN_TYPE_UNICAST_IP6 :
+								       FIB_FORW_CHAIN_TYPE_UNICAST_IP4,
+					   &dpo);
 	  if (dpo.dpoi_type == DPO_LOAD_BALANCE)
 	    lbi = dpo.dpoi_index;
 	  dpo_reset (&dpo);
 	}
     }
-  gm->wan_default_lbi = lbi;
+  return lbi;
+}
+
+void
+gdpi_wan_refresh_default (gdpi_main_t *gm)
+{
+  gm->wan_default_lbi = gdpi_wan_default_lbi (gm, FIB_PROTOCOL_IP4);
+  gm->wan_default_lbi6 = gdpi_wan_default_lbi (gm, FIB_PROTOCOL_IP6);
 }
 
 /* Replaces the links. A link keeps its slot (and its pinned flows) when its table stays the
@@ -109,6 +122,12 @@ gdpi_wan_links_set (gdpi_main_t *gm, gdpi_wan_link_t *links, clib_error_t **err)
       if (l->fib_index == ~0)
 	{
 	  *err = clib_error_return (0, "link %u: no IPv4 table %u", i, l->table_id);
+	  return -1;
+	}
+      l->fib_index6 = l->up6 ? fib_table_find (FIB_PROTOCOL_IP6, l->table_id) : ~0;
+      if (l->up6 && l->fib_index6 == ~0)
+	{
+	  *err = clib_error_return (0, "link %u: no IPv6 table %u", i, l->table_id);
 	  return -1;
 	}
       for (u32 j = 0; j < i; j++)
@@ -151,7 +170,11 @@ gdpi_wan_links_set (gdpi_main_t *gm, gdpi_wan_link_t *links, clib_error_t **err)
     {
       gdpi_wan_link_t *o = gm->wan_links + s;
       if (o->in_use && !taken[s])
-	fib_table_unlock (o->fib_index, FIB_PROTOCOL_IP4, gdpi_wan_fib_source ());
+	{
+	  fib_table_unlock (o->fib_index, FIB_PROTOCOL_IP4, gdpi_wan_fib_source ());
+	  if (o->fib_index6 != ~0)
+	    fib_table_unlock (o->fib_index6, FIB_PROTOCOL_IP6, gdpi_wan_fib_source ());
+	}
       if (!taken[s])
 	clib_memset (o, 0, sizeof (*o));
     }
@@ -164,6 +187,16 @@ gdpi_wan_links_set (gdpi_main_t *gm, gdpi_wan_link_t *links, clib_error_t **err)
 	fib_table_unlock (d->fib_index, FIB_PROTOCOL_IP4, gdpi_wan_fib_source ());
       if (!d->in_use || d->fib_index != l->fib_index)
 	fib_table_lock (l->fib_index, FIB_PROTOCOL_IP4, gdpi_wan_fib_source ());
+      u32 old6 = d->in_use ? d->fib_index6 : ~0;
+      if (old6 != l->fib_index6)
+	{
+	  if (old6 != ~0)
+	    fib_table_unlock (old6, FIB_PROTOCOL_IP6, gdpi_wan_fib_source ());
+	  if (l->fib_index6 != ~0)
+	    fib_table_lock (l->fib_index6, FIB_PROTOCOL_IP6, gdpi_wan_fib_source ());
+	}
+      d->fib_index6 = l->fib_index6;
+      d->up6 = l->up6;
       d->in_use = 1;
       d->table_id = l->table_id;
       d->fib_index = l->fib_index;
@@ -214,8 +247,15 @@ gdpi_wan_unit (u64 h, u32 slot)
   return ((f64) (z >> 11) + 0.5) / (f64) (1ULL << 53);
 }
 
-/* Weighted rendezvous choice among the healthy links of the best tier; GDPI_WAN_NONE when no
- * link is up. Worker context. */
+/* Whether a link can carry flow f now: in use, healthy, and carrying its family. */
+static_always_inline int
+gdpi_wan_usable (const gdpi_wan_link_t *l, const gdpi_flow_t *f)
+{
+  return l->in_use && l->up && (!f->is_ip6 || l->up6);
+}
+
+/* Weighted rendezvous choice among the usable links of the best tier; GDPI_WAN_NONE when no
+ * link is. Worker context. */
 static u8
 gdpi_wan_pick (gdpi_main_t *gm, gdpi_flow_t *f)
 {
@@ -223,19 +263,27 @@ gdpi_wan_pick (gdpi_main_t *gm, gdpi_flow_t *f)
   for (u32 s = 0; s < GDPI_WAN_MAX_LINKS; s++)
     {
       gdpi_wan_link_t *l = gm->wan_links + s;
-      if (l->in_use && l->up && l->tier < best_tier)
+      if (gdpi_wan_usable (l, f) && l->tier < best_tier)
 	best_tier = l->tier;
     }
   if (best_tier == 0xff)
     return GDPI_WAN_NONE;
-  u64 h = ((u64) f->addr[0].ip4.as_u32 << 32 | f->addr[1].ip4.as_u32) ^
+  u64 a0 = f->addr[0].ip4.as_u32, a1 = f->addr[1].ip4.as_u32;
+  if (f->is_ip6)
+    {
+      a0 = f->addr[0].ip6.as_u64[0] ^ f->addr[0].ip6.as_u64[1];
+      a1 = f->addr[1].ip6.as_u64[0] ^ f->addr[1].ip6.as_u64[1];
+      a0 ^= a0 >> 32;
+      a1 ^= a1 >> 32;
+    }
+  u64 h = ((a0 & 0xffffffff) << 32 | (a1 & 0xffffffff)) ^
 	  ((u64) f->port[0] << 40 | (u64) f->port[1] << 24 | f->proto) * 0xff51afd7ed558ccdULL;
   f64 best = -1;
   u8 pick = GDPI_WAN_NONE;
   for (u32 s = 0; s < GDPI_WAN_MAX_LINKS; s++)
     {
       gdpi_wan_link_t *l = gm->wan_links + s;
-      if (!l->in_use || !l->up || l->tier != best_tier)
+      if (!gdpi_wan_usable (l, f) || l->tier != best_tier)
 	continue;
       f64 score = (f64) l->weight / -log (gdpi_wan_unit (h, s));
       if (score > best)
@@ -255,7 +303,7 @@ gdpi_wan_choose (gdpi_main_t *gm, gdpi_flow_t *f)
   if (f->wan_route != GDPI_WAN_NONE)
     {
       u8 s = f->wan_route & ~GDPI_WAN_NO_FALLBACK;
-      if (s < GDPI_WAN_MAX_LINKS && gm->wan_links[s].in_use && gm->wan_links[s].up)
+      if (s < GDPI_WAN_MAX_LINKS && gdpi_wan_usable (gm->wan_links + s, f))
 	return s;
       if (f->wan_route & GDPI_WAN_NO_FALLBACK)
 	return GDPI_WAN_DROP;
@@ -278,7 +326,7 @@ gdpi_wan_decide (gdpi_main_t *gm, gdpi_flow_t *f, vlib_buffer_t *b, int is_outpu
   if (rx < vec_len (gm->wan_by_sw_if) && gm->wan_by_sw_if[rx])
     {
       u8 s = gm->wan_by_sw_if[rx] - 1;
-      if (gm->wan_links[s].up)
+      if (gdpi_wan_usable (gm->wan_links + s, f))
 	{
 	  f->wan_link = s;
 	  f->wan_kind = GDPI_WAN_KIND_IN;
@@ -288,10 +336,20 @@ gdpi_wan_decide (gdpi_main_t *gm, gdpi_flow_t *f, vlib_buffer_t *b, int is_outpu
   if (is_output)
     return;
   /* Only flows routed in the main table to its default route go to the Internet. */
-  if (gm->wan_default_lbi == ~0 || ip4_fib_table_get_index_for_sw_if_index (rx) != 0)
-    return;
-  if (ip4_fib_forwarding_lookup (0, &f->addr[1].ip4) != gm->wan_default_lbi)
-    return;
+  if (f->is_ip6)
+    {
+      if (gm->wan_default_lbi6 == ~0 || ip6_fib_table_get_index_for_sw_if_index (rx) != 0)
+	return;
+      if (ip6_fib_table_fwding_lookup (0, &f->addr[1].ip6) != gm->wan_default_lbi6)
+	return;
+    }
+  else
+    {
+      if (gm->wan_default_lbi == ~0 || ip4_fib_table_get_index_for_sw_if_index (rx) != 0)
+	return;
+      if (ip4_fib_forwarding_lookup (0, &f->addr[1].ip4) != gm->wan_default_lbi)
+	return;
+    }
   f->wan_kind = GDPI_WAN_KIND_OUT;
   if (gm->wan_route && gm->wan_route[0].lc_index != ~0)
     {
@@ -310,7 +368,7 @@ gdpi_wan_recheck (gdpi_main_t *gm, gdpi_flow_t *f)
 {
   f->wan_gen = gm->wan_gen;
   u8 s = f->wan_link;
-  if (s < GDPI_WAN_MAX_LINKS && gm->wan_links[s].in_use && gm->wan_links[s].up)
+  if (s < GDPI_WAN_MAX_LINKS && gdpi_wan_usable (gm->wan_links + s, f))
     return;
   if (f->wan_kind == GDPI_WAN_KIND_OUT)
     f->wan_link = gdpi_wan_choose (gm, f);
@@ -329,16 +387,18 @@ gdpi_show_wan (vlib_main_t *vm, gdpi_main_t *gm)
 	flows[s] += pt->wan_flows[s];
       dropped += pt->wan_dropped;
     }
-  vlib_cli_output (vm, "multi-WAN: %u links, generation %u, default route %s", gm->wan_n_links,
-		   gm->wan_gen, gm->wan_default_lbi == ~0 ? "none" : "present");
+  vlib_cli_output (vm, "multi-WAN: %u links, generation %u, default route %s, IPv6 %s",
+		   gm->wan_n_links, gm->wan_gen, gm->wan_default_lbi == ~0 ? "none" : "present",
+		   gm->wan_default_lbi6 == ~0 ? "none" : "present");
   for (u32 s = 0; s < GDPI_WAN_MAX_LINKS; s++)
     {
       gdpi_wan_link_t *l = gm->wan_links + s;
       if (!l->in_use)
 	continue;
-      vlib_cli_output (vm, "  [%u] table %u (fib %u) sw_if_index %d weight %u tier %u %s  flows %llu",
-		       s, l->table_id, l->fib_index, (int) l->sw_if_index, l->weight, l->tier,
-		       l->up ? "up" : "DOWN", flows[s]);
+      vlib_cli_output (vm, "  [%u] table %u (fib %u, ip6 %d) sw_if_index %d weight %u tier %u %s%s  flows %llu",
+		       s, l->table_id, l->fib_index, l->up6 ? (int) l->fib_index6 : -1,
+		       (int) l->sw_if_index, l->weight, l->tier, l->up ? "up" : "DOWN",
+		       l->up6 ? " ip6" : "", flows[s]);
     }
   vlib_cli_output (vm, "  route ACL %d, %u entries; packets dropped (link down, no fallback) %llu",
 		   gm->wan_route ? (int) gm->wan_route[0].acl_index : -1,

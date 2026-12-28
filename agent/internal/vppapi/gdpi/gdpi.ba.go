@@ -26,8 +26,8 @@ const _ = api.GoVppAPIPackageIsVersion2
 
 const (
 	APIFile    = "gdpi"
-	APIVersion = "0.16.0"
-	VersionCrc = 0xa867df60
+	APIVersion = "0.17.0"
+	VersionCrc = 0x25023148
 )
 
 // GdpiIpsEntry defines type 'gdpi_ips_entry'.
@@ -65,6 +65,7 @@ type GdpiWanLink struct {
 	Weight    uint16                         `binapi:"u16,name=weight" json:"weight,omitempty"`
 	Tier      uint8                          `binapi:"u8,name=tier" json:"tier,omitempty"`
 	Up        bool                           `binapi:"bool,name=up" json:"up,omitempty"`
+	Up6       bool                           `binapi:"bool,name=up6" json:"up6,omitempty"`
 }
 
 // GdpiWanRoute defines type 'gdpi_wan_route'.
@@ -3235,7 +3236,7 @@ type GdpiWanLinkDetails struct {
 
 func (m *GdpiWanLinkDetails) Reset()               { *m = GdpiWanLinkDetails{} }
 func (*GdpiWanLinkDetails) GetMessageName() string { return "gdpi_wan_link_details" }
-func (*GdpiWanLinkDetails) GetCrcString() string   { return "24cb4282" }
+func (*GdpiWanLinkDetails) GetCrcString() string   { return "ef2925ac" }
 func (*GdpiWanLinkDetails) GetMessageType() api.MessageType {
 	return api.ReplyMessage
 }
@@ -3250,6 +3251,7 @@ func (m *GdpiWanLinkDetails) Size() (size int) {
 	size += 2 // m.Link.Weight
 	size += 1 // m.Link.Tier
 	size += 1 // m.Link.Up
+	size += 1 // m.Link.Up6
 	size += 8 // m.Flows
 	return size
 }
@@ -3264,6 +3266,7 @@ func (m *GdpiWanLinkDetails) Marshal(b []byte) ([]byte, error) {
 	buf.EncodeUint16(m.Link.Weight)
 	buf.EncodeUint8(m.Link.Tier)
 	buf.EncodeBool(m.Link.Up)
+	buf.EncodeBool(m.Link.Up6)
 	buf.EncodeUint64(m.Flows)
 	return buf.Bytes(), nil
 }
@@ -3275,6 +3278,7 @@ func (m *GdpiWanLinkDetails) Unmarshal(b []byte) error {
 	m.Link.Weight = buf.DecodeUint16()
 	m.Link.Tier = buf.DecodeUint8()
 	m.Link.Up = buf.DecodeBool()
+	m.Link.Up6 = buf.DecodeBool()
 	m.Flows = buf.DecodeUint64()
 	return nil
 }
@@ -3318,7 +3322,7 @@ type GdpiWanLinksSet struct {
 
 func (m *GdpiWanLinksSet) Reset()               { *m = GdpiWanLinksSet{} }
 func (*GdpiWanLinksSet) GetMessageName() string { return "gdpi_wan_links_set" }
-func (*GdpiWanLinksSet) GetCrcString() string   { return "b0fac9eb" }
+func (*GdpiWanLinksSet) GetCrcString() string   { return "726d169a" }
 func (*GdpiWanLinksSet) GetMessageType() api.MessageType {
 	return api.RequestMessage
 }
@@ -3339,6 +3343,7 @@ func (m *GdpiWanLinksSet) Size() (size int) {
 		size += 2 // s1.Weight
 		size += 1 // s1.Tier
 		size += 1 // s1.Up
+		size += 1 // s1.Up6
 	}
 	return size
 }
@@ -3358,6 +3363,7 @@ func (m *GdpiWanLinksSet) Marshal(b []byte) ([]byte, error) {
 		buf.EncodeUint16(v0.Weight)
 		buf.EncodeUint8(v0.Tier)
 		buf.EncodeBool(v0.Up)
+		buf.EncodeBool(v0.Up6)
 	}
 	return buf.Bytes(), nil
 }
@@ -3371,6 +3377,7 @@ func (m *GdpiWanLinksSet) Unmarshal(b []byte) error {
 		m.Links[j0].Weight = buf.DecodeUint16()
 		m.Links[j0].Tier = buf.DecodeUint8()
 		m.Links[j0].Up = buf.DecodeBool()
+		m.Links[j0].Up6 = buf.DecodeBool()
 	}
 	return nil
 }
@@ -3672,9 +3679,9 @@ func file_gdpi_binapi_init() {
 	api.RegisterMessage((*GdpiURLDbGetReply)(nil), "gdpi_url_db_get_reply_f693ed15")
 	api.RegisterMessage((*GdpiURLDbLoad)(nil), "gdpi_url_db_load_45f3ba8b")
 	api.RegisterMessage((*GdpiURLDbLoadReply)(nil), "gdpi_url_db_load_reply_e8d4e804")
-	api.RegisterMessage((*GdpiWanLinkDetails)(nil), "gdpi_wan_link_details_24cb4282")
+	api.RegisterMessage((*GdpiWanLinkDetails)(nil), "gdpi_wan_link_details_ef2925ac")
 	api.RegisterMessage((*GdpiWanLinkDump)(nil), "gdpi_wan_link_dump_51077d14")
-	api.RegisterMessage((*GdpiWanLinksSet)(nil), "gdpi_wan_links_set_b0fac9eb")
+	api.RegisterMessage((*GdpiWanLinksSet)(nil), "gdpi_wan_links_set_726d169a")
 	api.RegisterMessage((*GdpiWanLinksSetReply)(nil), "gdpi_wan_links_set_reply_e8d4e804")
 	api.RegisterMessage((*GdpiWanRouteGet)(nil), "gdpi_wan_route_get_51077d14")
 	api.RegisterMessage((*GdpiWanRouteGetReply)(nil), "gdpi_wan_route_get_reply_32fbe957")

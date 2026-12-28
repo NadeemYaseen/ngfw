@@ -20,7 +20,7 @@ var pluginOf = map[string]string{
 	"lldp": "lldp_plugin.so", "memif": "memif_plugin.so", "mss_clamp": "mss_clamp_plugin.so",
 	"nat44_ed": "nat_plugin.so", "nat64": "nat64_plugin.so", "policer": "policer_plugin.so",
 	"pppoe": "pppoe_plugin.so", "tapv2": "tap_plugin.so", "urpf": "urpf_plugin.so",
-	"vrrp": "vrrp_plugin.so", "wireguard": "wireguard_plugin.so",
+	"vrrp": "vrrp_plugin.so", "wireguard": "wireguard_plugin.so", "npt66": "npt66_plugin.so",
 	// af_packet attaches the dev and lab hosts' veths; an installed appliance uses DPDK.
 	"af_packet": "",
 	"bond":      "", "dhcp6_ia_na_client_cp": "", "dhcp6_pd_client_cp": "", "fib": "", "interface": "",

@@ -121,7 +121,7 @@ has not started.
 | DP-12 | Egress shaping, priority queues | doing | L | Measurement on real NICs (per core); ECN |
 | DP-17 | PPPoE server | doing | L | Lab with Windows and MikroTik clients, rate within 5%; dataplane CI of patch 0009 |
 | FW-04 | FQDN and geo-IP objects | doing | M | Throughput with large ACLs on hardware |
-| DPI-02 | gdpi plugin core | doing | L | IPv6 multi-WAN pinning (ADR-0073: per-link IPv6 prefixes or NPTv6) |
+| DPI-02 | gdpi plugin core | doing | L | lab check of VPP patch 0018 (two IPv6 WANs learning routers by RA) once CI builds VPP with it; IPv6 multi-WAN is built (ADR-0171) |
 | DPI-05 | DPI records export | doing | M | Real PEN (Q7); export cost (PERF-04) |
 | DPI-07 | gdpi tuning and fuzzing | doing | M | Handoff cost on hardware, memory caps |
 | IDS-01 | Suricata 8 packaging | doing | S | Core pinning from the hardware profile, which needs PERF-04's inline throughput by worker count (hardware, ADR-0084); CI job and binary size done 2026-12-28 |
@@ -138,19 +138,10 @@ has not started.
 
 - 0.0.3 release: the candidate has passed the fresh-install and upgrade tests. Tagging and
   delivery wait for the owner.
-- Lab checks still open:
-  - DP-13: VLAN uplink, reconnect;
-  - TEL-13: RADIUS accounting;
-  - IDS-05: end to end with Suricata 8;
-  - DP-16, DP-17, DP-18: two WANs;
-  - FW-13: lease change;
-  - SEC-04: port scan;
-  - DPI-09: real sites;
-  - FW-14: arpspoof run;
-  - FW-15: phone through the portal on an appliance;
-  - CAP-01: alert-triggered capture;
-  - IDS-02: IPv6 inline;
-  - DP-08: short-RTT probe.
+- Lab checks: the ones this list held (DP-13, TEL-13, IDS-05, DP-16, DP-18, FW-13, SEC-04,
+  DPI-09, CAP-01, IDS-02, DP-08) are done (checked against `03-tasks.md` on 2026-12-28).
+  FW-14's arpspoof run is done too; a loop on real switches is left. ENG-02's relay check
+  waits for the CI build with patch 0016.
 
 **Client devices (lab or customer site):**
 

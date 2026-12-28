@@ -23,6 +23,46 @@ Update at the end of every working session. Newest entry first.
   unverified.
 - **Next:** see the newest log entry.
 
+## 2026-12-28: IPv6 in queues and live rates (ADR-0170), IPv6 multi-WAN with NPTv6 (ADR-0171)
+
+- **DPI-02: IPv6 clients in queues and live rates** (ADR-0170, gdpi API 0.16.0, commit 1508ba4).
+  - Devices are known by their MAC for on-link IPv6 clients.
+  - Queues hold IPv6 prefixes and device MACs, ranked user > device > address.
+  - Live rates merge one device's rows.
+  - `TestPluginGdpiDevices` and `TestLiveQueuesDualStackDevice` pass on the dev VPP.
+- **DPI-02: IPv6 multi-WAN** (ADR-0171, gdpi API 0.17.0).
+  - Configuration: `network.multi_wan.ipv6_prefix` (the LANs' prefix) and, per link,
+    `ipv6_prefix` and `ipv6_gateway`.
+  - gdpi pins IPv6 flows like IPv4.
+  - Each link gets an IPv6 default route in its table and its path of the main one, and
+    NPTv6 (VPP's npt66) translates the LANs' prefix into the other links' prefixes.
+  - The UI (Multi-WAN card) and the status API show each link's IPv6.
+- **VPP patch 0017 (npt66):** feature order against the firewall, the inner ICMPv6 rewrite of
+  outbound errors fixed, a binding dump. Found by a spike: npt66 ran wherever load order put it.
+  Declaring the order from gdpi crashes VPP when npt66 is absent, so the order is on npt66's
+  own features.
+- **VPP patch 0018 (rd_cp):** a default route path per advertised router, and a dump of the
+  routers. Only one router survived before, so two IPv6 WANs fought over the default route.
+- **Checks.**
+  - Passed on the dev VPP with npt66 built from v26.10 and 0017: `TestLiveWANIPv6` (weights
+    145:55 over 200 connections, link kept, policy route, inbound by the translated prefix, a
+    translated port unreachable, failover), `TestWANIPv6`, the validation tests and a UI test.
+  - Not run: 0018 was only compiled against v26.10's sources with all 18 patches applied
+    (rd_cp is in libvnet, built in CI). Its lab check is DPI-02's open item.
+  - The full live suite passes on a fresh dev VPP with npt66 and 0017 (61 pass, 3 skip). A
+    first run on a VPP already used by other tests failed 8 tests: `TestLiveDenyLog` had left
+    flowprobe on eth1. It did not recur in 8 runs of that test (with and without patched
+    npt66). Its cleanup's error is ignored, so the cause is unknown: an intermittent fault to
+    watch.
+  - The test hosts' link-local addresses were missing: an earlier test's flush removed them,
+    and without them a host's stale neighbour entry for VPP fails. The test now sets them.
+- **`12-remaining-work.md`:** the stale "Lab checks still open" list was replaced.
+- **Numbers:** the next ADR is 0172, PostgreSQL migration 031, ClickHouse 021, VPP patch 0019.
+- **Next:**
+  - CI runs for the dataplane (VPP with patches 0017 and 0018, plugin ABI) and engines.yml.
+  - Then the lab check of 0018 with two RA-learned IPv6 WANs.
+  - Then the next roadmap item per `11-delivery-plan.md`.
+
 ## 2026-12-27: IPv6 flow records (patch 0015), file transfer records, domain feeds via updates
 
 - **FW-02 done: aggregation on real country data** (2026-12-28, ADR-0043 addendum,

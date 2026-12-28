@@ -479,7 +479,7 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
 	  if (!is_output)
 	    gdpi_flow_mac (f, b0, is_ip6);
 	  gdpi_ips_decide (gm, f);
-	  if (gm->wan_n_links && !is_ip6) /* IPv6 multi-WAN: a later stage (ADR-0098 §6) */
+	  if (gm->wan_n_links) /* both families (ADR-0171) */
 	    {
 	      gdpi_wan_decide (gm, f, b0, is_output);
 	      if (f->wan_link < GDPI_WAN_MAX_LINKS)
@@ -586,7 +586,8 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
 		pt->wan_flows[f->wan_link]++;
 	    }
 	  if (f->wan_link < GDPI_WAN_MAX_LINKS)
-	    vnet_buffer (b0)->sw_if_index[VLIB_TX] = gm->wan_links[f->wan_link].fib_index;
+	    vnet_buffer (b0)->sw_if_index[VLIB_TX] = is_ip6 ? gm->wan_links[f->wan_link].fib_index6 :
+							       gm->wan_links[f->wan_link].fib_index;
 	  else if (f->wan_link == GDPI_WAN_DROP)
 	    wan_drop = 1;
 	}

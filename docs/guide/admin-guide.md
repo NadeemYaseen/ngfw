@@ -875,6 +875,22 @@ replace it.
   round trip. Going down and up is mailed with the **network** notifications.
 - Masquerade translates by the address of the link a connection leaves by. A port forward
   names the link's address it is reached on.
+- **IPv6.** Set **IPv6 prefix of the LANs** to the prefix your LANs are numbered from. That is
+  usually the prefix of one link's ISP; a unique local prefix (fd00::/8) also works. Then give
+  each link its **IPv6 prefix**: the prefix that ISP routes or delegates to you, not the network
+  of the link itself. All the prefixes must have one length, for example all /48.
+  - IPv6 connections are shared and kept on their link like IPv4 ones.
+  - On a link whose prefix is not the LANs' prefix, they are translated into its prefix
+    (NPTv6, RFC 6296). This is one-to-one, so a LAN host keeps one address per link and can
+    also be reached through each link.
+  - The translation may change the subnet part: with /48 prefixes, 2001:db8:a::10 leaves
+    another link as 2001:db8:b:fffe::10.
+  - **IPv6 gateway** is optional: empty, the appliance uses the router that advertises
+    itself on the link.
+  - A link without an IPv6 prefix carries no IPv6.
+  - The **IPv6** column shows each link's prefix, **Translated**, or **Not used for IPv6**
+    with the reason in its tooltip.
+  - Without the LANs' prefix, IPv6 follows the main routes, as before.
 
 **Policy › Policy routes** send chosen connections by a chosen link: a network, a server, a
 service or the devices of some users (by source, destination, service and user, as in a rule).
@@ -2853,7 +2869,11 @@ Known limits of this release, with work planned:
   is filled in from the session history, so it appears about two minutes after the connection.
 - **IPv6 inspection**: application identification, application and web-category blocking,
   bandwidth limits, attack inspection (IDS/IPS), alert blocks, capture, queues and live
-  client rates cover IPv6. Multi-WAN policy routes apply to IPv4. A queue for users, and a
+  client rates cover IPv6. Multi-WAN covers IPv6 when the LANs' IPv6 prefix is set (6.2).
+  The link prefixes are then static: if an ISP changes a delegated prefix, change it in the
+  configuration. Health checks ping over IPv4, so a link whose IPv6 alone fails keeps
+  carrying IPv6. An ICMPv6 error a LAN host sends to the Internet may leave by another link
+  than the connection it is about. A queue for users, and a
   limit per user, know users by their IPv4 logins.
 - **VPN**: IPsec site-to-site with pre-shared keys or certificates, without revocation checks
   (see 6.4 for its limits). IPsec remote access

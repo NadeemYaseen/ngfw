@@ -2196,6 +2196,26 @@ func wanLinksFor(dp *dataplaneLink) func() api.WANLinksStatus {
 			if !w.Source.IsValid() || !w.Gateway.IsValid() {
 				l.Up, l.Reason = false, "no address or gateway yet"
 			}
+			if w.Prefix6.IsValid() {
+				v6 := &api.WANLinkIPv6{Carries: w.IPv6 && l.Up, Prefix: w.Prefix6.String(), Translated: w.Translated}
+				if w.Source6.IsValid() {
+					v6.Address = w.Source6.String()
+				}
+				if w.Gateway6.IsValid() {
+					v6.Gateway = w.Gateway6.String()
+				}
+				switch {
+				case w.NoNPT:
+					v6.Reason = "the data plane has no NPTv6 (npt66 plugin)"
+				case !w.Gateway6.IsValid():
+					v6.Reason = "no IPv6 gateway: none configured and no router advertisement yet"
+				case !l.Up:
+					v6.Reason = "the link is down"
+				case !w.IPv6:
+					v6.Reason = "NPTv6 not applied yet"
+				}
+				l.IPv6 = v6
+			}
 			out.Links = append(out.Links, l)
 		}
 		return out

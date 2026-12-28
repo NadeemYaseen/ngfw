@@ -432,8 +432,7 @@
 - **IPv6 inspection** (guide 7.2, 7.3, 8.3, 8.4): application identification, application and
   web-category rules, bandwidth limits, DSCP marking and priority, alert blocks, manual address
   blocks (Explore › Blocking), packet capture and attack inspection by the IDS/IPS now cover
-  IPv6 connections too, and so do queues and live client rates. Multi-WAN policy routes still
-  apply to IPv4 (guide 12).
+  IPv6 connections too, and so do queues, live client rates and multi-WAN.
 - **PPPoE server** (Network › Interfaces, guide 6.1): subscribers on LAN ports or VLANs dial in
   over PPPoE with a network user's name and password (CHAP, MS-CHAPv2 or PAP) and get an address
   from their profile's pool, with the profile's DNS servers and rate limits. Users keep their
@@ -687,7 +686,11 @@ Built on master after the next release's content was frozen; it ships once it is
   2 seconds, and its connections continue on the others. It takes no traffic back until it has
   answered well for 5 seconds. Links going down or up are mailed with the network
   notifications. Policy routes send chosen networks, services or users by a chosen link.
-  **Upgrade note:** a static default route cannot stay beside the links: the links replace it.
+  IPv6 uses the links too once the LANs' IPv6 prefix is set (guide 6.2). Connections leaving
+  by a link whose ISP gave another prefix are translated into its prefix (NPTv6), and each link's
+  IPv6 router can come from its router advertisements.
+  **Upgrade note:** a static default route cannot stay beside the links: the links replace it
+  (with IPv6 multi-WAN, the IPv6 default route too).
 - **Fixed: after a PPPoE reconnect, the WAN could stay dead** (about every second reconnect):
   the data plane kept sending with the old session's number. Fixed in the data plane's PPPoE
   plugin.

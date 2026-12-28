@@ -13842,6 +13842,10 @@
             "type": "array",
             "maxItems": 8,
             "description": "The Internet links (up to 8)"
+          },
+          "ipv6_prefix": {
+            "type": "string",
+            "description": "The IPv6 prefix the LANs are numbered from (/16 to /64): one link's own prefix or a unique local prefix. IPv6 connections then use the links with an ipv6_prefix of the same length, translated into it (NPTv6). Empty: IPv6 does not use the links"
           }
         },
         "additionalProperties": false,
@@ -18387,6 +18391,14 @@
             "type": "string",
             "description": "IPv4 gateway; empty on a DHCP or PPPoE interface: the one the ISP gives"
           },
+          "ipv6_gateway": {
+            "type": "string",
+            "description": "IPv6 gateway; empty: the router that advertises itself on the interface"
+          },
+          "ipv6_prefix": {
+            "type": "string",
+            "description": "The IPv6 prefix this ISP routes to the link: delegated or routed to it, not its on-link prefix. With network.multi_wan.ipv6_prefix, IPv6 connections leave by this link translated into it (NPTv6) unless it is that prefix. Empty: IPv6 connections do not use this link"
+          },
           "weight": {
             "type": "integer",
             "maximum": 100,
@@ -18419,6 +18431,30 @@
           "name",
           "interface"
         ]
+      },
+      "WANLinkIPv6": {
+        "properties": {
+          "carries": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "prefix": {
+            "type": "string"
+          },
+          "translated": {
+            "type": "boolean"
+          },
+          "address": {
+            "type": "string"
+          },
+          "gateway": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
       },
       "WANLinkState": {
         "properties": {
@@ -18473,6 +18509,9 @@
           },
           "pinned": {
             "type": "boolean"
+          },
+          "ipv6": {
+            "$ref": "#/components/schemas/WANLinkIPv6"
           }
         },
         "additionalProperties": false,

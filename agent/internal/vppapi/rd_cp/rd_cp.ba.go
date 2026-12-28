@@ -6,11 +6,12 @@
 // Package rd_cp contains generated bindings for API file rd_cp.api.
 //
 // Contents:
-// -  2 messages
+// -  4 messages
 package rd_cp
 
 import (
 	interface_types "github.com/gencore/ngfw/agent/internal/vppapi/interface_types"
+	ip_types "github.com/gencore/ngfw/agent/internal/vppapi/ip_types"
 	api "go.fd.io/govpp/api"
 	codec "go.fd.io/govpp/codec"
 )
@@ -23,8 +24,8 @@ const _ = api.GoVppAPIPackageIsVersion2
 
 const (
 	APIFile    = "rd_cp"
-	APIVersion = "1.0.1"
-	VersionCrc = 0x871c3bee
+	APIVersion = "1.1.0"
+	VersionCrc = 0xda799f53
 )
 
 // Enable/disable IPv6 ND address autoconfiguration
@@ -111,10 +112,86 @@ func (m *IP6NdAddressAutoconfigReply) Unmarshal(b []byte) error {
 	return nil
 }
 
+// A default router learned from router advertisements
+//   - sw_if_index - the interface it advertised on
+//   - router - its (link-local) address
+//   - lifetime - seconds left of its router lifetime
+//
+// IP6NdDefaultRouterDetails defines message 'ip6_nd_default_router_details'.
+type IP6NdDefaultRouterDetails struct {
+	SwIfIndex interface_types.InterfaceIndex `binapi:"interface_index,name=sw_if_index" json:"sw_if_index,omitempty"`
+	Router    ip_types.IP6Address            `binapi:"ip6_address,name=router" json:"router,omitempty"`
+	Lifetime  float64                        `binapi:"f64,name=lifetime" json:"lifetime,omitempty"`
+}
+
+func (m *IP6NdDefaultRouterDetails) Reset()               { *m = IP6NdDefaultRouterDetails{} }
+func (*IP6NdDefaultRouterDetails) GetMessageName() string { return "ip6_nd_default_router_details" }
+func (*IP6NdDefaultRouterDetails) GetCrcString() string   { return "cc7858e6" }
+func (*IP6NdDefaultRouterDetails) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *IP6NdDefaultRouterDetails) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4      // m.SwIfIndex
+	size += 1 * 16 // m.Router
+	size += 8      // m.Lifetime
+	return size
+}
+func (m *IP6NdDefaultRouterDetails) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint32(uint32(m.SwIfIndex))
+	buf.EncodeBytes(m.Router[:], 16)
+	buf.EncodeFloat64(m.Lifetime)
+	return buf.Bytes(), nil
+}
+func (m *IP6NdDefaultRouterDetails) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.SwIfIndex = interface_types.InterfaceIndex(buf.DecodeUint32())
+	copy(m.Router[:], buf.DecodeBytes(16))
+	m.Lifetime = buf.DecodeFloat64()
+	return nil
+}
+
+// Dump the default routers learned from router advertisements
+// IP6NdDefaultRouterDump defines message 'ip6_nd_default_router_dump'.
+type IP6NdDefaultRouterDump struct{}
+
+func (m *IP6NdDefaultRouterDump) Reset()               { *m = IP6NdDefaultRouterDump{} }
+func (*IP6NdDefaultRouterDump) GetMessageName() string { return "ip6_nd_default_router_dump" }
+func (*IP6NdDefaultRouterDump) GetCrcString() string   { return "51077d14" }
+func (*IP6NdDefaultRouterDump) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *IP6NdDefaultRouterDump) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	return size
+}
+func (m *IP6NdDefaultRouterDump) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	return buf.Bytes(), nil
+}
+func (m *IP6NdDefaultRouterDump) Unmarshal(b []byte) error {
+	return nil
+}
+
 func init() { file_rd_cp_binapi_init() }
 func file_rd_cp_binapi_init() {
 	api.RegisterMessage((*IP6NdAddressAutoconfig)(nil), "ip6_nd_address_autoconfig_9e14a4a7")
 	api.RegisterMessage((*IP6NdAddressAutoconfigReply)(nil), "ip6_nd_address_autoconfig_reply_e8d4e804")
+	api.RegisterMessage((*IP6NdDefaultRouterDetails)(nil), "ip6_nd_default_router_details_cc7858e6")
+	api.RegisterMessage((*IP6NdDefaultRouterDump)(nil), "ip6_nd_default_router_dump_51077d14")
 }
 
 // Messages returns list of all messages in this module.
@@ -122,5 +199,7 @@ func AllMessages() []api.Message {
 	return []api.Message{
 		(*IP6NdAddressAutoconfig)(nil),
 		(*IP6NdAddressAutoconfigReply)(nil),
+		(*IP6NdDefaultRouterDetails)(nil),
+		(*IP6NdDefaultRouterDump)(nil),
 	}
 }
