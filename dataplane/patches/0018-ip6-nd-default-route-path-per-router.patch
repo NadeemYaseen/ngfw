@@ -1,7 +1,7 @@
 From 88222e8fb16272246b8283572401b8e3ec5f0bae Mon Sep 17 00:00:00 2001
 From: Gencore <dev@invalid>
 Date: Mon, 28 Dec 2026 02:10:00 +0000
-Subject: [PATCH 2/2] ip6-nd: keep a default route path per router
+Subject: [PATCH] ip6-nd: keep a default route path per router
 
 Type: fix
 
