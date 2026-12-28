@@ -97,3 +97,13 @@ and walking the flow tables from the main thread every second would either stall
   be revisited with Central's live views.
 - **Per-client counters in the stats segment** (VPP's per-interface style): the segment is
   meant for fixed indices; client addresses come and go.
+
+## Addendum 2026-12-28: IPv6 clients
+
+ADR-0170 §4: gdpi counts IPv6 clients too.
+
+- An IPv6 client on the appliance's networks is counted by its MAC address, so its temporary
+  addresses add up to one client. One behind a router is counted by its address.
+- `gdpi_client_details` carries the address of either family and the MAC address.
+- The API's live clients list one row per device: the IPv4 address with the device's IPv6
+  addresses in `ipv6`.

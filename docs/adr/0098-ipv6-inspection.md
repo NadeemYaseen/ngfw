@@ -106,3 +106,13 @@ This is the IPv6 remainder of DPI-02, DPI-04 and DP-08 (M2).
   address blocks, and (with §5) IPS steering.
 - A per-user limit (ADR-0057) knows users by IPv4 logins, so a user's IPv6 connections get a
   budget per address. The commit warns about such rules.
+
+## Addendum 2026-12-28: two of the later stages are built
+
+- **Per-client live rates and queues** (§6, first item): ADR-0170. gdpi knows an on-link IPv6
+  client by its MAC address. Queues hold IPv6 prefixes and device MAC addresses, and a device's
+  IPv4 and IPv6 connections share one budget. Live rates list IPv6 clients. gdpi API 0.16.0.
+- **flowprobe IPv6 records** (§6, third item): VPP patch 0015 (TEL-03).
+- **Multi-WAN pinning** (§6, second item) is still open: IPv6 traffic follows the tiers by
+  route preference, as ADR-0073 says.
+- The guide now says that multi-WAN policy routes apply to IPv4.

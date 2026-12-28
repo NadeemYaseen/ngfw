@@ -121,7 +121,7 @@ has not started.
 | DP-12 | Egress shaping, priority queues | doing | L | Measurement on real NICs (per core); ECN |
 | DP-17 | PPPoE server | doing | L | Lab with Windows and MikroTik clients, rate within 5%; dataplane CI of patch 0009 |
 | FW-04 | FQDN and geo-IP objects | doing | M | Throughput with large ACLs on hardware |
-| DPI-02 | gdpi plugin core | doing | L | Buffer-metadata result; IPv6 client rates, queues, multi-WAN |
+| DPI-02 | gdpi plugin core | doing | L | IPv6 multi-WAN pinning (ADR-0073: per-link IPv6 prefixes or NPTv6) |
 | DPI-05 | DPI records export | doing | M | Real PEN (Q7); export cost (PERF-04) |
 | DPI-07 | gdpi tuning and fuzzing | doing | M | Handoff cost on hardware, memory caps |
 | IDS-01 | Suricata 8 packaging | doing | S | Core pinning from the hardware profile, which needs PERF-04's inline throughput by worker count (hardware, ADR-0084); CI job and binary size done 2026-12-28 |

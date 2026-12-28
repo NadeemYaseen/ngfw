@@ -13462,7 +13462,15 @@
       "LiveClient": {
         "properties": {
           "ip": {
-            "type": "string"
+            "type": "string",
+            "description": "The client's address: its IPv4 one when it has one"
+          },
+          "ipv6": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Further IPv6 addresses the client uses (a device counted by its MAC address, ADR-0170); its rates include their traffic"
           },
           "hostname": {
             "type": "string"

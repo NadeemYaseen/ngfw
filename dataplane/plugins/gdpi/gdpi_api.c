@@ -10,6 +10,7 @@
 #include <vnet/interface.h>
 #include <vnet/ip/ip_types_api.h>
 #include <vnet/ip/ip_format_fns.h>
+#include <vnet/ethernet/ethernet_format_fns.h>
 
 #include <gdpi/gdpi.h>
 #include <gdpi/gdpi.api_enum.h>
@@ -647,9 +648,7 @@ vl_api_gdpi_queue_table_set_t_handler (vl_api_gdpi_queue_table_set_t *mp)
   int rv = 0;
   clib_error_t *err = 0;
   u32 n = ntohl (mp->n_entries);
-  ip4_address_t *prefixes = 0;
-  u8 *lens = 0;
-  u16 *classes = 0;
+  gdpi_queue_entry_t *entries = 0;
   if (n > GDPI_QUEUE_MAX_ENTRIES)
     {
       rv = VNET_API_ERROR_TABLE_TOO_BIG;
@@ -657,21 +656,25 @@ vl_api_gdpi_queue_table_set_t_handler (vl_api_gdpi_queue_table_set_t *mp)
     }
   for (u32 i = 0; i < n; i++)
     {
-      ip4_address_t a;
-      ip4_address_decode (mp->entries[i].prefix, &a);
-      vec_add1 (prefixes, a);
-      vec_add1 (lens, mp->entries[i].len);
-      vec_add1 (classes, ntohs (mp->entries[i].class_index));
+      vl_api_gdpi_queue_entry_t *in = mp->entries + i;
+      gdpi_queue_entry_t e = { .len = in->len, .rank = in->rank,
+			       .class_index = ntohs (in->class_index) };
+      if (in->is_mac)
+	{
+	  e.kind = GDPI_QUEUE_KIND_MAC;
+	  clib_memcpy_fast (e.mac, in->mac, sizeof (e.mac));
+	}
+      else
+	e.is_ip6 = ip_address_decode (&in->prefix, &e.addr) == IP46_TYPE_IP6;
+      vec_add1 (entries, e);
     }
-  if (gdpi_queue_table_set (&gdpi_main, prefixes, lens, classes, &err))
+  if (gdpi_queue_table_set (&gdpi_main, entries, &err))
     {
       rv = VNET_API_ERROR_INVALID_VALUE;
       clib_error_report (err);
     }
 done:
-  vec_free (prefixes);
-  vec_free (lens);
-  vec_free (classes);
+  vec_free (entries);
   REPLY_MACRO (VL_API_GDPI_QUEUE_TABLE_SET_REPLY);
 }
 
@@ -682,29 +685,37 @@ typedef struct
 } gdpi_queue_dump_ctx_t;
 
 static int
-gdpi_queue_dump_walk (clib_bihash_kv_8_8_t *kv, void *arg)
+gdpi_queue_dump_fn (gdpi_queue_entry_t *e, void *arg)
 {
   gdpi_queue_dump_ctx_t *ctx = arg;
   vl_api_gdpi_queue_details_t *rmp = vl_msg_api_alloc (sizeof (*rmp));
   clib_memset (rmp, 0, sizeof (*rmp));
   rmp->_vl_msg_id = htons (VL_API_GDPI_QUEUE_DETAILS + gdpi_main.msg_id_base);
   rmp->context = ctx->context;
-  ip4_address_t a = { .as_u32 = clib_host_to_net_u32 ((u32) kv->key) };
-  ip4_address_encode (&a, rmp->entry.prefix);
-  rmp->entry.len = (u8) (kv->key >> 32);
-  rmp->entry.class_index = htons ((u16) kv->value);
+  if (e->kind == GDPI_QUEUE_KIND_MAC)
+    {
+      rmp->entry.is_mac = 1;
+      clib_memcpy_fast (rmp->entry.mac, e->mac, sizeof (e->mac));
+    }
+  else
+    {
+      ip_address_encode (&e->addr, e->is_ip6 ? IP46_TYPE_IP6 : IP46_TYPE_IP4, &rmp->entry.prefix);
+      rmp->entry.len = e->len;
+    }
+  rmp->entry.rank = e->rank;
+  rmp->entry.class_index = htons (e->class_index);
   vl_api_send_msg (ctx->reg, (u8 *) rmp);
-  return BIHASH_WALK_CONTINUE;
+  return 0;
 }
 
 static void
 vl_api_gdpi_queue_dump_t_handler (vl_api_gdpi_queue_dump_t *mp)
 {
   vl_api_registration_t *reg = vl_api_client_index_to_registration (mp->client_index);
-  if (!reg || !gdpi_main.queue_ready || !gdpi_main.n_queue_entries)
+  if (!reg)
     return;
   gdpi_queue_dump_ctx_t ctx = { .reg = reg, .context = mp->context };
-  clib_bihash_foreach_key_value_pair_8_8 (&gdpi_main.queue_table, gdpi_queue_dump_walk, &ctx);
+  gdpi_queue_foreach (&gdpi_main, gdpi_queue_dump_fn, &ctx);
 }
 
 static void
@@ -726,7 +737,12 @@ vl_api_gdpi_client_dump_t_handler (vl_api_gdpi_client_dump_t *mp)
       clib_memset (rmp, 0, sizeof (*rmp));
       rmp->_vl_msg_id = htons (VL_API_GDPI_CLIENT_DETAILS + gdpi_main.msg_id_base);
       rmp->context = mp->context;
-      ip4_address_encode (&r->addr, rmp->addr);
+      ip_address_encode (&r->addr, r->is_ip6 ? IP46_TYPE_IP6 : IP46_TYPE_IP4, &rmp->addr);
+      if (r->mac_ok)
+	{
+	  rmp->has_mac = 1;
+	  clib_memcpy_fast (rmp->mac, r->mac, sizeof (r->mac));
+	}
       rmp->up_bps = clib_host_to_net_u64 ((u64) r->bps[0]);
       rmp->down_bps = clib_host_to_net_u64 ((u64) r->bps[1]);
       rmp->up_pps = clib_host_to_net_u64 ((u64) r->pps[0]);

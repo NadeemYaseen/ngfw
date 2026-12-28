@@ -15,7 +15,9 @@ export function LiveClientsView() {
   const needle = q.trim().toLowerCase()
   const rows = needle
     ? live.clients.filter((c) =>
-        [c.ip, c.hostname, c.mac, c.user].some((v) => v?.toLowerCase().includes(needle)),
+        [c.ip, c.hostname, c.mac, c.user, ...(c.ipv6 ?? [])].some((v) =>
+          v?.toLowerCase().includes(needle),
+        ),
       )
     : live.clients
   const shown = live.clients.find((c) => c.ip === picked) ?? rows[0]
@@ -34,8 +36,12 @@ export function LiveClientsView() {
           onClick={() => setPicked(c.ip)}
           aria-pressed={c.ip === shown?.ip}
           aria-label={t('clients.live.follow', { ip: c.ip })}
+          title={
+            c.ipv6?.length ? t('clients.live.alsoIPv6', { addrs: c.ipv6.join(', ') }) : undefined
+          }
         >
           <span className="mono">{c.ip}</span>
+          {c.ipv6?.length ? <span className="gc-muted"> +{c.ipv6.length}</span> : null}
         </Button>
       ),
     },

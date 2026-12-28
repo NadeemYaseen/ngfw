@@ -3,6 +3,7 @@ package vpprender
 import (
 	"fmt"
 	"maps"
+	"net"
 	"net/netip"
 	"slices"
 	"sort"
@@ -59,15 +60,52 @@ type QoS struct {
 	Users map[netip.Addr]uint32
 	// Rules lists the policy rules of each class (compile output for the API, not read back).
 	Rules map[uint16][]string
-	// Queues is gdpi's queue table (ADR-0066 §1): IPv4 prefix → the class of its queue.
-	Queues map[netip.Prefix]uint16
+	// Queues is gdpi's queue table (ADR-0066 §1, ADR-0170 §2): an IPv4 or IPv6 prefix, or a
+	// device's MAC address → the class of its queue and the entry's rank.
+	Queues map[QueueKey]QueueEntry
 	// QueueClass maps a queue's name to its class (compile output for the API, not read back).
 	QueueClass map[string]uint16
 }
 
+// QueueKey is a key of gdpi's queue table: a prefix, or a device's MAC address (Prefix not
+// valid).
+type QueueKey struct {
+	Prefix netip.Prefix
+	MAC    [6]byte
+}
+
+// IsMAC reports whether the key is a MAC address.
+func (k QueueKey) IsMAC() bool { return !k.Prefix.IsValid() }
+
+func (k QueueKey) String() string {
+	if k.IsMAC() {
+		return net.HardwareAddr(k.MAC[:]).String()
+	}
+	return k.Prefix.String()
+}
+
+// prefixKey and macKey make queue table keys.
+func prefixKey(p netip.Prefix) QueueKey { return QueueKey{Prefix: p} }
+func macKey(m [6]byte) QueueKey         { return QueueKey{MAC: m} }
+
+// QueueEntry is what a queue table key gets: its queue's class, and its rank. A flow's queue is
+// the entry of the higher rank between its MAC's entry and its address's longest prefix
+// (gdpi, ADR-0170 §2), the MAC's at equal rank.
+type QueueEntry struct {
+	Class uint16
+	Rank  uint8
+}
+
+// The ranks of ADR-0072's precedence: a logged-in user over a device over an address.
+const (
+	QueueRankAddress uint8 = 1
+	QueueRankDevice  uint8 = 2
+	QueueRankUser    uint8 = 3
+)
+
 func newQoS() QoS {
 	return QoS{Classes: map[uint16]QoSClass{}, ACLs: map[string][]uint16{}, Points: map[AppPolicyKey]string{},
-		Users: map[netip.Addr]uint32{}, Rules: map[uint16][]string{}, Queues: map[netip.Prefix]uint16{}, QueueClass: map[string]uint16{}}
+		Users: map[netip.Addr]uint32{}, Rules: map[uint16][]string{}, Queues: map[QueueKey]QueueEntry{}, QueueClass: map[string]uint16{}}
 }
 
 func (q QoS) clone() QoS {
@@ -89,7 +127,7 @@ func (q QoS) clone() QoS {
 		c.Users = map[netip.Addr]uint32{}
 	}
 	if c.Queues == nil {
-		c.Queues = map[netip.Prefix]uint16{}
+		c.Queues = map[QueueKey]QueueEntry{}
 	}
 	if c.QueueClass == nil {
 		c.QueueClass = map[string]uint16{}
@@ -231,8 +269,8 @@ func compileQoS(cfg *appconfig.Config, st *State, logins map[netip.Addr]string, 
 			}
 			st.QoS.QueueClass[t.Name] = i
 		}
-		for p, k := range table {
-			st.QoS.Queues[p] = uint16(len(keys) + k)
+		for p, e := range table {
+			st.QoS.Queues[p] = QueueEntry{Class: uint16(len(keys)) + e.Class, Rank: e.Rank}
 		}
 	}
 	classOf := map[string]uint16{}
@@ -375,7 +413,7 @@ func lowerQueues(want *State, noQueues bool) bool {
 	for _, i := range want.QoS.QueueClass {
 		delete(want.QoS.Classes, i)
 	}
-	want.QoS.Queues, want.QoS.QueueClass = map[netip.Prefix]uint16{}, map[string]uint16{}
+	want.QoS.Queues, want.QoS.QueueClass = map[QueueKey]QueueEntry{}, map[string]uint16{}
 	return true
 }
 

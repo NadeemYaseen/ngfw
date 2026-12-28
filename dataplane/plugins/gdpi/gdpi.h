@@ -94,6 +94,11 @@ typedef enum
 #define GDPI_QOS_NONE	     0xffff /* a flow without a QoS class */
 #define GDPI_QOS_MAX_CLASSES 1024
 #define GDPI_QUEUE_MAX_ENTRIES 65536 /* queue table (ADR-0066): prefixes after the agent expands targets */
+#define GDPI_QUEUE_KIND_PREFIX 0
+#define GDPI_QUEUE_KIND_MAC    1
+#define GDPI_QUEUE_MAC_KEY     (1ULL << 63) /* queue_table: a MAC entry (ADR-0170 §2) */
+#define GDPI_CLIENT_KEY_IP6    (1ULL << 62) /* client_table: an off-link IPv6 address, hashed */
+#define GDPI_CLIENT_KEY_MAC    (2ULL << 62) /* client_table: an on-link IPv6 client's MAC */
 #define GDPI_QOS_MAX_BUCKETS (64 << 10)
 #define GDPI_QOS_NO_DSCP     0xff
 #define GDPI_QOS_NO_PRIORITY 0xff
@@ -155,6 +160,9 @@ typedef struct
   u32 cap_post;	   /* packets still captured after an alert (ADR-0060) */
   u32 client;	   /* its initiator's slot in the thread's client table, GDPI_CLIENT_* */
   u32 client_gen;  /* the slot's generation when cached; with GDPI_CLIENT_FULL: clients_freed */
+  u8 mac[6];	   /* the initiator's MAC address when mac_ok (ADR-0170 §1) */
+  u8 mac_ok;	   /* the initiator was on-link where the flow arrived */
+  u8 queue_by_mac; /* queue_class came from the MAC entry */
   u8 wan_kind;	   /* GDPI_WAN_KIND_* (ADR-0073) */
   u8 wan_link;	   /* the link slot its pinned direction uses, GDPI_WAN_NONE or GDPI_WAN_DROP */
   u8 wan_route;	   /* its policy route: slot | GDPI_WAN_NO_FALLBACK, or GDPI_WAN_NONE */
@@ -177,7 +185,11 @@ typedef struct
 {
   volatile u32 gen;
   u8 in_use;
-  ip4_address_t addr;
+  u8 is_ip6;
+  u8 mac_ok;
+  u8 mac[6];	     /* the device's MAC, when its first flow was on-link (ADR-0170 §4) */
+  u64 key;	     /* in client_table: the IPv4 address, or GDPI_CLIENT_KEY_* */
+  ip46_address_t addr; /* the address of its first flow on this thread */
   u32 flows; /* flows of this thread with it as initiator */
   f64 last_active;
   u64 bytes[2];
@@ -187,7 +199,11 @@ typedef struct
 /* One client's rates, as the main thread computed them in the last second. */
 typedef struct
 {
-  ip4_address_t addr;
+  u64 key;
+  ip46_address_t addr;
+  u8 is_ip6;
+  u8 mac_ok;
+  u8 mac[6];
   u32 flows;
   f64 bps[2];
   f64 pps[2];
@@ -414,11 +430,14 @@ typedef struct
   vlib_simple_counter_main_t app_flows;
   vlib_stats_string_vector_t app_names;
   u32 n_apps;
-  /* Queues (ADR-0066 §1): initiator prefix -> class, longest prefix first. Replaced whole on
-   * the main thread under the barrier; queue_tgen counts the replacements (flows look their
-   * queue up again). Keys: len << 32 | masked address (host order). */
-  clib_bihash_8_8_t queue_table; /* at most GDPI_QUEUE_MAX_ENTRIES */
-  u8 *queue_lens; /* prefix lengths in use, longest first */
+  /* Queues (ADR-0066 §1, ADR-0170 §2): initiator prefix or MAC -> class | rank << 16, longest
+   * prefix first. Replaced whole on the main thread under the barrier; queue_tgen counts the
+   * replacements (flows look their queue up again). queue_table keys: len << 32 | masked IPv4
+   * address (host order), or GDPI_QUEUE_MAC_KEY | MAC. queue_table6 keys: masked address, len. */
+  clib_bihash_8_8_t queue_table; /* at most GDPI_QUEUE_MAX_ENTRIES, with queue_table6 */
+  clib_bihash_24_8_t queue_table6;
+  u8 *queue_lens;  /* IPv4 prefix lengths in use, longest first */
+  u8 *queue_lens6; /* IPv6 ones */
   u32 n_queue_entries;
   u32 queue_tgen;
   u8 queue_ready;
@@ -472,6 +491,14 @@ u32 gdpi_client_assign (gdpi_main_t *gm, gdpi_per_thread_t *pt, gdpi_flow_t *f, 
 void gdpi_client_flow_free (gdpi_per_thread_t *pt, gdpi_flow_t *f);
 void gdpi_clients_expire (gdpi_main_t *gm, f64 now);
 void gdpi_show_clients (vlib_main_t *vm, gdpi_main_t *gm, u32 max);
+
+/* A MAC address as the low 48 bits of a u64. */
+static_always_inline u64
+gdpi_mac_u64 (const u8 *m)
+{
+  return ((u64) m[0] << 40) | ((u64) m[1] << 32) | ((u64) m[2] << 24) | ((u64) m[3] << 16) |
+	 ((u64) m[4] << 8) | m[5];
+}
 
 /* Count a packet for its flow's initiator (ADR-0064 §2). Worker context. */
 static_always_inline void
@@ -652,9 +679,22 @@ void gdpi_qos_expire (gdpi_main_t *gm, f64 now);
 u32 gdpi_qos_resolve (gdpi_main_t *gm, gdpi_per_thread_t *pt, gdpi_flow_t *f, f64 now);
 u32 gdpi_qos_resolve_class (gdpi_main_t *gm, gdpi_per_thread_t *pt, gdpi_flow_t *f, u16 class_index,
 			    f64 now);
-int gdpi_queue_table_set (gdpi_main_t *gm, ip4_address_t *prefixes, u8 *lens, u16 *classes,
-			  clib_error_t **err);
-u16 gdpi_queue_lookup (gdpi_main_t *gm, ip4_address_t a);
+/* A queue table entry (ADR-0170 §2): a prefix (addr, is_ip6, len) or a MAC address. */
+typedef struct
+{
+  u8 kind; /* GDPI_QUEUE_KIND_* */
+  u8 is_ip6;
+  u8 len;
+  u8 rank; /* the higher wins between the MAC's entry and the address's; 0-255 */
+  ip46_address_t addr;
+  u8 mac[6];
+  u16 class_index;
+} gdpi_queue_entry_t;
+
+int gdpi_queue_table_set (gdpi_main_t *gm, gdpi_queue_entry_t *entries, clib_error_t **err);
+typedef int (gdpi_queue_entry_fn) (gdpi_queue_entry_t *e, void *arg);
+void gdpi_queue_foreach (gdpi_main_t *gm, gdpi_queue_entry_fn *fn, void *arg);
+u16 gdpi_queue_lookup (gdpi_main_t *gm, gdpi_flow_t *f, u8 *by_mac);
 void gdpi_show_queues (vlib_main_t *vm, gdpi_main_t *gm);
 int gdpi_qos_refill (gdpi_main_t *gm, gdpi_per_thread_t *pt, u32 bi, u8 dir, u32 len, f64 now);
 void gdpi_show_qos (vlib_main_t *vm, gdpi_main_t *gm);

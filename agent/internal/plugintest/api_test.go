@@ -137,8 +137,10 @@ func TestPluginAPIBadArguments(t *testing.T) {
 		{"gdpi IPS policy with no such ACL", &gdpi.GdpiIpsPolicySetV2{SwIfIndex: 0, IsAdd: true, ACLIndex: badIndex, Entries: []gdpi.GdpiIpsEntry{{Mode: 1, Profile: 255}}}, &ipsRep},
 		{"gdpi QoS class index out of range", &gdpi.GdpiQosClassSet{Index: badIndex, IsAdd: true, UploadKbps: 1000}, &qcRep},
 		{"gdpi QoS class with DSCP 64", &gdpi.GdpiQosClassSet{Index: 1, IsAdd: true, Dscp: 64}, &qcRep},
-		{"gdpi queue with prefix length 33", &gdpi.GdpiQueueTableSet{Entries: []gdpi.GdpiQueueEntry{{Prefix: ip_types.IP4Address{10}, Len: 33, ClassIndex: 0}}}, &qtRep},
-		{"gdpi queue naming no class", &gdpi.GdpiQueueTableSet{Entries: []gdpi.GdpiQueueEntry{{Prefix: ip_types.IP4Address{10}, Len: 8, ClassIndex: 60000}}}, &qtRep},
+		{"gdpi queue with prefix length 33", &gdpi.GdpiQueueTableSet{Entries: []gdpi.GdpiQueueEntry{{Prefix: ip4(10), Len: 33, ClassIndex: 0}}}, &qtRep},
+		{"gdpi queue with IPv6 prefix length 129", &gdpi.GdpiQueueTableSet{Entries: []gdpi.GdpiQueueEntry{{Prefix: ip_types.Address{Af: ip_types.ADDRESS_IP6, Un: ip_types.AddressUnionIP6(ip_types.IP6Address{0xfd})}, Len: 129, ClassIndex: 0}}}, &qtRep},
+		{"gdpi queue naming no class", &gdpi.GdpiQueueTableSet{Entries: []gdpi.GdpiQueueEntry{{Prefix: ip4(10), Len: 8, ClassIndex: 60000}}}, &qtRep},
+		{"gdpi queue MAC naming no class", &gdpi.GdpiQueueTableSet{Entries: []gdpi.GdpiQueueEntry{{IsMac: true, Mac: [6]byte{2, 0, 0, 0, 0, 1}, ClassIndex: 60000}}}, &qtRep},
 		{"gdpi WAN link in no table", &gdpi.GdpiWanLinksSet{Links: []gdpi.GdpiWanLink{{TableID: badIndex, SwIfIndex: 0, Weight: 1, Tier: 1}}}, &wanRep},
 		{"gdpi WAN link of weight 0", &gdpi.GdpiWanLinksSet{Links: []gdpi.GdpiWanLink{{TableID: 0, SwIfIndex: 0, Weight: 0, Tier: 1}}}, &wanRep},
 		{"gdpi too many WAN links", &gdpi.GdpiWanLinksSet{Links: make([]gdpi.GdpiWanLink, 255)}, &wanRep},
@@ -233,4 +235,9 @@ func TestPluginAPIRepliesZeroed(t *testing.T) {
 			t.Fatalf("no such flow, but the reply says %+v", cf)
 		}
 	}
+}
+
+// ip4 is an IPv4 API address with first byte a.
+func ip4(a byte) ip_types.Address {
+	return ip_types.Address{Af: ip_types.ADDRESS_IP4, Un: ip_types.AddressUnionIP4(ip_types.IP4Address{a})}
 }

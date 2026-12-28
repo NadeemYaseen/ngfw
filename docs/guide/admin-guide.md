@@ -1494,7 +1494,9 @@ to**:
 - *Each user*: every user logged in through RADIUS (*Rules for users and groups* above) gets
   the full limit, whatever the number of devices; an address without a login counts as its own
   user.
-- *Each client address*: every address that opens connections gets the full limit.
+- *Each client*: every client that opens connections gets the full limit. An IPv6 device on
+  one of the appliance's networks is one client, by its MAC address, whatever addresses it
+  uses; any other client is one per address.
 
 Then select the profile as the rule's **Bandwidth**. Upload is the direction from the side that
 opened the connection; for a rule from *lan* to *wan* that is what the LAN clients send. To
@@ -1520,9 +1522,11 @@ traffic through. **Add queue** with:
   objects (single addresses, networks, ranges, or groups of them) and users or groups logged
   in through RADIUS (*Rules for users and groups* above).
 - **Download** and **Upload** limits in Mbit/s. Download is what the client receives.
-- **Applies to**: *Each client address* (the usual choice), *Each user* (all of a user's
-  devices together) or *Shared by everything it covers* (one budget, such as a department's
-  share).
+- **Applies to**: *Each client* (the usual choice), *Each user* (all of a user's devices
+  together) or *Shared by everything it covers* (one budget, such as a department's share).
+  A device on one of the appliance's own networks is one client over IPv4 and IPv6: the
+  appliance knows it by its MAC address, so its temporary IPv6 addresses do not each get a
+  limit. A client behind a router on the LAN is known by its address, one limit per address.
 
 A connection gets the **most specific** queue that covers the client that opened it:
 
@@ -1540,9 +1544,10 @@ The table shows each queue's clients now, with their total speed and the packets
 
 - A rule's bandwidth profile still applies on top of the queue: the lower of the two holds.
   Use rules for applications ("video at 5 Mbit/s") and queues for clients.
-- Like profiles, queues drop what exceeds the limit (TCP settles at 90–99% of it), need DPI,
-  and limit IPv4 clients. A queue on the Internet zone would cover every Internet host that
-  connects in; the commit warns about that.
+- Like profiles, queues drop what exceeds the limit (TCP settles at 90–99% of it) and need
+  DPI. They limit IPv4 and IPv6 clients. A device's queue holds whatever addresses the device
+  uses, IPv6 ones included, together with its IPv4 address. A queue on the Internet zone would
+  cover every Internet host that connects in; the commit warns about that.
 
 **Priority on a full Internet link.** When the line is full, packets wait in a queue. Without
 shaping that queue is in the modem or at the ISP, where voice waits behind downloads. **Network ›
@@ -2091,7 +2096,9 @@ connections. Pick a client to follow it on a 2-minute graph; the host name opens
 dashboard's **Active clients** shows them too. The client of a connection is the side
 that opened it, so a server reached through a port forward appears as its visitors. Only traffic
 that passes is counted: a client held by a bandwidth limit shows the limit, not what it asked
-for. Live rates need the data plane with DPI.
+for. A device that uses IPv4 and IPv6 is one row: its IPv4 address, with **+n** for its IPv6
+addresses (hover to see them), and its rates over both. Live rates need the data plane with
+DPI.
 
 **Clients** lists every address seen in the selected period, with:
 
@@ -2845,8 +2852,9 @@ Known limits of this release, with work planned:
   translation, until the data plane has sent its record formats. The destination of a translation
   is filled in from the session history, so it appears about two minutes after the connection.
 - **IPv6 inspection**: application identification, application and web-category blocking,
-  bandwidth limits, attack inspection (IDS/IPS), alert blocks and capture cover IPv6. Queues,
-  live client rates and multi-WAN policy routes apply to IPv4.
+  bandwidth limits, attack inspection (IDS/IPS), alert blocks, capture, queues and live
+  client rates cover IPv6. Multi-WAN policy routes apply to IPv4. A queue for users, and a
+  limit per user, know users by their IPv4 logins.
 - **VPN**: IPsec site-to-site with pre-shared keys or certificates, without revocation checks
   (see 6.4 for its limits). IPsec remote access
   authenticates users by password (EAP-MSCHAPv2) against the users on the VPN page; RADIUS and

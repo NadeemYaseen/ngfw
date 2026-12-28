@@ -432,8 +432,8 @@
 - **IPv6 inspection** (guide 7.2, 7.3, 8.3, 8.4): application identification, application and
   web-category rules, bandwidth limits, DSCP marking and priority, alert blocks, manual address
   blocks (Explore › Blocking), packet capture and attack inspection by the IDS/IPS now cover
-  IPv6 connections too. Queues, live client rates and multi-WAN policy routes still apply to
-  IPv4 (guide 12).
+  IPv6 connections too, and so do queues and live client rates. Multi-WAN policy routes still
+  apply to IPv4 (guide 12).
 - **PPPoE server** (Network › Interfaces, guide 6.1): subscribers on LAN ports or VLANs dial in
   over PPPoE with a network user's name and password (CHAP, MS-CHAPv2 or PAP) and get an address
   from their profile's pool, with the profile's DNS servers and rate limits. Users keep their
@@ -577,7 +577,8 @@
   whatever the rules allow, for a time or until unblocked.
 - **Live bandwidth per client:** Clients › Live lists every client's download and upload over
   the last second, updated every second, with host name, MAC and user, and a 2-minute graph of
-  the client you pick; the dashboard shows the top clients now.
+  the client you pick; the dashboard shows the top clients now. A device that uses IPv4 and
+  IPv6 is one row, with its rates over both and its IPv6 addresses.
 - **Connection timeouts** (Policy › Defaults). Defaults are the minimums of the NAT standards:
   open TCP 2 h 4 min, TCP after closing 4 min, UDP 2 min (was 5 min), ping 60 s. Lower values
   remove finished connections from Policy › Connections and the NAT log sooner.
@@ -654,7 +655,9 @@ Built on master after the next release's content was frozen; it ships once it is
   group of addresses, or for users, set up in one place, as with simple queues on other
   routers. The most specific queue applies: a single PC's queue overrides its LAN's. The page
   shows each queue's clients now with their speed; a client's page shows its queue. A rule's
-  bandwidth profile still applies on top (guide 7.3).
+  bandwidth profile still applies on top (guide 7.3). Queues limit IPv4 and IPv6 clients. A
+  device on the appliance's networks is one client by its MAC address, so its IPv6 addresses
+  (temporary ones included) and its IPv4 address share its limit.
 - **The appliance answers on its data networks only for the services you configured** (guide
   4.4): DNS and DHCP on their interfaces, BGP and BFD from the configured neighbours, RADIUS
   accounting from its clients. Until now an Internet host could, for example, open a TCP

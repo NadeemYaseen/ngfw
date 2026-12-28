@@ -1,6 +1,7 @@
 package vpprender
 
 import (
+	"net"
 	"net/netip"
 	"slices"
 	"strings"
@@ -11,15 +12,19 @@ import (
 )
 
 // queueOf looks an address up in a compiled queue table as gdpi does: the longest prefix.
-func queueOf(table map[netip.Prefix]uint16, a string) (uint16, bool) {
-	addr := netip.MustParseAddr(a)
-	for bits := 32; bits >= 0; bits-- {
-		p, _ := addr.Prefix(bits)
-		if c, ok := table[p]; ok {
-			return c, true
-		}
+func queueOf(table map[QueueKey]QueueEntry, a string) (uint16, bool) {
+	return queueOfMAC(table, a, "")
+}
+
+// queueOfMAC looks a client up as gdpi does when it saw the client on-link with mac.
+func queueOfMAC(table map[QueueKey]QueueEntry, a, mac string) (uint16, bool) {
+	var hw net.HardwareAddr
+	if mac != "" {
+		hw, _ = net.ParseMAC(mac)
 	}
-	return 0, false
+	l4, l6 := queueLens(table)
+	e, ok := lookupQueue(table, l4, l6, netip.MustParseAddr(a), hw)
+	return e.Class, ok
 }
 
 func queueConfig() *appconfig.Config {
@@ -187,14 +192,14 @@ func TestQueuesReconcile(t *testing.T) {
 func TestQueueOf(t *testing.T) {
 	fake := NewFakeDataplane("eth1", "eth2")
 	r := New(Options{Ports: fwPorts, Dataplane: func() (Dataplane, error) { return fake, nil }, Users: bossAt})
-	if r.QueueOf(netip.MustParseAddr("10.0.1.50")) != "" {
+	if r.QueueOf(netip.MustParseAddr("10.0.1.50"), nil) != "" {
 		t.Fatal("a queue before any configuration")
 	}
 	if err := r.Apply(t.Context(), queueConfig(), nil); err != nil {
 		t.Fatal(err)
 	}
 	for addr, want := range map[string]string{"10.0.1.50": "lan", "::ffff:10.0.1.15": "admins", "10.0.1.20": "boss", "10.20.0.10": "", "fd00::1": ""} {
-		if got := r.QueueOf(netip.MustParseAddr(addr)); got != want {
+		if got := r.QueueOf(netip.MustParseAddr(addr), nil); got != want {
 			t.Errorf("%s: queue %q, want %q", addr, got, want)
 		}
 	}
@@ -240,5 +245,69 @@ func TestQueuesDevices(t *testing.T) {
 	}
 	if got, _ := queueOf(st.QoS.Queues, "10.0.1.16"); got != st.QoS.QueueClass["admins"] {
 		t.Errorf("group: 10.0.1.16 in class %d", got)
+	}
+}
+
+// TestQueuesIPv6Devices checks ADR-0170 §2 and §5: a zone's IPv6 networks are queue prefixes, a
+// device queue holds its MAC address (whatever addresses it has), and the ranks make gdpi choose
+// as the agent does: a logged-in user over a device over an address.
+func TestQueuesIPv6Devices(t *testing.T) {
+	cfg := queueConfig()
+	cfg.Network.Interfaces[0].Addresses = append(cfg.Network.Interfaces[0].Addresses, "2001:db8:1::1/64")
+	cfg.Policy.AddressObjects = append(cfg.Policy.AddressObjects,
+		policy.AddressObject{Name: "phone", Type: policy.AddressMAC, Values: []string{"02:00:00:00:00:0A"}},
+		policy.AddressObject{Name: "v6lab", Type: policy.AddressPrefix, Values: []string{"2001:db8:1:0:8000::/65"}})
+	cfg.Policy.Queues = append(cfg.Policy.Queues,
+		policy.Queue{Name: "phone", Enabled: true, Addresses: []string{"phone"}, DownloadKbps: 2000},
+		policy.Queue{Name: "v6lab", Enabled: true, Addresses: []string{"v6lab"}, DownloadKbps: 3000})
+	mac := func(m string) []netip.Addr {
+		if strings.EqualFold(m, "02:00:00:00:00:0a") {
+			return []netip.Addr{netip.MustParseAddr("10.0.1.20"), netip.MustParseAddr("2001:db8:1::a")}
+		}
+		return nil
+	}
+	st, probs := CompileWith(cfg, fwPorts, CompileOptions{Users: bossAt, MAC: mac})
+	if probs.HasErrors() || slices.ContainsFunc(probs, func(p appconfig.Problem) bool { return p.Code == "dataplane.qos_ipv4_only" }) {
+		t.Fatal(probs)
+	}
+	lan, phone, boss, v6lab := st.QoS.QueueClass["lan"], st.QoS.QueueClass["phone"], st.QoS.QueueClass["boss"], st.QoS.QueueClass["v6lab"]
+	if e := st.QoS.Queues[prefixKey(netip.MustParsePrefix("2001:db8:1::/64"))]; e.Class != lan || e.Rank != QueueRankAddress {
+		t.Fatalf("the zone's IPv6 network: %+v", e)
+	}
+	if e := st.QoS.Queues[macKey([6]byte{2, 0, 0, 0, 0, 0x0a})]; e.Class != phone || e.Rank != QueueRankDevice {
+		t.Fatalf("the device's MAC: %+v in %v", e, st.QoS.Queues)
+	}
+	for _, c := range []struct {
+		addr, mac string
+		want      uint16
+	}{
+		{"2001:db8:1::99", "", lan},                          // the zone's IPv6 network
+		{"2001:db8:1:0:8000::5", "", v6lab},                  // a longer IPv6 prefix
+		{"2001:db8:1::77", "02:00:00:00:00:0a", phone},       // a temporary address of the device
+		{"2001:db8:1:0:8000::6", "02:00:00:00:00:0a", phone}, // the device over an address object
+		{"2001:db8:1::a", "", phone},                         // its address, seen without the MAC
+		{"10.0.1.50", "02:00:00:00:00:0a", phone},            // its IPv4 connections too
+		{"10.0.1.20", "02:00:00:00:00:0a", boss},             // the boss is logged in at its address
+		{"10.0.1.50", "02:00:00:00:00:0b", lan},              // another device
+	} {
+		if got, ok := queueOfMAC(st.QoS.Queues, c.addr, c.mac); !ok || got != c.want {
+			t.Errorf("%s %s: class %d %t, want %d", c.addr, c.mac, got, ok, c.want)
+		}
+	}
+
+	// The fake data plane takes the table and reads it back unchanged.
+	fake := NewFakeDataplane("eth1", "eth2")
+	r := New(Options{Ports: fwPorts, Dataplane: func() (Dataplane, error) { return fake, nil }, Users: bossAt, MAC: mac})
+	if err := r.Apply(t.Context(), cfg, nil); err != nil {
+		t.Fatal(err)
+	}
+	if ops, err := r.Resync(t.Context()); err != nil || len(ops) != 0 {
+		t.Fatalf("not idempotent: %v %v", plan(ops), err)
+	}
+	if got := r.QueueOf(netip.MustParseAddr("2001:db8:1::77"), net.HardwareAddr{2, 0, 0, 0, 0, 0x0a}); got != "phone" {
+		t.Fatalf("QueueOf the device over IPv6: %q", got)
+	}
+	if got := r.QueueOf(netip.MustParseAddr("2001:db8:1::77"), nil); got != "lan" {
+		t.Fatalf("QueueOf an IPv6 client without its MAC: %q", got)
 	}
 }

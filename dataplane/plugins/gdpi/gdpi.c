@@ -7,7 +7,7 @@
  *   show gdpi app-policy                application control rules and segments (ADR-0034)
  *   show gdpi ips-policy                per-rule inspection modes (ADR-0038)
  *   show gdpi qos                       bandwidth limits and marking, with counters (ADR-0057)
- *   show gdpi queues                    queue table: prefix -> class (ADR-0066)
+ *   show gdpi queues                    queue table: prefix or MAC -> class (ADR-0066, ADR-0170)
  *   show gdpi capture                   capture rings, window and profiles (ADR-0060)
  *   show gdpi wan                       multi-WAN links, pinned flows (ADR-0073)
  *

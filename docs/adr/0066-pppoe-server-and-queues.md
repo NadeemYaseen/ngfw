@@ -133,3 +133,15 @@ client a 16 Mbit/s exception, with no rule change.
   and both at once, in two runs, and never exceeded them.
 - The exception took the more specific queue (§1).
 - The lab appliance has 2 workers, NAT and virtio.
+
+## Addendum 2026-12-28: IPv6 clients and devices by MAC address
+
+ADR-0170 extends §1:
+
+- The queue table holds IPv6 prefixes and device MAC addresses as well as IPv4 prefixes.
+- Each entry carries a rank: user 3, device 2, address 1.
+- A flow's queue is the higher-ranked of two entries: its MAC address's entry, if gdpi saw the
+  device on-link, and its address's longest prefix. At equal rank the MAC address wins.
+- A queue by device (FW-13) therefore limits the device's IPv4 and IPv6 connections together,
+  whatever addresses it uses.
+- `gdpi_queue_table_set` and `gdpi_queue_details` changed in place (gdpi API 0.16.0).

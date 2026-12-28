@@ -285,7 +285,10 @@ export interface LiveRates {
 
 /** A client's rates over the last second (ADR-0064 §2); up is from the client. */
 export interface LiveClient {
+  /** Its IPv4 address when it has one. */
   ip: string
+  /** Further IPv6 addresses of the same device (ADR-0170); its rates include them. */
+  ipv6?: string[]
   hostname?: string
   mac?: string
   user?: string

@@ -1,8 +1,10 @@
 package vpprender
 
 import (
+	"bytes"
 	"fmt"
 	"maps"
+	"net"
 	"net/netip"
 	"slices"
 	"strings"
@@ -925,6 +927,35 @@ func (c *fwCompiler) devicePrefixes(names []string) []netip.Prefix {
 		walk(n, 0)
 	}
 	return normalise(out)
+}
+
+// deviceMACs returns the MAC addresses of the MAC objects among names (and their groups).
+func (c *fwCompiler) deviceMACs(names []string) [][6]byte {
+	var out [][6]byte
+	var walk func(string, int)
+	walk = func(n string, depth int) {
+		a, ok := c.addrs[n]
+		if !ok || depth > 16 {
+			return
+		}
+		switch a.Type {
+		case policy.AddressMAC:
+			for _, v := range a.Values {
+				if hw, err := net.ParseMAC(v); err == nil && len(hw) == 6 {
+					out = append(out, [6]byte(hw))
+				}
+			}
+		case policy.AddressGroup:
+			for _, m := range a.Members {
+				walk(m, depth+1)
+			}
+		}
+	}
+	for _, n := range names {
+		walk(n, 0)
+	}
+	slices.SortFunc(out, func(a, b [6]byte) int { return bytes.Compare(a[:], b[:]) })
+	return slices.Compact(out)
 }
 
 // routingBFD reports whether any BGP neighbor or OSPF area uses BFD.

@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"maps"
 	"math"
+	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -1039,8 +1040,15 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 		return nil
 	case OpSetQueues:
 		req := &gdpi.GdpiQueueTableSet{}
-		for _, p := range slices.SortedFunc(maps.Keys(op.Queues), netip.Prefix.Compare) {
-			req.Entries = append(req.Entries, gdpi.GdpiQueueEntry{Prefix: p.Addr().As4(), Len: uint8(p.Bits()), ClassIndex: op.Queues[p]})
+		for _, k := range slices.SortedFunc(maps.Keys(op.Queues), compareQueueKeys) {
+			e := op.Queues[k]
+			q := gdpi.GdpiQueueEntry{Rank: e.Rank, ClassIndex: e.Class}
+			if k.IsMAC() {
+				q.IsMac, q.Mac = true, ethernet_types.MacAddress(k.MAC)
+			} else {
+				q.Prefix, q.Len = toAddress(k.Prefix.Addr()), uint8(k.Prefix.Bits())
+			}
+			req.Entries = append(req.Entries, q)
 		}
 		req.NEntries = uint32(len(req.Entries))
 		if _, err := gdpi.NewServiceClient(g.conn).GdpiQueueTableSet(ctx, req); err != nil {
@@ -2258,7 +2266,10 @@ func (g *GoVPP) NATSyncImport(ctx context.Context, in []NATSyncSession) (importe
 // ClientRate is one client's live rates from gdpi (ADR-0064 §2): bits and packets per second
 // over the last second, up = from the client.
 type ClientRate struct {
-	Addr                           netip.Addr
+	Addr netip.Addr
+	// MAC is the client's, when gdpi counts an IPv6 client by it or saw an IPv4 client's first
+	// connection on-link (ADR-0170 §4); nil otherwise.
+	MAC                            net.HardwareAddr
 	UpBps, DownBps, UpPps, DownPps uint64
 	Flows                          uint32
 }
@@ -2282,7 +2293,11 @@ func (g *GoVPP) ClientRates(ctx context.Context, max uint32) ([]ClientRate, erro
 	}
 	out := make([]ClientRate, 0, len(ds))
 	for _, d := range ds {
-		out = append(out, ClientRate{Addr: netip.AddrFrom4(d.Addr), UpBps: d.UpBps, DownBps: d.DownBps, UpPps: d.UpPps, DownPps: d.DownPps, Flows: d.Flows})
+		c := ClientRate{Addr: fromAddress(d.Addr), UpBps: d.UpBps, DownBps: d.DownBps, UpPps: d.UpPps, DownPps: d.DownPps, Flows: d.Flows}
+		if d.HasMac {
+			c.MAC = net.HardwareAddr(slices.Clone(d.Mac[:]))
+		}
+		out = append(out, c)
 	}
 	return out, nil
 }
@@ -2505,8 +2520,11 @@ func (g *GoVPP) dumpQoS(ctx context.Context, st *State) error {
 		return fmt.Errorf("gdpi_queue_dump: %w", err)
 	}
 	for _, q := range qs {
-		p := netip.PrefixFrom(netip.AddrFrom4(q.Entry.Prefix), int(q.Entry.Len))
-		st.QoS.Queues[p] = q.Entry.ClassIndex
+		k := macKey(q.Entry.Mac)
+		if !q.Entry.IsMac {
+			k = prefixKey(netip.PrefixFrom(fromAddress(q.Entry.Prefix), int(q.Entry.Len)))
+		}
+		st.QoS.Queues[k] = QueueEntry{Class: q.Entry.ClassIndex, Rank: q.Entry.Rank}
 	}
 	return nil
 }

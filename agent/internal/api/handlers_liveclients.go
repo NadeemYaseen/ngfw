@@ -1,11 +1,13 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"net/netip"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gencore/ngfw/agent/internal/identity"
@@ -21,7 +23,10 @@ type LiveClientsSource interface {
 // LiveClientRate is one client's traffic over the last second. Up is from the client (the side
 // that opened the connections), down is to it.
 type LiveClientRate struct {
-	Addr    netip.Addr
+	Addr netip.Addr
+	// MAC is the client's when the data plane knows it (an IPv6 client is counted by it,
+	// ADR-0170 §4), "" otherwise.
+	MAC     string
 	UpBps   uint64
 	DownBps uint64
 	UpPps   uint64
@@ -39,17 +44,18 @@ type LiveClients struct {
 
 // LiveClient is a client's rates now, with who it is (DHCP lease, logged-in user).
 type LiveClient struct {
-	IP       string `json:"ip"`
-	Hostname string `json:"hostname,omitempty"`
-	MAC      string `json:"mac,omitempty"`
-	User     string `json:"user,omitempty"`
-	Zone     string `json:"zone,omitempty" jsonschema:"description=Zone of the appliance network the client is on; empty for a client elsewhere (for example on the Internet\\, through a port forward)"`
-	UpBps    uint64 `json:"up_bps" jsonschema:"description=Bits per second from the client over the last second"`
-	DownBps  uint64 `json:"down_bps" jsonschema:"description=Bits per second to the client over the last second"`
-	UpPps    uint64 `json:"up_pps"`
-	DownPps  uint64 `json:"down_pps"`
-	Flows    uint32 `json:"flows" jsonschema:"description=Connections the client has open"`
-	Queue    string `json:"queue,omitempty" jsonschema:"description=The queue that limits the client's connections (policy.queues); empty for none"`
+	IP       string   `json:"ip" jsonschema:"description=The client's address: its IPv4 one when it has one"`
+	IPv6     []string `json:"ipv6,omitempty" jsonschema:"description=Further IPv6 addresses the client uses (a device counted by its MAC address\\, ADR-0170); its rates include their traffic"`
+	Hostname string   `json:"hostname,omitempty"`
+	MAC      string   `json:"mac,omitempty"`
+	User     string   `json:"user,omitempty"`
+	Zone     string   `json:"zone,omitempty" jsonschema:"description=Zone of the appliance network the client is on; empty for a client elsewhere (for example on the Internet\\, through a port forward)"`
+	UpBps    uint64   `json:"up_bps" jsonschema:"description=Bits per second from the client over the last second"`
+	DownBps  uint64   `json:"down_bps" jsonschema:"description=Bits per second to the client over the last second"`
+	UpPps    uint64   `json:"up_pps"`
+	DownPps  uint64   `json:"down_pps"`
+	Flows    uint32   `json:"flows" jsonschema:"description=Connections the client has open"`
+	Queue    string   `json:"queue,omitempty" jsonschema:"description=The queue that limits the client's connections (policy.queues); empty for none"`
 }
 
 // leaseTTL: leases are read from Kea at most this often for live views polled every second.
@@ -91,12 +97,16 @@ func (s *Server) handleLiveClients(_ http.ResponseWriter, r *http.Request, _ *Pr
 		cfg, _ := s.opts.Store.Running()
 		zones = netZones(cfg)
 	}
-	out := LiveClients{At: time.Now().UTC(), Clients: make([]LiveClient, 0, len(rates))}
-	for _, c := range rates {
-		if only.IsValid() && c.Addr != only {
-			continue
+	byMAC := map[string]identity.Lease{}
+	for _, l := range leases {
+		if l.MAC != "" {
+			byMAC[strings.ToLower(l.MAC)] = l
 		}
-		lc := LiveClient{IP: c.Addr.String(), User: users[c.Addr], Queue: c.Queue, UpBps: c.UpBps, DownBps: c.DownBps,
+	}
+	out := LiveClients{At: time.Now().UTC(), Clients: make([]LiveClient, 0, len(rates))}
+	device := map[string]int{} // MAC → index in out.Clients
+	for _, c := range rates {
+		lc := LiveClient{IP: c.Addr.String(), MAC: strings.ToLower(c.MAC), User: users[c.Addr], Queue: c.Queue, UpBps: c.UpBps, DownBps: c.DownBps,
 			UpPps: c.UpPps, DownPps: c.DownPps, Flows: c.Flows}
 		for _, z := range zones {
 			if z.prefix.Contains(c.Addr) {
@@ -105,11 +115,61 @@ func (s *Server) handleLiveClients(_ http.ResponseWriter, r *http.Request, _ *Pr
 			}
 		}
 		if l, ok := leases[lc.IP]; ok {
-			lc.Hostname, lc.MAC = l.Hostname, l.MAC
+			lc.Hostname = l.Hostname
+			if lc.MAC == "" {
+				lc.MAC = strings.ToLower(l.MAC)
+			}
+		} else if l, ok := byMAC[lc.MAC]; ok && lc.MAC != "" {
+			lc.Hostname = l.Hostname
+		}
+		// One row per device (ADR-0170 §4): its IPv4 address and its IPv6 ones. Two IPv4
+		// addresses of one MAC stay two rows.
+		if i, ok := device[lc.MAC]; ok && lc.MAC != "" && (c.Addr.Is6() || strings.Contains(out.Clients[i].IP, ":")) {
+			mergeLiveClient(&out.Clients[i], lc, c.Addr.Is4())
+			continue
+		}
+		if _, ok := device[lc.MAC]; !ok && lc.MAC != "" {
+			device[lc.MAC] = len(out.Clients)
 		}
 		out.Clients = append(out.Clients, lc)
 	}
+	slices.SortStableFunc(out.Clients, func(a, b LiveClient) int {
+		return cmp.Compare(b.UpBps+b.DownBps, a.UpBps+a.DownBps)
+	})
+	if only.IsValid() {
+		s := only.String()
+		out.Clients = slices.DeleteFunc(out.Clients, func(c LiveClient) bool { return c.IP != s && !slices.Contains(c.IPv6, s) })
+	}
 	return out, nil
+}
+
+// mergeLiveClient adds another row of the same device to dst: an IPv4 row becomes the device's
+// address (with its user, zone and queue), and IPv6 addresses are listed.
+func mergeLiveClient(dst *LiveClient, src LiveClient, srcIPv4 bool) {
+	dst.UpBps += src.UpBps
+	dst.DownBps += src.DownBps
+	dst.UpPps += src.UpPps
+	dst.DownPps += src.DownPps
+	dst.Flows += src.Flows
+	if srcIPv4 && strings.Contains(dst.IP, ":") {
+		dst.IPv6 = append(dst.IPv6, dst.IP)
+		dst.IP, dst.User, dst.Zone = src.IP, src.User, src.Zone
+		if src.Queue != "" {
+			dst.Queue = src.Queue
+		}
+	} else if !slices.Contains(dst.IPv6, src.IP) && dst.IP != src.IP {
+		dst.IPv6 = append(dst.IPv6, src.IP)
+	}
+	if dst.Queue == "" {
+		dst.Queue = src.Queue
+	}
+	if dst.Hostname == "" {
+		dst.Hostname = src.Hostname
+	}
+	if dst.Zone == "" {
+		dst.Zone = src.Zone
+	}
+	slices.Sort(dst.IPv6)
 }
 
 // leasesByIP returns the DHCP leases by address, read at most every leaseTTL; none without a

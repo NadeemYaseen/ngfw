@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/netip"
+	"slices"
 	"testing"
 	"time"
 
@@ -81,7 +82,13 @@ func (f *fakeClients) LiveClients(_ context.Context, max int) ([]LiveClientRate,
 	f.max = max
 	return []LiveClientRate{
 		{Addr: netip.MustParseAddr("10.0.1.20"), UpBps: 100_000, DownBps: 16_000_000, Flows: 3, Queue: "everyone"},
+		// IPv6 clients by their MAC (ADR-0170 §4): the laptop's (its MAC from its lease), a
+		// phone's whose IPv4 row comes later, and an IPv6-only device.
+		{Addr: netip.MustParseAddr("2001:db8::50"), MAC: "52:54:00:00:00:50", DownBps: 5_000_000, Flows: 1, Queue: "phones"},
+		{Addr: netip.MustParseAddr("2001:db8::a20"), MAC: "52:54:00:00:00:20", DownBps: 4_000_000, Flows: 2, Queue: "phones"},
+		{Addr: netip.MustParseAddr("2001:db8::40"), MAC: "52:54:00:00:00:40", DownBps: 2_000_000, Flows: 1},
 		{Addr: netip.MustParseAddr("10.0.1.30"), DownBps: 1000, Flows: 1},
+		{Addr: netip.MustParseAddr("10.0.1.50"), MAC: "52:54:00:00:00:50", DownBps: 1000, Flows: 1},
 	}, nil
 }
 
@@ -103,14 +110,24 @@ func TestLiveClientsEndpoint(t *testing.T) {
 	}
 	aud.expect(http.MethodGet, "/api/v1/analytics/live/clients?limit=0", nil, 400)
 	r := decode[LiveClients](t, aud.expect(http.MethodGet, "/api/v1/analytics/live/clients?limit=20", nil, 200))
-	if src.max != 20 || len(r.Clients) != 2 {
+	if src.max != 20 || len(r.Clients) != 4 {
 		t.Fatalf("clients = %+v (max %d)", r, src.max)
 	}
-	if c := r.Clients[0]; c.IP != "10.0.1.20" || c.Hostname != "laptop" || c.MAC != "52:54:00:00:00:20" || c.DownBps != 16_000_000 || c.Flows != 3 || c.Queue != "everyone" {
+	if c := r.Clients[0]; c.IP != "10.0.1.20" || c.Hostname != "laptop" || c.MAC != "52:54:00:00:00:20" || c.DownBps != 20_000_000 || c.Flows != 5 ||
+		c.Queue != "everyone" || !slices.Equal(c.IPv6, []string{"2001:db8::a20"}) {
 		t.Fatalf("first = %+v", c)
 	}
-	if c := r.Clients[1]; c.User != "alice" || c.Hostname != "" {
-		t.Fatalf("second = %+v", c)
+	if c := r.Clients[1]; c.IP != "10.0.1.50" || !slices.Equal(c.IPv6, []string{"2001:db8::50"}) || c.DownBps != 5_001_000 || c.Flows != 2 || c.Queue != "phones" {
+		t.Fatalf("phone = %+v", c)
+	}
+	if c := r.Clients[2]; c.IP != "2001:db8::40" || c.MAC != "52:54:00:00:00:40" || len(c.IPv6) != 0 {
+		t.Fatalf("IPv6-only device = %+v", c)
+	}
+	if c := r.Clients[3]; c.User != "alice" || c.Hostname != "" {
+		t.Fatalf("last = %+v", c)
+	}
+	if v6 := decode[LiveClients](t, aud.expect(http.MethodGet, "/api/v1/analytics/live/clients?ip=2001:db8::a20", nil, 200)); len(v6.Clients) != 1 || v6.Clients[0].IP != "10.0.1.20" {
+		t.Fatalf("by an IPv6 address: %+v", v6)
 	}
 	one := decode[LiveClients](t, aud.expect(http.MethodGet, "/api/v1/analytics/live/clients?ip=10.0.1.30", nil, 200))
 	if len(one.Clients) != 1 || one.Clients[0].IP != "10.0.1.30" || src.max != 1000 {

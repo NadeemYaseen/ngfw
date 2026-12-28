@@ -1017,7 +1017,8 @@ func (f firewallSource) LiveClients(ctx context.Context, max int) ([]api.LiveCli
 	}
 	out := make([]api.LiveClientRate, len(rs))
 	for i, c := range rs {
-		out[i] = api.LiveClientRate{Addr: c.Addr, UpBps: c.UpBps, DownBps: c.DownBps, UpPps: c.UpPps, DownPps: c.DownPps, Flows: c.Flows, Queue: f.dp.r.QueueOf(c.Addr)}
+		out[i] = api.LiveClientRate{Addr: c.Addr, MAC: c.MAC.String(), UpBps: c.UpBps, DownBps: c.DownBps, UpPps: c.UpPps, DownPps: c.DownPps, Flows: c.Flows,
+			Queue: f.dp.r.QueueOf(c.Addr, c.MAC)}
 	}
 	return out, nil
 }

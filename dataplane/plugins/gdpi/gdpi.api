@@ -4,9 +4,10 @@
  *
  * Copyright (c) 2026 Gencore. All rights reserved.
  */
-option version = "0.15.0";
+option version = "0.16.0";
 import "vnet/interface_types.api";
 import "vnet/ip/ip_types.api";
+import "vnet/ethernet/ethernet_types.api";
 
 /** \\brief Inspect both directions of traffic through an interface, IPv4 and IPv6 (ip4-unicast,
     ip4-output, ip6-unicast, ip6-output; ADR-0098). Enabling it twice changes nothing. */
@@ -363,12 +364,19 @@ define gdpi_qos_users_details
   u32 user;
 };
 
-/** \\brief A queue (ADR-0066 §1): flows whose initiator is in prefix/len get class_index as a
-    second class, besides their rule's; the longest prefix wins. */
+/** \\brief A queue (ADR-0066 §1, ADR-0170 §2): flows whose initiator is in prefix/len, or comes
+    from the on-link device mac, get class_index as a second class, besides their rule's. The
+    longest prefix wins among prefixes; between the MAC's entry and the address's, the higher
+    rank, the MAC's at equal rank.
+    @param is_mac - mac is the key; prefix and len are not used
+    @param rank - the agent's precedence: user 3, device 2, address 1 */
 typedef gdpi_queue_entry
 {
-  vl_api_ip4_address_t prefix;
+  bool is_mac;
+  vl_api_address_t prefix;
   u8 len;
+  vl_api_mac_address_t mac;
+  u8 rank;
   u16 class_index;
 };
 
@@ -490,14 +498,19 @@ define gdpi_client_dump
   u32 max;
 };
 
-/** \brief One client's rates.
+/** \brief One client's rates (ADR-0170 §4): an IPv4 address, or an IPv6 client by its MAC when
+    on-link (then addr is one of its addresses), else by its address.
+    @param has_mac - mac is the client's: an IPv6 client counted by it, or an IPv4 client's first
+           flow on-link
     @param up_bps, down_bps - bits per second from the client and towards it
     @param up_pps, down_pps - packets per second
     @param flows - its flows gdpi tracks */
 define gdpi_client_details
 {
   u32 context;
-  vl_api_ip4_address_t addr;
+  vl_api_address_t addr;
+  bool has_mac;
+  vl_api_mac_address_t mac;
   u64 up_bps;
   u64 down_bps;
   u64 up_pps;

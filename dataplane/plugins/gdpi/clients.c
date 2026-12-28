@@ -13,6 +13,7 @@
  */
 #include <vlib/vlib.h>
 #include <vnet/vnet.h>
+#include <vnet/ethernet/ethernet.h>
 
 #include <gdpi/gdpi.h>
 
@@ -34,12 +35,27 @@ gdpi_clients_init (gdpi_main_t *gm)
     }
 }
 
+/* The client a flow counts for (ADR-0170 §4): an IPv4 initiator by its address; an IPv6 one by
+ * its MAC when it is on-link (all its addresses, temporary ones too, are one client), else by its
+ * address, hashed. */
+static_always_inline u64
+gdpi_client_key (gdpi_flow_t *f)
+{
+  if (!f->is_ip6)
+    return f->addr[0].ip4.as_u32;
+  if (f->mac_ok)
+    return GDPI_CLIENT_KEY_MAC | gdpi_mac_u64 (f->mac);
+  u64 h = clib_xxhash (f->addr[0].ip6.as_u64[0] ^ clib_xxhash (f->addr[0].ip6.as_u64[1]));
+  return GDPI_CLIENT_KEY_IP6 | (h & (GDPI_CLIENT_KEY_IP6 - 1));
+}
+
 /* Attach flow f to its initiator's slot on this thread, making one if needed. Returns the slot,
  * or GDPI_CLIENT_FULL when none is free (retried once a slot is freed). Worker context. */
 u32
 gdpi_client_assign (gdpi_main_t *gm, gdpi_per_thread_t *pt, gdpi_flow_t *f, f64 now)
 {
-  clib_bihash_kv_8_8_t kv = { .key = f->addr[0].ip4.as_u32 }; /* IPv4 flows only (ADR-0098) */
+  u64 key = gdpi_client_key (f);
+  clib_bihash_kv_8_8_t kv = { .key = key };
   u32 ci;
   if (clib_bihash_search_8_8 (&pt->client_table, &kv, &kv) == 0)
     ci = kv.value;
@@ -56,13 +72,17 @@ gdpi_client_assign (gdpi_main_t *gm, gdpi_per_thread_t *pt, gdpi_flow_t *f, f64 
       gdpi_client_t *c = pt->clients + ci;
       c->gen++; /* odd: being assigned */
       CLIB_MEMORY_STORE_BARRIER ();
-      c->addr = f->addr[0].ip4;
+      c->key = key;
+      c->addr = f->addr[0];
+      c->is_ip6 = f->is_ip6;
+      c->mac_ok = f->mac_ok;
+      clib_memcpy_fast (c->mac, f->mac, sizeof (c->mac));
       c->flows = 0;
       c->bytes[0] = c->bytes[1] = c->packets[0] = c->packets[1] = 0;
       c->in_use = 1;
       CLIB_MEMORY_STORE_BARRIER ();
       c->gen++;
-      kv.key = f->addr[0].ip4.as_u32;
+      kv.key = key;
       kv.value = ci;
       clib_bihash_add_del_8_8 (&pt->client_table, &kv, 1 /* add */);
     }
@@ -99,7 +119,7 @@ gdpi_clients_expire (gdpi_main_t *gm, f64 now)
 	  gdpi_client_t *c = pt->clients + i;
 	  if (!c->in_use || c->flows || now - c->last_active < GDPI_CLIENT_IDLE)
 	    continue;
-	  clib_bihash_kv_8_8_t kv = { .key = c->addr.as_u32 };
+	  clib_bihash_kv_8_8_t kv = { .key = c->key };
 	  clib_bihash_add_del_8_8 (&pt->client_table, &kv, 0 /* delete */);
 	  c->in_use = 0;
 	  c->gen += 2; /* stays even; cached generations no longer match */
@@ -118,7 +138,9 @@ gdpi_client_rate_cmp (void *a, void *b)
   f64 tx = x->bps[0] + x->bps[1], ty = y->bps[0] + y->bps[1];
   if (tx != ty)
     return tx < ty ? 1 : -1;
-  return clib_net_to_host_u32 (x->addr.as_u32) < clib_net_to_host_u32 (y->addr.as_u32) ? -1 : 1;
+  if (x->is_ip6 != y->is_ip6)
+    return x->is_ip6 ? 1 : -1;
+  return x->key < y->key ? -1 : x->key > y->key ? 1 : 0;
 }
 
 /* Sum every thread's slots per address over the interval since the last pass. */
@@ -128,7 +150,7 @@ gdpi_clients_tick (gdpi_main_t *gm, f64 now)
   f64 dt = now - gm->client_rates_at;
   gm->client_rates_at = now;
   gdpi_client_rate_t *rates = 0, *r;
-  uword *by_addr = hash_create (0, sizeof (uword));
+  uword *by_key = hash_create (0, sizeof (uword));
   gdpi_per_thread_t *pt;
   vec_foreach (pt, gm->per_thread)
     {
@@ -141,7 +163,10 @@ gdpi_clients_tick (gdpi_main_t *gm, f64 now)
 	  if (!c->in_use || (g1 & 1))
 	    continue;
 	  CLIB_MEMORY_BARRIER ();
-	  ip4_address_t addr = c->addr;
+	  u64 key = c->key;
+	  ip46_address_t addr = c->addr;
+	  u8 is_ip6 = c->is_ip6, mac_ok = c->mac_ok, mac[6];
+	  clib_memcpy_fast (mac, c->mac, sizeof (mac));
 	  u32 flows = c->flows;
 	  u64 b0 = c->bytes[0], b1 = c->bytes[1], p0 = c->packets[0], p1 = c->packets[1];
 	  CLIB_MEMORY_BARRIER ();
@@ -162,14 +187,25 @@ gdpi_clients_tick (gdpi_main_t *gm, f64 now)
 	  seen->packets[0] = p0;
 	  seen->packets[1] = p1;
 
-	  uword *p = hash_get (by_addr, addr.as_u32);
+	  /* One client over every thread: an IPv6 one's slots on two threads may hold different
+	   * addresses of the device; the first thread's is shown. */
+	  uword *p = hash_get (by_key, key);
 	  if (p)
 	    r = vec_elt_at_index (rates, p[0]);
 	  else
 	    {
 	      vec_add2 (rates, r, 1);
+	      r->key = key;
 	      r->addr = addr;
-	      hash_set (by_addr, addr.as_u32, r - rates);
+	      r->is_ip6 = is_ip6;
+	      r->mac_ok = mac_ok;
+	      clib_memcpy_fast (r->mac, mac, sizeof (mac));
+	      hash_set (by_key, key, r - rates);
+	    }
+	  if (!r->mac_ok && mac_ok)
+	    {
+	      r->mac_ok = 1;
+	      clib_memcpy_fast (r->mac, mac, sizeof (mac));
 	    }
 	  r->flows += flows;
 	  if (dt > 0)
@@ -181,7 +217,7 @@ gdpi_clients_tick (gdpi_main_t *gm, f64 now)
 	    }
 	}
     }
-  hash_free (by_addr);
+  hash_free (by_key);
   vec_sort_with_function (rates, gdpi_client_rate_cmp);
   vec_free (gm->client_rates);
   gm->client_rates = rates;
@@ -221,15 +257,18 @@ gdpi_show_clients (vlib_main_t *vm, gdpi_main_t *gm, u32 max)
 		   "  clients (ADR-0064): %u live, %llu slots in use of %u per thread, "
 		   "%llu flows not counted (table full)",
 		   vec_len (gm->client_rates), in_use, gm->clients_per_thread, full);
-  vlib_cli_output (vm, "  %-16s %6s %14s %14s %10s %10s", "client", "flows", "up bit/s",
-		   "down bit/s", "up pkt/s", "down pkt/s");
+  vlib_cli_output (vm, "  %-39s %-17s %6s %14s %14s %10s %10s", "client", "mac", "flows",
+		   "up bit/s", "down bit/s", "up pkt/s", "down pkt/s");
   gdpi_client_rate_t *r;
   u32 shown = 0;
   vec_foreach (r, gm->client_rates)
     {
       if (shown++ >= max)
 	break;
-      vlib_cli_output (vm, "  %-16U %6u %14.0f %14.0f %10.0f %10.0f", format_ip4_address,
-		       &r->addr, r->flows, r->bps[0], r->bps[1], r->pps[0], r->pps[1]);
+      u8 *mac = r->mac_ok ? format (0, "%U", format_ethernet_address, r->mac) : format (0, "-");
+      vlib_cli_output (vm, "  %-39U %-17v %6u %14.0f %14.0f %10.0f %10.0f", format_ip46_address,
+		       &r->addr, r->is_ip6 ? IP46_TYPE_IP6 : IP46_TYPE_IP4, mac, r->flows, r->bps[0],
+		       r->bps[1], r->pps[0], r->pps[1]);
+      vec_free (mac);
     }
 }

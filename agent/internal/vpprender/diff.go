@@ -159,8 +159,8 @@ type Op struct {
 	QoSClass   QoSClass
 	QoSClasses []uint16
 	QoSUsers   map[netip.Addr]uint32
-	// Queues is the queue table of OpSetQueues (ADR-0066 §1): prefix → class.
-	Queues map[netip.Prefix]uint16
+	// Queues is the queue table of OpSetQueues (ADR-0066 §1, ADR-0170 §2).
+	Queues map[QueueKey]QueueEntry
 	// WAN is gdpi's multi-WAN state: the links of OpSetWANLinks, the routes of OpSetWANRoutes
 	// (ADR-0073).
 	WAN WAN
@@ -468,7 +468,7 @@ func (o Op) String() string {
 	case OpSetQoSUsers:
 		return fmt.Sprintf("%s (%d addresses)", o.Kind, len(o.QoSUsers))
 	case OpSetQueues:
-		return fmt.Sprintf("%s (%d prefixes)", o.Kind, len(o.Queues))
+		return fmt.Sprintf("%s (%d entries)", o.Kind, len(o.Queues))
 	case OpSetWANLinks:
 		return fmt.Sprintf("%s (%d links)", o.Kind, len(o.WAN.Links))
 	case OpSetWANRoutes:

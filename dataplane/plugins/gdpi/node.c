@@ -11,6 +11,11 @@
 #include <vnet/ip/ip4_packet.h>
 #include <vnet/tcp/tcp_packet.h>
 #include <vnet/udp/udp_packet.h>
+#include <vnet/ethernet/ethernet.h>
+#include <vnet/fib/ip4_fib.h>
+#include <vnet/fib/ip6_fib.h>
+#include <vnet/dpo/load_balance.h>
+#include <vnet/adj/adj.h>
 #include <vppinfra/bihash_16_8.h>
 #include <vlib/buffer_node.h>
 #include <strings.h>
@@ -299,6 +304,48 @@ gdpi_trace (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_buffer_t *b, int is
   t->done = f ? f->done : 0;
 }
 
+/* Record the initiator's MAC address when it is on-link where the flow arrived (ADR-0170 §1): its
+ * address resolves, in the receiving interface's table, to that interface's connected subnet (a
+ * glean) or to a neighbour adjacency for the address itself. A host behind a router on the LAN
+ * arrives with the router's MAC and resolves via the router, so it keeps its address. */
+static_always_inline void
+gdpi_flow_mac (gdpi_flow_t *f, vlib_buffer_t *b, int is_ip6)
+{
+  if (!(b->flags & VNET_BUFFER_F_L2_HDR_OFFSET_VALID) ||
+      (i32) vnet_buffer (b)->l2_hdr_offset + (i32) sizeof (ethernet_header_t) > b->current_data)
+    return;
+  u32 sw = vnet_buffer (b)->sw_if_index[VLIB_RX];
+  index_t lbi;
+  if (is_ip6)
+    {
+      if (sw >= vec_len (ip6_main.fib_index_by_sw_if_index))
+	return;
+      lbi = ip6_fib_table_fwding_lookup (ip6_main.fib_index_by_sw_if_index[sw], &f->addr[0].ip6);
+    }
+  else
+    {
+      if (sw >= vec_len (ip4_main.fib_index_by_sw_if_index))
+	return;
+      lbi = ip4_fib_forwarding_lookup (ip4_main.fib_index_by_sw_if_index[sw], &f->addr[0].ip4);
+    }
+  const load_balance_t *lb = load_balance_get (lbi);
+  const dpo_id_t *d = load_balance_get_bucket_i (lb, 0);
+  if (d->dpoi_type != DPO_ADJACENCY_GLEAN && d->dpoi_type != DPO_ADJACENCY &&
+      d->dpoi_type != DPO_ADJACENCY_INCOMPLETE)
+    return;
+  const ip_adjacency_t *adj = adj_get (d->dpoi_index);
+  if (adj->rewrite_header.sw_if_index != sw)
+    return;
+  if (d->dpoi_type != DPO_ADJACENCY_GLEAN &&
+      !ip46_address_is_equal (&adj->sub_type.nbr.next_hop, &f->addr[0]))
+    return;
+  const ethernet_header_t *e = ethernet_buffer_get_header (b);
+  if (e->src_address[0] & 1)
+    return; /* multicast: not a station */
+  clib_memcpy_fast (f->mac, e->src_address, sizeof (f->mac));
+  f->mac_ok = 1;
+}
+
 /*
  * Each packet either stays (inspected here, then the next feature) or is handed off to the
  * owner thread's instance of this node. A handed-off packet has not advanced on the feature arc
@@ -429,6 +476,8 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
 	    pt->fw_sessions++;
 	  f->client = GDPI_CLIENT_NONE;
 	  f->wan_link = f->wan_route = GDPI_WAN_NONE;
+	  if (!is_output)
+	    gdpi_flow_mac (f, b0, is_ip6);
 	  gdpi_ips_decide (gm, f);
 	  if (gm->wan_n_links && !is_ip6) /* IPv6 multi-WAN: a later stage (ADR-0098 §6) */
 	    {
@@ -564,11 +613,11 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
 	    }
 	}
 
-      /* The queue of the flow's initiator (ADR-0066 §1), spent besides the rule's budget. Queues
-       * hold IPv4 prefixes; IPv6 clients are a later stage (ADR-0098 §6). */
+      /* The queue of the flow's initiator (ADR-0066 §1), spent besides the rule's budget: by its
+       * address or, on-link, its MAC (ADR-0170 §2). */
       if (PREDICT_FALSE (f->queue_tgen != gm->queue_tgen))
 	{
-	  f->queue_class = is_ip6 ? GDPI_QOS_NONE : gdpi_queue_lookup (gm, f->addr[0].ip4);
+	  f->queue_class = gdpi_queue_lookup (gm, f, &f->queue_by_mac);
 	  f->queue_tgen = gm->queue_tgen;
 	  f->queue_bucket = ~0;
 	}
@@ -611,8 +660,8 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
 	}
 
       /* Live per-client counters (ADR-0064): what passes, so a limited client shows its limit.
-       * IPv4 clients only (ADR-0098 §6). */
-      if (!f->blocked && !qos_drop && !is_ip6)
+       * IPv6 clients by their MAC when on-link (ADR-0170 §4). */
+      if (!f->blocked && !qos_drop)
 	gdpi_client_count (gm, pt, f, dir, len, now);
 
       /* Capture (ADR-0060): the rule's profile, before the verdict, so dropped packets of a

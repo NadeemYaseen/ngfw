@@ -11,6 +11,7 @@
 package gdpi
 
 import (
+	ethernet_types "github.com/gencore/ngfw/agent/internal/vppapi/ethernet_types"
 	interface_types "github.com/gencore/ngfw/agent/internal/vppapi/interface_types"
 	ip_types "github.com/gencore/ngfw/agent/internal/vppapi/ip_types"
 	api "go.fd.io/govpp/api"
@@ -25,8 +26,8 @@ const _ = api.GoVppAPIPackageIsVersion2
 
 const (
 	APIFile    = "gdpi"
-	APIVersion = "0.15.0"
-	VersionCrc = 0x88b2dd6e
+	APIVersion = "0.16.0"
+	VersionCrc = 0xa867df60
 )
 
 // GdpiIpsEntry defines type 'gdpi_ips_entry'.
@@ -43,9 +44,12 @@ type GdpiQosUser struct {
 
 // GdpiQueueEntry defines type 'gdpi_queue_entry'.
 type GdpiQueueEntry struct {
-	Prefix     ip_types.IP4Address `binapi:"ip4_address,name=prefix" json:"prefix,omitempty"`
-	Len        uint8               `binapi:"u8,name=len" json:"len,omitempty"`
-	ClassIndex uint16              `binapi:"u16,name=class_index" json:"class_index,omitempty"`
+	IsMac      bool                      `binapi:"bool,name=is_mac" json:"is_mac,omitempty"`
+	Prefix     ip_types.Address          `binapi:"address,name=prefix" json:"prefix,omitempty"`
+	Len        uint8                     `binapi:"u8,name=len" json:"len,omitempty"`
+	Mac        ethernet_types.MacAddress `binapi:"mac_address,name=mac" json:"mac,omitempty"`
+	Rank       uint8                     `binapi:"u8,name=rank" json:"rank,omitempty"`
+	ClassIndex uint16                    `binapi:"u16,name=class_index" json:"class_index,omitempty"`
 }
 
 // GdpiSegment defines type 'gdpi_segment'.
@@ -1113,24 +1117,30 @@ func (m *GdpiCaptureProfileSetReply) Unmarshal(b []byte) error {
 	return nil
 }
 
-// One client's rates.
-//   - up_bps, down_bps - bits per second from the client and towards it
-//   - up_pps, down_pps - packets per second
-//   - flows - its flows gdpi tracks
+// One client's rates (ADR-0170 §4): an IPv4 address, or an IPv6 client by its MAC when
+//
+//	on-link (then addr is one of its addresses), else by its address.
+//	- has_mac - mac is the client's: an IPv6 client counted by it, or an IPv4 client's first
+//	       flow on-link
+//	- up_bps, down_bps - bits per second from the client and towards it
+//	- up_pps, down_pps - packets per second
+//	- flows - its flows gdpi tracks
 //
 // GdpiClientDetails defines message 'gdpi_client_details'.
 type GdpiClientDetails struct {
-	Addr    ip_types.IP4Address `binapi:"ip4_address,name=addr" json:"addr,omitempty"`
-	UpBps   uint64              `binapi:"u64,name=up_bps" json:"up_bps,omitempty"`
-	DownBps uint64              `binapi:"u64,name=down_bps" json:"down_bps,omitempty"`
-	UpPps   uint64              `binapi:"u64,name=up_pps" json:"up_pps,omitempty"`
-	DownPps uint64              `binapi:"u64,name=down_pps" json:"down_pps,omitempty"`
-	Flows   uint32              `binapi:"u32,name=flows" json:"flows,omitempty"`
+	Addr    ip_types.Address          `binapi:"address,name=addr" json:"addr,omitempty"`
+	HasMac  bool                      `binapi:"bool,name=has_mac" json:"has_mac,omitempty"`
+	Mac     ethernet_types.MacAddress `binapi:"mac_address,name=mac" json:"mac,omitempty"`
+	UpBps   uint64                    `binapi:"u64,name=up_bps" json:"up_bps,omitempty"`
+	DownBps uint64                    `binapi:"u64,name=down_bps" json:"down_bps,omitempty"`
+	UpPps   uint64                    `binapi:"u64,name=up_pps" json:"up_pps,omitempty"`
+	DownPps uint64                    `binapi:"u64,name=down_pps" json:"down_pps,omitempty"`
+	Flows   uint32                    `binapi:"u32,name=flows" json:"flows,omitempty"`
 }
 
 func (m *GdpiClientDetails) Reset()               { *m = GdpiClientDetails{} }
 func (*GdpiClientDetails) GetMessageName() string { return "gdpi_client_details" }
-func (*GdpiClientDetails) GetCrcString() string   { return "0d2e2a13" }
+func (*GdpiClientDetails) GetCrcString() string   { return "23ba0b03" }
 func (*GdpiClientDetails) GetMessageType() api.MessageType {
 	return api.ReplyMessage
 }
@@ -1139,12 +1149,15 @@ func (m *GdpiClientDetails) Size() (size int) {
 	if m == nil {
 		return 0
 	}
-	size += 1 * 4 // m.Addr
-	size += 8     // m.UpBps
-	size += 8     // m.DownBps
-	size += 8     // m.UpPps
-	size += 8     // m.DownPps
-	size += 4     // m.Flows
+	size += 1      // m.Addr.Af
+	size += 1 * 16 // m.Addr.Un
+	size += 1      // m.HasMac
+	size += 1 * 6  // m.Mac
+	size += 8      // m.UpBps
+	size += 8      // m.DownBps
+	size += 8      // m.UpPps
+	size += 8      // m.DownPps
+	size += 4      // m.Flows
 	return size
 }
 func (m *GdpiClientDetails) Marshal(b []byte) ([]byte, error) {
@@ -1152,7 +1165,10 @@ func (m *GdpiClientDetails) Marshal(b []byte) ([]byte, error) {
 		b = make([]byte, m.Size())
 	}
 	buf := codec.NewBuffer(b)
-	buf.EncodeBytes(m.Addr[:], 4)
+	buf.EncodeUint8(uint8(m.Addr.Af))
+	buf.EncodeBytes(m.Addr.Un.XXX_UnionData[:], 16)
+	buf.EncodeBool(m.HasMac)
+	buf.EncodeBytes(m.Mac[:], 6)
 	buf.EncodeUint64(m.UpBps)
 	buf.EncodeUint64(m.DownBps)
 	buf.EncodeUint64(m.UpPps)
@@ -1162,7 +1178,10 @@ func (m *GdpiClientDetails) Marshal(b []byte) ([]byte, error) {
 }
 func (m *GdpiClientDetails) Unmarshal(b []byte) error {
 	buf := codec.NewBuffer(b)
-	copy(m.Addr[:], buf.DecodeBytes(4))
+	m.Addr.Af = ip_types.AddressFamily(buf.DecodeUint8())
+	copy(m.Addr.Un.XXX_UnionData[:], buf.DecodeBytes(16))
+	m.HasMac = buf.DecodeBool()
+	copy(m.Mac[:], buf.DecodeBytes(6))
 	m.UpBps = buf.DecodeUint64()
 	m.DownBps = buf.DecodeUint64()
 	m.UpPps = buf.DecodeUint64()
@@ -2877,7 +2896,7 @@ type GdpiQueueDetails struct {
 
 func (m *GdpiQueueDetails) Reset()               { *m = GdpiQueueDetails{} }
 func (*GdpiQueueDetails) GetMessageName() string { return "gdpi_queue_details" }
-func (*GdpiQueueDetails) GetCrcString() string   { return "df561320" }
+func (*GdpiQueueDetails) GetCrcString() string   { return "f8fd2ac4" }
 func (*GdpiQueueDetails) GetMessageType() api.MessageType {
 	return api.ReplyMessage
 }
@@ -2886,9 +2905,13 @@ func (m *GdpiQueueDetails) Size() (size int) {
 	if m == nil {
 		return 0
 	}
-	size += 1 * 4 // m.Entry.Prefix
-	size += 1     // m.Entry.Len
-	size += 2     // m.Entry.ClassIndex
+	size += 1      // m.Entry.IsMac
+	size += 1      // m.Entry.Prefix.Af
+	size += 1 * 16 // m.Entry.Prefix.Un
+	size += 1      // m.Entry.Len
+	size += 1 * 6  // m.Entry.Mac
+	size += 1      // m.Entry.Rank
+	size += 2      // m.Entry.ClassIndex
 	return size
 }
 func (m *GdpiQueueDetails) Marshal(b []byte) ([]byte, error) {
@@ -2896,15 +2919,23 @@ func (m *GdpiQueueDetails) Marshal(b []byte) ([]byte, error) {
 		b = make([]byte, m.Size())
 	}
 	buf := codec.NewBuffer(b)
-	buf.EncodeBytes(m.Entry.Prefix[:], 4)
+	buf.EncodeBool(m.Entry.IsMac)
+	buf.EncodeUint8(uint8(m.Entry.Prefix.Af))
+	buf.EncodeBytes(m.Entry.Prefix.Un.XXX_UnionData[:], 16)
 	buf.EncodeUint8(m.Entry.Len)
+	buf.EncodeBytes(m.Entry.Mac[:], 6)
+	buf.EncodeUint8(m.Entry.Rank)
 	buf.EncodeUint16(m.Entry.ClassIndex)
 	return buf.Bytes(), nil
 }
 func (m *GdpiQueueDetails) Unmarshal(b []byte) error {
 	buf := codec.NewBuffer(b)
-	copy(m.Entry.Prefix[:], buf.DecodeBytes(4))
+	m.Entry.IsMac = buf.DecodeBool()
+	m.Entry.Prefix.Af = ip_types.AddressFamily(buf.DecodeUint8())
+	copy(m.Entry.Prefix.Un.XXX_UnionData[:], buf.DecodeBytes(16))
 	m.Entry.Len = buf.DecodeUint8()
+	copy(m.Entry.Mac[:], buf.DecodeBytes(6))
+	m.Entry.Rank = buf.DecodeUint8()
 	m.Entry.ClassIndex = buf.DecodeUint16()
 	return nil
 }
@@ -2945,7 +2976,7 @@ type GdpiQueueTableSet struct {
 
 func (m *GdpiQueueTableSet) Reset()               { *m = GdpiQueueTableSet{} }
 func (*GdpiQueueTableSet) GetMessageName() string { return "gdpi_queue_table_set" }
-func (*GdpiQueueTableSet) GetCrcString() string   { return "856738d3" }
+func (*GdpiQueueTableSet) GetCrcString() string   { return "68656e4a" }
 func (*GdpiQueueTableSet) GetMessageType() api.MessageType {
 	return api.RequestMessage
 }
@@ -2961,9 +2992,13 @@ func (m *GdpiQueueTableSet) Size() (size int) {
 		if j1 < len(m.Entries) {
 			s1 = m.Entries[j1]
 		}
-		size += 1 * 4 // s1.Prefix
-		size += 1     // s1.Len
-		size += 2     // s1.ClassIndex
+		size += 1      // s1.IsMac
+		size += 1      // s1.Prefix.Af
+		size += 1 * 16 // s1.Prefix.Un
+		size += 1      // s1.Len
+		size += 1 * 6  // s1.Mac
+		size += 1      // s1.Rank
+		size += 2      // s1.ClassIndex
 	}
 	return size
 }
@@ -2978,8 +3013,12 @@ func (m *GdpiQueueTableSet) Marshal(b []byte) ([]byte, error) {
 		if j0 < len(m.Entries) {
 			v0 = m.Entries[j0]
 		}
-		buf.EncodeBytes(v0.Prefix[:], 4)
+		buf.EncodeBool(v0.IsMac)
+		buf.EncodeUint8(uint8(v0.Prefix.Af))
+		buf.EncodeBytes(v0.Prefix.Un.XXX_UnionData[:], 16)
 		buf.EncodeUint8(v0.Len)
+		buf.EncodeBytes(v0.Mac[:], 6)
+		buf.EncodeUint8(v0.Rank)
 		buf.EncodeUint16(v0.ClassIndex)
 	}
 	return buf.Bytes(), nil
@@ -2989,8 +3028,12 @@ func (m *GdpiQueueTableSet) Unmarshal(b []byte) error {
 	m.NEntries = buf.DecodeUint32()
 	m.Entries = make([]GdpiQueueEntry, m.NEntries)
 	for j0 := 0; j0 < len(m.Entries); j0++ {
-		copy(m.Entries[j0].Prefix[:], buf.DecodeBytes(4))
+		m.Entries[j0].IsMac = buf.DecodeBool()
+		m.Entries[j0].Prefix.Af = ip_types.AddressFamily(buf.DecodeUint8())
+		copy(m.Entries[j0].Prefix.Un.XXX_UnionData[:], buf.DecodeBytes(16))
 		m.Entries[j0].Len = buf.DecodeUint8()
+		copy(m.Entries[j0].Mac[:], buf.DecodeBytes(6))
+		m.Entries[j0].Rank = buf.DecodeUint8()
 		m.Entries[j0].ClassIndex = buf.DecodeUint16()
 	}
 	return nil
@@ -3581,7 +3624,7 @@ func file_gdpi_binapi_init() {
 	api.RegisterMessage((*GdpiCaptureProfileDump)(nil), "gdpi_capture_profile_dump_51077d14")
 	api.RegisterMessage((*GdpiCaptureProfileSet)(nil), "gdpi_capture_profile_set_6b98e585")
 	api.RegisterMessage((*GdpiCaptureProfileSetReply)(nil), "gdpi_capture_profile_set_reply_e8d4e804")
-	api.RegisterMessage((*GdpiClientDetails)(nil), "gdpi_client_details_0d2e2a13")
+	api.RegisterMessage((*GdpiClientDetails)(nil), "gdpi_client_details_23ba0b03")
 	api.RegisterMessage((*GdpiClientDump)(nil), "gdpi_client_dump_8efb7a9a")
 	api.RegisterMessage((*GdpiCustomProtocolsGet)(nil), "gdpi_custom_protocols_get_51077d14")
 	api.RegisterMessage((*GdpiCustomProtocolsGetReply)(nil), "gdpi_custom_protocols_get_reply_5c7c1323")
@@ -3621,9 +3664,9 @@ func file_gdpi_binapi_init() {
 	api.RegisterMessage((*GdpiQosUsersDump)(nil), "gdpi_qos_users_dump_51077d14")
 	api.RegisterMessage((*GdpiQosUsersSet)(nil), "gdpi_qos_users_set_fb64b4e2")
 	api.RegisterMessage((*GdpiQosUsersSetReply)(nil), "gdpi_qos_users_set_reply_e8d4e804")
-	api.RegisterMessage((*GdpiQueueDetails)(nil), "gdpi_queue_details_df561320")
+	api.RegisterMessage((*GdpiQueueDetails)(nil), "gdpi_queue_details_f8fd2ac4")
 	api.RegisterMessage((*GdpiQueueDump)(nil), "gdpi_queue_dump_51077d14")
-	api.RegisterMessage((*GdpiQueueTableSet)(nil), "gdpi_queue_table_set_856738d3")
+	api.RegisterMessage((*GdpiQueueTableSet)(nil), "gdpi_queue_table_set_68656e4a")
 	api.RegisterMessage((*GdpiQueueTableSetReply)(nil), "gdpi_queue_table_set_reply_e8d4e804")
 	api.RegisterMessage((*GdpiURLDbGet)(nil), "gdpi_url_db_get_51077d14")
 	api.RegisterMessage((*GdpiURLDbGetReply)(nil), "gdpi_url_db_get_reply_f693ed15")

@@ -159,14 +159,15 @@ func TestPPPoEServerProfileRates(t *testing.T) {
 	if probs.HasErrors() {
 		t.Fatal(probs)
 	}
-	i, ok := st.QoS.Queues[netip.MustParsePrefix("100.64.0.0/20")]
+	e, ok := st.QoS.Queues[prefixKey(netip.MustParsePrefix("100.64.0.0/20"))]
+	i := e.Class
 	if !ok {
 		t.Fatalf("no queue over the pool: %v", st.QoS.Queues)
 	}
 	if k := st.QoS.Classes[i]; k.Per != QoSPerClient || k.DownKbps != 20000 || k.UpKbps != 5000 || k.Name != "pppoe home" {
 		t.Fatalf("class %+v", k)
 	}
-	if _, ok := st.QoS.Queues[netip.MustParsePrefix("100.65.0.0/24")]; ok {
+	if _, ok := st.QoS.Queues[prefixKey(netip.MustParsePrefix("100.65.0.0/24"))]; ok {
 		t.Fatal("a profile without rates has a queue")
 	}
 }
@@ -201,10 +202,10 @@ func TestPPPoEServerNoticeAndMoved(t *testing.T) {
 	}
 	// The moved session's /32 is in biz's queue (unlimited: biz has no rates), over home's pool.
 	biz, ok := st.QoS.QueueClass["pppoe:biz"]
-	if !ok || st.QoS.Queues[netip.MustParsePrefix("100.64.0.9/32")] != biz {
+	if !ok || st.QoS.Queues[prefixKey(netip.MustParsePrefix("100.64.0.9/32"))].Class != biz {
 		t.Fatalf("moved session's queue: %v %v", st.QoS.QueueClass, st.QoS.Queues)
 	}
-	if st.QoS.Queues[netip.MustParsePrefix("100.64.0.0/20")] != st.QoS.QueueClass["pppoe:home"] {
+	if st.QoS.Queues[prefixKey(netip.MustParsePrefix("100.64.0.0/20"))].Class != st.QoS.QueueClass["pppoe:home"] {
 		t.Fatalf("home pool queue: %v", st.QoS.Queues)
 	}
 }

@@ -161,13 +161,27 @@ func ServerHello() []byte {
 	return append([]byte{0x16, 3, 3, byte(len(hs) >> 8), byte(len(hs))}, hs...)
 }
 
+// Eth is an Ethernet frame from src to dst carrying an IPv4 or IPv6 packet.
+func Eth(dst, src [6]byte, pkt []byte) []byte {
+	b := append(append(dst[:], src[:]...), 0x08, 0x00)
+	if len(pkt) > 0 && pkt[0]>>4 == 6 {
+		b[12], b[13] = 0x86, 0xdd
+	}
+	return append(b, pkt...)
+}
+
 // Pcap writes packets as a pcap file (LINKTYPE_RAW: IPv4 or IPv6); the packet generator
 // replays the bytes into the node it is given.
-func Pcap(pkts ...[]byte) []byte {
+func Pcap(pkts ...[]byte) []byte { return pcapLink(101, pkts) }
+
+// PcapEth writes Ethernet frames as a pcap file (LINKTYPE_ETHERNET).
+func PcapEth(frames ...[]byte) []byte { return pcapLink(1, frames) }
+
+func pcapLink(link uint32, pkts [][]byte) []byte {
 	var b bytes.Buffer
 	_ = binary.Write(&b, binary.LittleEndian, []uint32{0xa1b2c3d4})
 	_ = binary.Write(&b, binary.LittleEndian, []uint16{2, 4})
-	_ = binary.Write(&b, binary.LittleEndian, []uint32{0, 0, 65535, 101}) // LINKTYPE_RAW
+	_ = binary.Write(&b, binary.LittleEndian, []uint32{0, 0, 65535, link})
 	for i, p := range pkts {
 		_ = binary.Write(&b, binary.LittleEndian, []uint32{uint32(1 + i), 0, uint32(len(p)), uint32(len(p))})
 		b.Write(p)

@@ -86,12 +86,23 @@ func pgInterface(t *testing.T, ch api.Channel, name string, addrs ...string) int
 // iface, and waits for them.
 func replay(t *testing.T, ch api.Channel, iface, stream string, pkts ...[]byte) {
 	t.Helper()
-	path := shared(t, stream+".pcap", Pcap(pkts...))
 	node := "ip4-input"
 	if len(pkts) > 0 && len(pkts[0]) > 0 && pkts[0][0]>>4 == 6 {
 		node = "ip6-input"
 	}
-	if out := cli(t, ch, fmt.Sprintf("packet-generator new { name %s limit %d node %s interface %s pcap %s }", stream, len(pkts), node, iface, path)); strings.TrimSpace(out) != "" {
+	replayInto(t, ch, iface, stream, node, Pcap(pkts...), len(pkts))
+}
+
+// replayEth sends Ethernet frames into ethernet-input as if received on iface.
+func replayEth(t *testing.T, ch api.Channel, iface, stream string, frames ...[]byte) {
+	t.Helper()
+	replayInto(t, ch, iface, stream, "ethernet-input", PcapEth(frames...), len(frames))
+}
+
+func replayInto(t *testing.T, ch api.Channel, iface, stream, node string, pcap []byte, n int) {
+	t.Helper()
+	path := shared(t, stream+".pcap", pcap)
+	if out := cli(t, ch, fmt.Sprintf("packet-generator new { name %s limit %d node %s interface %s pcap %s }", stream, n, node, iface, path)); strings.TrimSpace(out) != "" {
 		t.Fatalf("packet-generator new: %s", out)
 	}
 	defer cli(t, ch, "packet-generator delete "+stream)
