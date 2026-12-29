@@ -1949,15 +1949,16 @@ func haSyncNode(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store,
 // v2Sessions is gfw v2's session table for the HA session sync (AGT-11, ADR-0141).
 type v2Sessions struct{ dp *dataplaneLink }
 
-// Export lists the established TCP and UDP connections gfw v2 allowed.
-func (s v2Sessions) Export(ctx context.Context) ([]hasync.Session, error) {
+// Export lists the established TCP and UDP connections gfw v2 allowed: one page from SFDP
+// index start on, of those judged at or after since (ADR-0180).
+func (s v2Sessions) Export(ctx context.Context, start uint32, max int, since time.Time) ([]hasync.Session, uint32, error) {
 	g := s.dp.current.Load()
 	if g == nil {
-		return nil, errors.New("data plane not connected")
+		return nil, 0, errors.New("data plane not connected")
 	}
-	ss, err := g.GfwV2Sessions(ctx, 1<<20)
+	ss, next, err := g.GfwV2SessionPage(ctx, start, max, since)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	out := make([]hasync.Session, 0, len(ss))
 	for _, x := range ss {
@@ -1969,9 +1970,9 @@ func (s v2Sessions) Export(ctx context.Context) ([]hasync.Session, error) {
 		if z == "" {
 			continue
 		}
-		out = append(out, hasync.Session{Zone: z, Proto: x.Proto, Src: x.Src, Dst: x.Dst, SPort: x.SrcPort, DPort: x.DstPort})
+		out = append(out, hasync.Session{ID: x.SessionID, Judged: x.JudgedAt, Zone: z, Proto: x.Proto, Src: x.Src, Dst: x.Dst, SPort: x.SrcPort, DPort: x.DstPort})
 	}
-	return out, nil
+	return out, next, nil
 }
 
 // Import creates the peer's connections in gfw v2, by this node's zone indexes.

@@ -3832,30 +3832,49 @@ type GfwV2Session struct {
 
 // GfwV2Sessions lists up to max live sessions gfw v2 judged, in pages of 1000.
 func (g *GoVPP) GfwV2Sessions(ctx context.Context, max int) ([]GfwV2Session, error) {
-	c := gfw.NewServiceClient(g.conn)
 	var out []GfwV2Session
 	for start := uint32(0); len(out) < max; {
-		page := min(1000, max-len(out))
-		s, err := c.GfwV2SessionDump(ctx, &gfw.GfwV2SessionDump{Start: start, Max: uint32(page)})
+		page, next, err := g.GfwV2SessionPage(ctx, start, min(1000, max-len(out)), time.Time{})
 		if err != nil {
-			return nil, fmt.Errorf("gfw_v2_session_dump: %w", err)
+			return nil, err
 		}
-		ds, err := collect(s.Recv)
-		if err != nil {
-			return nil, fmt.Errorf("gfw_v2_session_dump: %w", err)
-		}
-		for _, d := range ds {
-			sec, frac := math.Modf(d.JudgedAt)
-			out = append(out, GfwV2Session{Index: d.Index, SessionID: d.SessionID, State: d.State, Src: fromAddress(d.Src), Dst: fromAddress(d.Dst), SrcPort: d.Sport, DstPort: d.Dport,
-				Proto: d.Proto, SrcZone: d.SrcZone, DstZone: d.DstZone, Verdict: d.Verdict, ACLIndex: d.ACLIndex, Entry: d.RuleIndex,
-				JudgedAt: time.Unix(int64(sec), int64(frac*1e9))})
-		}
-		if len(ds) < page {
+		out = append(out, page...)
+		if next == 0 {
 			break
 		}
-		start = ds[len(ds)-1].Index + 1
+		start = next
 	}
 	return out, nil
+}
+
+// GfwV2SessionPage lists up to max (at most 1000) live sessions gfw v2 judged, from SFDP's
+// session index start on, judged at or after since (zero: any). next is the index to continue
+// from, 0 once the table's end is reached (AGT-11, ADR-0180: the HA sync's paced refresh and its
+// new connections).
+func (g *GoVPP) GfwV2SessionPage(ctx context.Context, start uint32, max int, since time.Time) (out []GfwV2Session, next uint32, err error) {
+	max = min(max, 1000)
+	req := &gfw.GfwV2SessionDump{Start: start, Max: uint32(max)}
+	if !since.IsZero() {
+		req.Since = float64(since.UnixNano()) / 1e9
+	}
+	s, err := gfw.NewServiceClient(g.conn).GfwV2SessionDump(ctx, req)
+	if err != nil {
+		return nil, 0, fmt.Errorf("gfw_v2_session_dump: %w", err)
+	}
+	ds, err := collect(s.Recv)
+	if err != nil {
+		return nil, 0, fmt.Errorf("gfw_v2_session_dump: %w", err)
+	}
+	for _, d := range ds {
+		sec, frac := math.Modf(d.JudgedAt)
+		out = append(out, GfwV2Session{Index: d.Index, SessionID: d.SessionID, State: d.State, Src: fromAddress(d.Src), Dst: fromAddress(d.Dst), SrcPort: d.Sport, DstPort: d.Dport,
+			Proto: d.Proto, SrcZone: d.SrcZone, DstZone: d.DstZone, Verdict: d.Verdict, ACLIndex: d.ACLIndex, Entry: d.RuleIndex,
+			JudgedAt: time.Unix(int64(sec), int64(frac*1e9))})
+	}
+	if len(ds) == max && max > 0 {
+		next = ds[len(ds)-1].Index + 1
+	}
+	return out, next, nil
 }
 
 // ErrSessionGone: the session to close has ended (or its index names another one now).

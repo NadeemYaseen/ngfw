@@ -109,11 +109,9 @@ type Node struct {
 	lastSeq  map[string]uint64 // per primary
 	pushedAt time.Time
 	applyMu  sync.Mutex // one push applied at a time
-	// Session sync: the connections last sent, when all were, and the status.
-	sent    map[Session]bool
-	natSent map[NATSession]bool
-	fullAt  time.Time
-	ss      SessionStatus
+	// Session sync: the active node's progress (ADR-0180), and the status.
+	sync sessionSync
+	ss   SessionStatus
 	// Preempt hold (ADR-0147): until when, and whether it has ended.
 	holdUntil time.Time
 	holdOver  bool

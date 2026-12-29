@@ -243,16 +243,32 @@ func TestPair(t *testing.T) {
 	}
 }
 
+// fakeTable is a session table: export is the active node's (each connection's ID is its index
+// + 1, judged at judged[ID], zero meaning long ago); imported counts the standby's imports.
 type fakeTable struct {
 	mu       sync.Mutex
 	export   []Session
 	imported map[Session]int
+	calls    int
 }
 
-func (f *fakeTable) Export(context.Context) ([]Session, error) {
+func (f *fakeTable) Export(_ context.Context, start uint32, max int, since time.Time) ([]Session, uint32, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return slices.Clone(f.export), nil
+	f.calls++
+	var out []Session
+	for i := int(start); i < len(f.export); i++ {
+		x := f.export[i]
+		x.ID = uint64(i + 1)
+		if !since.IsZero() && x.Judged.Before(since) {
+			continue
+		}
+		if len(out) == max {
+			return out, uint32(i), nil
+		}
+		out = append(out, x)
+	}
+	return out, 0, nil
 }
 
 func (f *fakeTable) Import(_ context.Context, in []Session) (ImportResult, error) {
@@ -274,8 +290,26 @@ func (f *fakeTable) Import(_ context.Context, in []Session) (ImportResult, error
 	return r, nil
 }
 
-// AGT-11: the active node sends new connections each step and all of them every SessionFull;
-// the standby imports; an active node refuses imports.
+func (f *fakeTable) importedTotal() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, c := range f.imported {
+		n += c
+	}
+	return n
+}
+
+// wire is a connection as the standby gets it.
+func wire(s Session) Session {
+	s.ID, s.Judged = 0, time.Time{}
+	return s
+}
+
+// AGT-11, ADR-0180: the first step sends every connection at once; later steps the new ones
+// (by the data plane's filter) and a slice of a refresh pass that walks the table once every
+// SessionFull; a peer that was away gets all at once again; an active node refuses imports;
+// a peer that reads packed messages gets them.
 func TestSessionSync(t *testing.T) {
 	addrs := map[string]string{}
 	var amu sync.Mutex
@@ -320,11 +354,21 @@ func TestSessionSync(t *testing.T) {
 	if !b.HoldPreempt() {
 		t.Fatal("no preempt hold at start")
 	}
-	s1 := Session{Zone: "lan", Proto: 6, Src: netip.MustParseAddr("10.0.1.5"), Dst: netip.MustParseAddr("10.0.2.7"), SPort: 40000, DPort: 443}
-	s2 := Session{Zone: "lan", Proto: 17, Src: netip.MustParseAddr("10.0.1.5"), Dst: netip.MustParseAddr("10.0.2.7"), SPort: 5000, DPort: 53}
-	ta.export = []Session{s1}
-	a.StepSessions(ctx)
-	if st := a.SessionStatus(); st.Error != "" || st.Sent != 1 || st.LastFull == nil {
+	conn := func(sport uint16, judged time.Time) Session {
+		return Session{Zone: "lan", Proto: 6, Src: netip.MustParseAddr("10.0.1.5"), Dst: netip.MustParseAddr("10.0.2.7"), SPort: sport, DPort: 443, Judged: judged}
+	}
+	// 90 connections judged long ago, one just now.
+	for k := range 90 {
+		ta.export = append(ta.export, conn(uint16(10000+k), now.Add(-time.Hour)))
+	}
+	ta.export = append(ta.export, conn(20000, now))
+	step := func() SessionStatus {
+		t.Helper()
+		now = now.Add(time.Second)
+		a.StepSessions(ctx)
+		return a.SessionStatus()
+	}
+	if st := step(); st.Error != "" || st.Sent != 91 || st.Known != 91 || st.LastFull == nil {
 		t.Fatalf("first step %+v", st)
 	}
 	select {
@@ -335,49 +379,72 @@ func TestSessionSync(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the full sync did not end the hold")
 	}
-	ta.export = []Session{s1, s2}
-	a.StepSessions(ctx) // only the new one
-	if st := a.SessionStatus(); st.Sent != 1 || st.Known != 2 {
+	// The peer's ack said it reads packed messages.
+	if !a.sync.peerPacked {
+		t.Fatal("not packing for a peer that reads packed messages")
+	}
+	// A new connection: the next step sends it alone (the one judged just before the first step
+	// is not sent again).
+	ta.export = append(ta.export, conn(20001, now.Add(time.Second)))
+	if st := step(); st.Sent != 1 || st.Known != 92 {
 		t.Fatalf("delta %+v", st)
 	}
-	if tb.imported[s1] != 1 || tb.imported[s2] != 1 {
-		t.Fatalf("imported %v", tb.imported)
+	if tb.imported[wire(ta.export[91])] != 1 || tb.imported[wire(ta.export[0])] != 1 {
+		t.Fatal("standby lacks the connections")
 	}
-	now = now.Add(31 * time.Second)
-	a.StepSessions(ctx) // all again
-	if st := a.SessionStatus(); st.Sent != 2 {
-		t.Fatalf("full %+v", st)
+	// Nothing new: nothing sent until the refresh pass is due.
+	for range 27 {
+		if st := step(); st.Sent != 0 {
+			t.Fatalf("idle step %+v", st)
+		}
 	}
-	if st := b.SessionStatus(); st.Imported != 2 || st.Refreshed != 2 || st.Received != 4 {
+	// The pass starts 30 s after the first: over the next 30 steps every connection is sent once,
+	// in slices (92 over 30 steps: about 4 a step), and the pass ends with its End.
+	full := a.SessionStatus().LastFull
+	before := tb.importedTotal()
+	for k := 0; ; k++ {
+		st := step()
+		if st.Sent > 4 {
+			t.Fatalf("slice of %d: not paced", st.Sent)
+		}
+		if st.LastFull.After(*full) {
+			if k > 30 {
+				t.Fatalf("pass took %d steps", k)
+			}
+			break
+		}
+		if k > 40 {
+			t.Fatal("the pass did not end")
+		}
+	}
+	if got := tb.importedTotal() - before; got != 92 {
+		t.Fatalf("refresh pass sent %d of 92", got)
+	}
+	if st := b.SessionStatus(); st.Refreshed != 92 || st.Imported != 92 {
 		t.Fatalf("standby %+v", st)
 	}
-	// The standby goes away: the failed step makes the next one full, so a peer that comes
-	// back gets every connection at once, not in up to SessionFull.
+	// The standby goes away: the failed step makes the next one send all at once, so a peer
+	// that comes back gets every connection, not in up to SessionFull.
 	amu.Lock()
 	saved := addrs
 	addrs = map[string]string{}
 	amu.Unlock()
-	s3 := s2
-	s3.SPort++
-	ta.export = []Session{s1, s2, s3}
-	a.StepSessions(ctx)
-	if st := a.SessionStatus(); st.Error == "" {
+	ta.export = append(ta.export, conn(20002, now))
+	if st := step(); st.Error == "" {
 		t.Fatalf("no error with the peer away: %+v", st)
 	}
 	amu.Lock()
 	addrs = saved
 	amu.Unlock()
-	a.StepSessions(ctx)
-	if st := a.SessionStatus(); st.Error != "" || st.Sent != 3 {
+	if st := step(); st.Error != "" || st.Sent != 93 {
 		t.Fatalf("after the peer came back %+v", st)
 	}
-	// A standby sends nothing; an active peer refuses.
+	// A standby sends nothing; an active peer refuses (seen at the next send).
 	stA, stB = "standby", "active"
 	b.StepSessions(ctx)
 	stA, stB = "active", "active"
-	now = now.Add(31 * time.Second)
-	a.StepSessions(ctx)
-	if st := a.SessionStatus(); !strings.Contains(st.Error, "this node is active") {
+	ta.export = append(ta.export, conn(20003, now.Add(time.Second)))
+	if st := step(); !strings.Contains(st.Error, "this node is active") {
 		t.Fatalf("split: %+v", st)
 	}
 }
@@ -456,13 +523,17 @@ func TestNATSessionSync(t *testing.T) {
 	ap := netip.MustParseAddrPort
 	n1 := NATSession{Proto: 6, Inside: ap("10.0.1.5:40000"), Outside: ap("203.0.113.1:1025"), Remote: ap("198.51.100.7:443"), Established: true}
 	n2 := NATSession{Proto: 17, Inside: ap("10.0.1.5:5000"), Outside: ap("203.0.113.1:1026"), Remote: ap("198.51.100.7:53")}
+	step := func() {
+		now = now.Add(time.Second)
+		a.StepSessions(ctx)
+	}
 	na.export = []NATSession{n1}
-	a.StepSessions(ctx)
+	step()
 	if st := a.SessionStatus(); st.Error != "" || st.NAT == nil || st.NAT.Sent != 1 || st.NAT.Known != 1 {
 		t.Fatalf("first step %+v %+v", st, st.NAT)
 	}
 	na.export = []NATSession{n1, n2}
-	a.StepSessions(ctx) // only the new one
+	step() // only the new one
 	if st := a.SessionStatus(); st.NAT.Sent != 1 || st.NAT.Known != 2 {
 		t.Fatalf("delta %+v", st.NAT)
 	}
@@ -473,12 +544,12 @@ func TestNATSessionSync(t *testing.T) {
 	n1c := n1
 	n1c.Established = false
 	na.export = []NATSession{n1c, n2}
-	a.StepSessions(ctx)
+	step()
 	if st := a.SessionStatus(); st.NAT.Sent != 1 {
 		t.Fatalf("state change %+v", st.NAT)
 	}
-	now = now.Add(31 * time.Second)
-	a.StepSessions(ctx) // all again
+	now = now.Add(30 * time.Second)
+	step() // all again
 	if st := a.SessionStatus(); st.NAT.Sent != 2 {
 		t.Fatalf("full %+v", st.NAT)
 	}
@@ -486,9 +557,9 @@ func TestNATSessionSync(t *testing.T) {
 		t.Fatalf("standby %+v", st.NAT)
 	}
 	// The data plane cannot export NAT sessions: connections still go, the error shows.
-	ta.export = []Session{{Zone: "lan", Proto: 6, Src: netip.MustParseAddr("10.0.1.5"), Dst: netip.MustParseAddr("10.0.2.7"), SPort: 40000, DPort: 443}}
+	ta.export = []Session{{Zone: "lan", Proto: 6, Src: netip.MustParseAddr("10.0.1.5"), Dst: netip.MustParseAddr("10.0.2.7"), SPort: 40000, DPort: 443, Judged: now.Add(time.Second)}}
 	na.err = errors.New("needs VPP patch 0013")
-	a.StepSessions(ctx)
+	step()
 	if st := a.SessionStatus(); st.Error != "" || st.Sent != 1 || st.NAT.Error != "needs VPP patch 0013" {
 		t.Fatalf("no NAT export %+v %+v", st, st.NAT)
 	}
@@ -496,7 +567,7 @@ func TestNATSessionSync(t *testing.T) {
 	// A standby that does not sync NAT sessions refuses them and says so.
 	b.o.NAT = nil
 	now = now.Add(31 * time.Second)
-	a.StepSessions(ctx)
+	step()
 	if st := a.SessionStatus(); st.Error != "" || !strings.Contains(st.NAT.Error, "does not sync NAT") {
 		t.Fatalf("peer without NAT %+v %+v", st, st.NAT)
 	}
@@ -508,18 +579,18 @@ func TestSessionMessages(t *testing.T) {
 	for k := range s {
 		s[k].SPort = uint16(k)
 	}
-	ms := sessionMessages("a", false, s, n)
+	ms := sessionMessages("a", false, false, s, n)
 	if len(ms) != 3 || len(ms[0].Sessions) != sessionBatch || len(ms[0].NAT) != 0 ||
 		len(ms[1].Sessions) != 5 || len(ms[1].NAT) != sessionBatch-5 || len(ms[2].NAT) != 5 {
 		t.Fatalf("split %d", len(ms))
 	}
-	if ms := sessionMessages("a", true, s, n); len(ms) != 3 || ms[1].End || !ms[2].End || !ms[2].Full {
+	if ms := sessionMessages("a", true, true, s, n); len(ms) != 3 || ms[1].End || !ms[2].End || !ms[2].Full {
 		t.Fatalf("full step end %+v", ms[2].End)
 	}
-	if ms := sessionMessages("a", true, nil, nil); len(ms) != 1 || !ms[0].Full || !ms[0].End {
+	if ms := sessionMessages("a", true, true, nil, nil); len(ms) != 1 || !ms[0].Full || !ms[0].End {
 		t.Fatalf("empty full step %+v", ms)
 	}
-	if ms := sessionMessages("a", false, nil, nil); len(ms) != 0 {
+	if ms := sessionMessages("a", true, false, nil, nil); len(ms) != 0 {
 		t.Fatalf("empty delta %+v", ms)
 	}
 }

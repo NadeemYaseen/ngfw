@@ -102,3 +102,16 @@ What VPP 26.10 offers:
 
 The gap named above is closed by ADR-0146. VPP patch 0013 exports and imports nat44-ed sessions,
 and the sync carries them beside the connections.
+
+## Addendum 2026-12-29: at scale
+
+ADR-0180 changes how the sync runs at scale.
+
+- **Measured cost:** 224 bytes a connection with its NAT session, in JSON. At 1 million
+  connections that is 224 MB every 30 s, not the 2 MB that Consequences estimated.
+- **What limited it** was the per-second export of the whole table, more than the link.
+- **Decision §2 changes as follows:**
+  - each step sends the connections the data plane reports as judged since the last step;
+  - the 30 s "all of them" is a pass paced over the 30 s;
+  - after a start or a failure, a step sends everything at once;
+  - messages are packed once the peer reads that format.

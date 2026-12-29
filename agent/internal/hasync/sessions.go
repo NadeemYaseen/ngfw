@@ -16,23 +16,39 @@ import (
 // Session sync (AGT-11, ADR-0141): the active node sends its running connections to the
 // standby over the sync link, sealed like the configuration sync. The standby's gfw v2 keeps
 // them unowned until a failover brings their traffic, and judges them then.
+//
+// At scale (ADR-0180) each step sends the connections judged since the last one (the data
+// plane filters them), and one slice of a refresh pass that walks the whole table once every
+// SessionFull. NAT sessions have no such filter: the full NAT export is paced to a share of
+// the data plane's main thread.
 
 const (
 	dirSessions    = "sessions"
 	dirSessionsAck = "sessions-ack"
 	// sessionBatch bounds the connections in one message.
 	sessionBatch = 20000
+	// sessionLookback widens each step's query for new connections: a TCP connection is judged
+	// at its SYN and exported once established, within the embryonic timeout (5 s).
+	sessionLookback = 10 * time.Second
+	// exportPage is the most connections one export call returns.
+	exportPage = 1000
+	// natBudget is the share of the data plane's main thread the NAT export may take.
+	natBudget = 0.05
 )
 
 // Session is a connection as its opener sent it, with the opener's zone by name (zone
 // indexes are local to each node).
 type Session struct {
-	Zone  string     `json:"z"`
-	Proto uint8      `json:"p"`
-	Src   netip.Addr `json:"s"`
-	Dst   netip.Addr `json:"d"`
-	SPort uint16     `json:"sp"`
-	DPort uint16     `json:"dp"`
+	// ID is the active node's SFDP session id and Judged when gfw judged the connection (not
+	// sent): new connections are told apart by them.
+	ID     uint64     `json:"-"`
+	Judged time.Time  `json:"-"`
+	Zone   string     `json:"z"`
+	Proto  uint8      `json:"p"`
+	Src    netip.Addr `json:"s"`
+	Dst    netip.Addr `json:"d"`
+	SPort  uint16     `json:"sp"`
+	DPort  uint16     `json:"dp"`
 }
 
 // NATSession is a NAT session (nat44-ed, TCP or UDP) of a connection: the inside endpoint, the
@@ -61,20 +77,53 @@ type ImportResult struct {
 	Refused   int `json:"refused"`
 }
 
-// SessionTable is gfw v2's session table: Export lists the running connections it allowed
-// (established TCP and UDP), Import creates them on the standby.
+// SessionTable is gfw v2's session table. Export lists the running connections it allowed
+// (established TCP and UDP) from SFDP session index start on: at most max of those judged at or
+// after since (zero: any). next is the index the next call goes on from, 0 once the table's end
+// is reached. Import creates connections on the standby.
 type SessionTable interface {
-	Export(ctx context.Context) ([]Session, error)
+	Export(ctx context.Context, start uint32, max int, since time.Time) (s []Session, next uint32, err error)
 	Import(ctx context.Context, s []Session) (ImportResult, error)
+}
+
+// sessionSync is the active node's side of the session sync, under Node.mu. The zero value
+// starts over: the next step sends every connection at once.
+type sessionSync struct {
+	started bool
+	// deltaAt is when the last step's query for new connections began; recent holds the
+	// connections sent as new since, by ID, with when.
+	deltaAt time.Time
+	recent  map[uint64]time.Time
+	// The refresh pass: when it began, whether it is done, where it goes on and what it has
+	// sent; the last whole pass's size, and the connections new since it ended (the table holds
+	// at most both).
+	passStart time.Time
+	passDone  bool
+	cursor    uint32
+	passSent  int
+	lastPass  int
+	passNew   int
+	// NAT: the last full export's sessions (by hash), when it ran and how long it took, and
+	// when all were last sent.
+	natPrev   map[uint64]struct{}
+	natAt     time.Time
+	natTook   time.Duration
+	natFullAt time.Time
+	natKnown  int
+	// peerPacked: the peer's last ack said it reads packed messages.
+	peerPacked bool
 }
 
 type sessionPush struct {
 	From string `json:"from"`
-	Full bool   `json:"full"`
-	// End marks the last message of a full step: the standby then has all the connections.
+	// Full marks a refresh pass's messages; End the last one, after which the standby has all
+	// the connections.
+	Full     bool         `json:"full"`
 	End      bool         `json:"end,omitempty"`
 	Sessions []Session    `json:"sessions"`
 	NAT      []NATSession `json:"nat,omitempty"`
+	// Packed holds the connections and NAT sessions instead (ADR-0180), once the peer reads it.
+	Packed []byte `json:"k,omitempty"`
 }
 
 type sessionAck struct {
@@ -82,6 +131,8 @@ type sessionAck struct {
 	Error    string       `json:"error,omitempty"`
 	NAT      ImportResult `json:"nat"`
 	NATError string       `json:"nat_error,omitempty"`
+	// Packed: this node reads packed messages.
+	Packed bool `json:"packed,omitempty"`
 }
 
 // NATSyncStatus is the NAT part of the session sync, counted like the connections.
@@ -97,8 +148,9 @@ type NATSyncStatus struct {
 
 // SessionStatus is the session sync's state.
 type SessionStatus struct {
-	// Active node: connections known, and sent at the last step; when the last full send was
-	// (standby: when the last full sync was received).
+	// Active node: connections known (the last refresh pass's, plus those new since: the table
+	// holds at most that), and sent at the last step; when the last refresh pass ended (standby:
+	// when the last one was received whole). ADR-0180.
 	Known    int        `json:"known"`
 	Sent     int        `json:"sent"`
 	LastFull *time.Time `json:"last_full,omitempty"`
@@ -143,93 +195,231 @@ func (n *Node) runSessions(ctx context.Context) {
 	}
 }
 
-// StepSessions sends, on the active node, the connections and NAT sessions not sent before,
-// and every SessionFull all of them (the standby moves their end; those it no longer gets end
-// there).
+// StepSessions runs one step of the session sync on the active node (ADR-0180). It sends:
+//   - the connections judged since the last step (the first step after a start or a failure
+//     sends them all, at once, so a standby that was away has them before its preempt hold
+//     ends);
+//   - one slice of the refresh pass, which walks the whole table once every SessionFull: the
+//     standby moves the connections' ends, and those it no longer gets end there;
+//   - when the NAT export is due, the NAT sessions not sent before, or all every SessionFull.
 func (n *Node) StepSessions(ctx context.Context) {
 	cfg, _ := n.o.Running()
 	if cfg == nil || cfg.HA.Mode != "active-passive" || n.o.HAState() != "active" {
 		n.mu.Lock()
-		n.sent, n.natSent, n.fullAt = nil, nil, time.Time{}
+		n.sync = sessionSync{}
 		n.mu.Unlock()
 		return
 	}
 	n.mu.Lock()
 	s := n.seal
+	st := n.sync
 	n.mu.Unlock()
 	if s == nil {
 		return
 	}
-	var all []Session
-	if n.o.Sessions != nil {
-		var err error
-		if all, err = n.o.Sessions.Export(ctx); err != nil {
-			n.sessionFail(err)
-			return
-		}
-	}
-	// A data plane that cannot export NAT sessions still syncs its connections.
-	var nat []NATSession
-	var natErr error
-	if n.o.NAT != nil {
-		nat, natErr = n.o.NAT.ExportNAT(ctx)
-	}
 	now := n.o.Now()
-	n.mu.Lock()
-	full := n.sent == nil || now.Sub(n.fullAt) >= n.o.SessionFull
-	known := make(map[Session]bool, len(all))
-	var send []Session
-	for _, x := range all {
-		known[x] = true
-		if full || !n.sent[x] {
-			send = append(send, x)
+	var msgs []sessionPush
+	sent, known, passEnd := 0, 0, false
+	if n.o.Sessions != nil {
+		if !st.started {
+			// Everything at once: a pass with no pacing.
+			all, err := n.exportAll(ctx, time.Time{})
+			if err != nil {
+				n.sessionFail(err)
+				return
+			}
+			msgs = append(msgs, sessionMessages(n.o.DeviceID, true, true, all, nil)...)
+			passEnd = true
+			st.recent = map[uint64]time.Time{}
+			for _, x := range all {
+				if now.Sub(x.Judged) <= sessionLookback {
+					st.recent[x.ID] = now
+				}
+			}
+			st.passStart, st.passDone, st.cursor, st.passSent, st.lastPass, st.passNew = now, true, 0, 0, len(all), 0
+			sent = len(all)
+		} else {
+			// New connections, by the data plane's filter, less those sent as new already.
+			fresh, err := n.exportAll(ctx, st.deltaAt.Add(-sessionLookback))
+			if err != nil {
+				n.sessionFail(err)
+				return
+			}
+			var delta []Session
+			for _, x := range fresh {
+				if _, ok := st.recent[x.ID]; !ok {
+					st.recent[x.ID] = now
+					delta = append(delta, x)
+				}
+			}
+			st.passNew += len(delta)
+			msgs = append(msgs, sessionMessages(n.o.DeviceID, false, false, delta, nil)...)
+			sent = len(delta)
+			// The refresh pass: one starts SessionFull after the last one began. Each step sends a
+			// slice sized so the pass ends in time even if every new connection is still there.
+			if st.passDone && now.Sub(st.passStart) >= n.o.SessionFull {
+				st.passStart, st.passDone, st.cursor, st.passSent = now, false, 0, 0
+			}
+			if !st.passDone {
+				steps := max(1, int(n.o.SessionFull/n.o.SessionInterval))
+				left := max(1, steps-int(now.Sub(st.passStart)/n.o.SessionInterval))
+				chunk := max(1, (st.lastPass+st.passNew-st.passSent+left-1)/left)
+				slice, next, err := n.exportSlice(ctx, st.cursor, chunk)
+				if err != nil {
+					n.sessionFail(err)
+					return
+				}
+				st.cursor = next
+				st.passSent += len(slice)
+				if next == 0 {
+					passEnd, st.passDone = true, true
+					st.lastPass, st.passNew = st.passSent, 0
+				}
+				if len(slice) > 0 || passEnd {
+					msgs = append(msgs, sessionMessages(n.o.DeviceID, true, passEnd, slice, nil)...)
+				}
+				sent += len(slice)
+			}
 		}
+		known = st.lastPass + st.passNew
+		for id, at := range st.recent {
+			if now.Sub(at) > 2*sessionLookback+n.o.SessionInterval {
+				delete(st.recent, id)
+			}
+		}
+		st.deltaAt = now
 	}
-	natKnown := make(map[NATSession]bool, len(nat))
+	// NAT sessions: the whole export, paced so it takes at most natBudget of the time.
+	natDue := n.o.NAT != nil && (!st.started || now.Sub(st.natAt) >= min(n.o.SessionFull, max(n.o.SessionInterval, time.Duration(float64(st.natTook)/natBudget))))
 	var natSend []NATSession
-	for _, x := range nat {
-		natKnown[x] = true
-		if full || !n.natSent[x] {
-			natSend = append(natSend, x)
+	var natErr error
+	if natDue {
+		t0 := time.Now()
+		nat, err := n.o.NAT.ExportNAT(ctx)
+		took := time.Since(t0)
+		natErr = err
+		if err == nil {
+			full := st.natPrev == nil || now.Sub(st.natFullAt) >= n.o.SessionFull
+			prev := st.natPrev
+			st.natPrev = make(map[uint64]struct{}, len(nat))
+			for _, x := range nat {
+				h := natHash(x)
+				st.natPrev[h] = struct{}{}
+				if _, ok := prev[h]; full || !ok {
+					natSend = append(natSend, x)
+				}
+			}
+			if full {
+				st.natFullAt = now
+			}
+			st.natKnown = len(nat)
 		}
+		st.natAt, st.natTook = now, took
 	}
-	n.mu.Unlock()
+	// NAT first: a standby's preempt hold ends with the pass's last message.
+	msgs = append(sessionMessages(n.o.DeviceID, false, false, nil, natSend), msgs...)
+	if !st.started && n.o.Sessions == nil {
+		msgs = append(msgs, sessionMessages(n.o.DeviceID, true, true, nil, nil)...)
+		passEnd = true
+	}
 	peerNAT := ""
-	for _, p := range sessionMessages(n.o.DeviceID, full, send, natSend) {
-		pe, err := n.sendSessions(ctx, cfg, s, p)
+	for _, p := range msgs {
+		pe, packed, err := n.sendSessions(ctx, cfg, s, p, st.peerPacked)
 		if err != nil {
 			n.sessionFail(err)
 			return
 		}
+		st.peerPacked = packed
 		if pe != "" {
 			peerNAT = "peer: " + pe
 		}
 	}
+	st.started = true
 	n.mu.Lock()
-	n.sent, n.natSent = known, natKnown
-	if full {
-		n.fullAt = now
+	n.sync = st
+	if passEnd {
 		n.ss.LastFull = &now
 	}
-	n.ss.Known, n.ss.Sent, n.ss.Error = len(all), len(send), ""
+	n.ss.Known, n.ss.Sent, n.ss.Error = known, sent, ""
 	if n.o.NAT != nil {
 		if n.ss.NAT == nil {
 			n.ss.NAT = &NATSyncStatus{}
 		}
-		n.ss.NAT.Known, n.ss.NAT.Sent, n.ss.NAT.Error = len(nat), len(natSend), peerNAT
-		if natErr != nil {
-			n.ss.NAT.Error = natErr.Error()
+		if natDue {
+			n.ss.NAT.Known, n.ss.NAT.Sent, n.ss.NAT.Error = st.natKnown, len(natSend), peerNAT
+			if natErr != nil {
+				n.ss.NAT.Error = natErr.Error()
+			}
+		} else {
+			n.ss.NAT.Sent = 0
 		}
 	}
 	n.mu.Unlock()
 }
 
-// sessionMessages splits a step's connections and NAT sessions into messages of at most
-// sessionBatch entries; a full step sends at least one message, so that the standby hears
-// from the active node even when it has nothing to send.
-func sessionMessages(from string, full bool, send []Session, nat []NATSession) []sessionPush {
+// exportAll lists the connections judged at or after since (zero: all), page by page.
+func (n *Node) exportAll(ctx context.Context, since time.Time) ([]Session, error) {
+	var out []Session
+	for start := uint32(0); ; {
+		page, next, err := n.o.Sessions.Export(ctx, start, exportPage, since)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, page...)
+		if next == 0 {
+			return out, nil
+		}
+		start = next
+	}
+}
+
+// exportSlice lists chunk connections from start on; next is 0 at the table's end.
+func (n *Node) exportSlice(ctx context.Context, start uint32, chunk int) ([]Session, uint32, error) {
+	var out []Session
+	for len(out) < chunk {
+		page, next, err := n.o.Sessions.Export(ctx, start, min(exportPage, chunk-len(out)), time.Time{})
+		if err != nil {
+			return nil, 0, err
+		}
+		out = append(out, page...)
+		if next == 0 {
+			return out, 0, nil
+		}
+		start = next
+	}
+	return out, start, nil
+}
+
+// natHash identifies a NAT session, state included (a TCP session that changes state is sent
+// again).
+func natHash(x NATSession) uint64 {
+	h := uint64(14695981039346656037)
+	mix := func(v uint64) {
+		for range 8 {
+			h ^= v & 0xff
+			h *= 1099511628211
+			v >>= 8
+		}
+	}
+	for _, ap := range []netip.AddrPort{x.Inside, x.Outside, x.Remote} {
+		a := ap.Addr().As16()
+		mix(uint64(a[8])<<56 | uint64(a[9])<<48 | uint64(a[10])<<40 | uint64(a[11])<<32 | uint64(a[12])<<24 | uint64(a[13])<<16 | uint64(a[14])<<8 | uint64(a[15]))
+		mix(uint64(ap.Port()))
+	}
+	est := uint64(0)
+	if x.Established {
+		est = 1
+	}
+	mix(uint64(x.Proto) | uint64(x.VRF)<<8 | est<<40)
+	return h
+}
+
+// sessionMessages splits connections and NAT sessions into messages of at most sessionBatch
+// entries. full marks a refresh pass's messages, end its last one: a pass's end is always
+// sent, even with nothing in it, so that the standby hears it.
+func sessionMessages(from string, full, end bool, send []Session, nat []NATSession) []sessionPush {
 	var out []sessionPush
-	for len(send) > 0 || len(nat) > 0 || (full && len(out) == 0) {
+	for len(send) > 0 || len(nat) > 0 || (end && len(out) == 0) {
 		p := sessionPush{From: from, Full: full}
 		k := min(len(send), sessionBatch)
 		p.Sessions, send = send[:k], send[k:]
@@ -239,7 +429,7 @@ func sessionMessages(from string, full bool, send []Session, nat []NATSession) [
 		}
 		out = append(out, p)
 	}
-	if full {
+	if end {
 		out[len(out)-1].End = true
 	}
 	return out
@@ -281,19 +471,26 @@ func (n *Node) endHold(why string) {
 func (n *Node) sessionFail(err error) {
 	n.mu.Lock()
 	n.ss.Error = err.Error()
-	n.sent, n.natSent = nil, nil
+	n.sync = sessionSync{}
 	n.mu.Unlock()
 }
 
-// sendSessions sends one message; it returns the peer's NAT import error, if any.
-func (n *Node) sendSessions(ctx context.Context, cfg *appconfig.Config, s *sealer, p sessionPush) (string, error) {
+// sendSessions sends one message, packed when the peer reads that; it returns the peer's NAT
+// import error, if any, and whether the peer reads packed messages.
+func (n *Node) sendSessions(ctx context.Context, cfg *appconfig.Config, s *sealer, p sessionPush, packed bool) (string, bool, error) {
+	if packed && (len(p.Sessions) > 0 || len(p.NAT) > 0) {
+		// A connection that cannot be packed (it should not happen) goes in JSON.
+		if b, err := pack(p.Sessions, p.NAT); err == nil {
+			p.Packed, p.Sessions, p.NAT = b, nil, nil
+		}
+	}
 	body, err := s.seal(dirSessions, p)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	peer, err := netip.ParseAddr(cfg.HA.PeerAddr)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	url := "http://" + netip.AddrPortFrom(peer, appconfig.HASyncPort).String() + "/v1/sessions"
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -303,36 +500,43 @@ func (n *Node) sendSessions(ctx context.Context, cfg *appconfig.Config, s *seale
 	client := &http.Client{Transport: &http.Transport{DialContext: n.o.Dial, DisableKeepAlives: true}}
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("session sync to %s: %w", cfg.HA.PeerAddr, err)
+		return "", false, fmt.Errorf("session sync to %s: %w", cfg.HA.PeerAddr, err)
 	}
 	defer resp.Body.Close()
 	rb, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("session sync to %s: %s: %s", cfg.HA.PeerAddr, resp.Status, bytes.TrimSpace(rb))
+		return "", false, fmt.Errorf("session sync to %s: %s: %s", cfg.HA.PeerAddr, resp.Status, bytes.TrimSpace(rb))
 	}
 	var a sessionAck
 	if err := s.open(dirSessionsAck, rb, &a); err != nil {
-		return "", fmt.Errorf("session sync to %s: %w", cfg.HA.PeerAddr, err)
+		return "", false, fmt.Errorf("session sync to %s: %w", cfg.HA.PeerAddr, err)
 	}
 	if a.Error != "" {
-		return "", fmt.Errorf("session sync to %s: %s", cfg.HA.PeerAddr, a.Error)
+		return "", a.Packed, fmt.Errorf("session sync to %s: %s", cfg.HA.PeerAddr, a.Error)
 	}
-	return a.NATError, nil
+	return a.NATError, a.Packed, nil
 }
 
 // importSessions is the standby's side of POST /v1/sessions.
 func (n *Node) importSessions(ctx context.Context, p sessionPush) sessionAck {
 	if n.o.Sessions == nil && n.o.NAT == nil {
-		return sessionAck{Error: "this node has no session table"}
+		return sessionAck{Error: "this node has no session table", Packed: true}
+	}
+	if len(p.Packed) > 0 {
+		ss, nat, err := unpack(p.Packed)
+		if err != nil {
+			return sessionAck{Error: err.Error(), Packed: true}
+		}
+		p.Sessions, p.NAT = append(p.Sessions, ss...), append(p.NAT, nat...)
 	}
 	if st := n.o.HAState(); st == "active" {
 		// Both active (a split): neither takes the other's connections.
-		return sessionAck{Error: "this node is active"}
+		return sessionAck{Error: "this node is active", Packed: true}
 	}
-	var ack sessionAck
+	ack := sessionAck{Packed: true}
 	var err error
 	if n.o.Sessions != nil && len(p.Sessions) > 0 {
 		ack.ImportResult, err = n.o.Sessions.Import(ctx, p.Sessions)

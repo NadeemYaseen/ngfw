@@ -5,7 +5,7 @@
  *
  * Copyright (c) 2026 Gencore. All rights reserved.
  */
-option version = "0.6.0";
+option version = "0.7.0";
 
 import "vnet/interface_types.api";
 import "vnet/ip/ip_types.api";
@@ -290,13 +290,16 @@ autoreply define gfw_v2_session_close
 };
 
 /** \brief Live sessions gfw v2 judged, from SFDP's session index start on, at most max (0: 1000).
-    Page by asking again from the last index + 1 while max came back. */
+    Page by asking again from the last index + 1 while max came back.
+    @param since - only sessions judged at or after this unix time (0: all), for the HA
+                   session sync's new connections (AGT-11, ADR-0180) */
 define gfw_v2_session_dump
 {
   u32 client_index;
   u32 context;
   u32 start;
   u32 max;
+  f64 since;
 };
 
 /** @param index - SFDP's session index

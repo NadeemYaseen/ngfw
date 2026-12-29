@@ -26,6 +26,10 @@
 //	                                e.g. SA) with SRC as the address in the checksum → "sent"
 //	probe sniff-tcp PORT FLAGS [MS] wait for a TCP segment to local PORT with exactly FLAGS
 //	                                → "seen FLAGS from ADDR:PORT" | "nothing"
+//	probe udp-flows HOST:PORT N SRCS
+//	                                one datagram from each of N local endpoints, spread over the
+//	                                comma-separated addresses SRCS, each waiting for its answer
+//	                                → "ok K of N" (many sessions at once, AGT-11 scale tests)
 //
 // It is a test tool: it never ships in the product.
 package main
@@ -92,6 +96,9 @@ func main() {
 	case "idle":
 		secs, _ := strconv.Atoi(arg(3, "5"))
 		fmt.Println(idle(os.Args[2], time.Duration(secs)*time.Second))
+	case "udp-flows":
+		n, _ := strconv.Atoi(arg(3, "1000"))
+		fmt.Println(udpFlows(os.Args[2], n, strings.Split(arg(4, "0.0.0.0"), ",")))
 	default:
 		fmt.Fprintln(os.Stderr, "unknown command", os.Args[1])
 		os.Exit(2)
@@ -476,4 +483,43 @@ func rstReuse(addr, src string) string {
 	_ = c.Close()
 	time.Sleep(200 * time.Millisecond)
 	return tcpProbe(addr, 2*time.Second, src)
+}
+
+// udpFlows sends one datagram from each of n local endpoints and counts the answers. Sockets
+// are opened 2000 at a time, so the process stays within its file limit.
+func udpFlows(hostport string, n int, srcs []string) string {
+	dst, err := net.ResolveUDPAddr("udp", hostport)
+	if err != nil {
+		return "error: " + err.Error()
+	}
+	got := 0
+	buf := make([]byte, 64)
+	drain := func(cs []*net.UDPConn) {
+		// One deadline for the batch: unanswered flows cost a second per batch, not per flow.
+		until := time.Now().Add(time.Second)
+		for _, c := range cs {
+			_ = c.SetReadDeadline(until)
+			if _, _, err := c.ReadFrom(buf); err == nil {
+				got++
+			}
+			_ = c.Close()
+		}
+	}
+	per := (n + len(srcs) - 1) / len(srcs)
+	for _, s := range srcs {
+		var open []*net.UDPConn
+		for range per {
+			c, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.ParseIP(s)})
+			if err != nil {
+				break
+			}
+			_, _ = c.WriteTo([]byte("x"), dst)
+			if open = append(open, c); len(open) == 2000 {
+				drain(open)
+				open = nil
+			}
+		}
+		drain(open)
+	}
+	return fmt.Sprintf("ok %d of %d", got, n)
 }

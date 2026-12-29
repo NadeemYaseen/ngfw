@@ -1311,9 +1311,15 @@ of state is an event (`ha.state`) for notifications.
 
 - **Connection sync** carries running connections over, with firewall engine v2 (the
   default). The active node sends its TCP and UDP connections to the standby over the sync
-  link: new ones each second, all of them every 30 s. Their NAT sessions go with them, so a
-  masqueraded or port-forwarded connection keeps its outside address and port. The page shows
-  both counts under **Connection sync** and **NAT session sync**. Not carried over: ICMP,
+  link: new ones each second, and all of them once every 30 s, a slice each second. Their NAT
+  sessions go with them, so a masqueraded or port-forwarded connection keeps its outside
+  address and port. With many NAT sessions (more than about 90,000), they are sent less often,
+  at most every 30 s, so that the export does not load the data plane. The page shows both
+  counts under **Connection sync** and **NAT session sync**.
+- **Sync link size:** about 62 bytes per connection every 30 s, plus the new connections. For
+  example, 1 million connections need about 17 Mbit/s (ADR-0180; computed from the measured
+  message size, not yet measured on a pair). A dedicated 1 Gbit/s link is enough for the
+  largest tables. Not carried over: ICMP,
   CGNAT (its port blocks are fixed per subscriber, but its connections start again) and
   connections opened in the last second before the takeover, which may lose a few packets
   until TCP resends them. With engine v1, open connections reconnect after a takeover.

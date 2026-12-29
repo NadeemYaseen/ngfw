@@ -25,8 +25,8 @@ const _ = api.GoVppAPIPackageIsVersion2
 
 const (
 	APIFile    = "gfw"
-	APIVersion = "0.6.0"
-	VersionCrc = 0x810b2b56
+	APIVersion = "0.7.0"
+	VersionCrc = 0x8b7bed7
 )
 
 // GfwV2ImportEntry defines type 'gfw_v2_import_entry'.
@@ -1680,16 +1680,19 @@ func (m *GfwV2SessionDetails) Unmarshal(b []byte) error {
 // Live sessions gfw v2 judged, from SFDP's session index start on, at most max (0: 1000).
 //
 //	Page by asking again from the last index + 1 while max came back.
+//	- since - only sessions judged at or after this unix time (0: all), for the HA
+//	               session sync's new connections (AGT-11, ADR-0180)
 //
 // GfwV2SessionDump defines message 'gfw_v2_session_dump'.
 type GfwV2SessionDump struct {
-	Start uint32 `binapi:"u32,name=start" json:"start,omitempty"`
-	Max   uint32 `binapi:"u32,name=max" json:"max,omitempty"`
+	Start uint32  `binapi:"u32,name=start" json:"start,omitempty"`
+	Max   uint32  `binapi:"u32,name=max" json:"max,omitempty"`
+	Since float64 `binapi:"f64,name=since" json:"since,omitempty"`
 }
 
 func (m *GfwV2SessionDump) Reset()               { *m = GfwV2SessionDump{} }
 func (*GfwV2SessionDump) GetMessageName() string { return "gfw_v2_session_dump" }
-func (*GfwV2SessionDump) GetCrcString() string   { return "a8a42479" }
+func (*GfwV2SessionDump) GetCrcString() string   { return "3c880335" }
 func (*GfwV2SessionDump) GetMessageType() api.MessageType {
 	return api.RequestMessage
 }
@@ -1700,6 +1703,7 @@ func (m *GfwV2SessionDump) Size() (size int) {
 	}
 	size += 4 // m.Start
 	size += 4 // m.Max
+	size += 8 // m.Since
 	return size
 }
 func (m *GfwV2SessionDump) Marshal(b []byte) ([]byte, error) {
@@ -1709,12 +1713,14 @@ func (m *GfwV2SessionDump) Marshal(b []byte) ([]byte, error) {
 	buf := codec.NewBuffer(b)
 	buf.EncodeUint32(m.Start)
 	buf.EncodeUint32(m.Max)
+	buf.EncodeFloat64(m.Since)
 	return buf.Bytes(), nil
 }
 func (m *GfwV2SessionDump) Unmarshal(b []byte) error {
 	buf := codec.NewBuffer(b)
 	m.Start = buf.DecodeUint32()
 	m.Max = buf.DecodeUint32()
+	m.Since = buf.DecodeFloat64()
 	return nil
 }
 
@@ -1838,7 +1844,7 @@ func file_gfw_binapi_init() {
 	api.RegisterMessage((*GfwV2SessionClose)(nil), "gfw_v2_session_close_32f0bdcf")
 	api.RegisterMessage((*GfwV2SessionCloseReply)(nil), "gfw_v2_session_close_reply_e8d4e804")
 	api.RegisterMessage((*GfwV2SessionDetails)(nil), "gfw_v2_session_details_ad5ca137")
-	api.RegisterMessage((*GfwV2SessionDump)(nil), "gfw_v2_session_dump_a8a42479")
+	api.RegisterMessage((*GfwV2SessionDump)(nil), "gfw_v2_session_dump_3c880335")
 	api.RegisterMessage((*GfwV2Set)(nil), "gfw_v2_set_87e28e07")
 	api.RegisterMessage((*GfwV2SetReply)(nil), "gfw_v2_set_reply_e8d4e804")
 }

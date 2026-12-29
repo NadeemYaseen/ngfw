@@ -407,6 +407,7 @@ vl_api_gfw_v2_session_dump_t_handler (vl_api_gfw_v2_session_dump_t *mp)
   gfw_v2_main_t *vm2 = &gfw_v2_main;
   sfdp_main_t *sfdp = &sfdp_main;
   u32 start = ntohl (mp->start), max = ntohl (mp->max), sent = 0;
+  f64 since = clib_net_to_host_f64 (mp->since);
   if (!max)
     max = 1000;
   if (!sfdp->sessions)
@@ -417,7 +418,8 @@ vl_api_gfw_v2_session_dump_t_handler (vl_api_gfw_v2_session_dump_t *mp)
 	continue;
       sfdp_session_t *ss = sfdp->sessions + i;
       gfw_v2_session_t *r = &vm2->sessions[i];
-      if (ss->state == SFDP_SESSION_STATE_FREE || r->session_id != ss->session_id || r->verdict == GFW_V2_VERDICT_NONE)
+      if (ss->state == SFDP_SESSION_STATE_FREE || r->session_id != ss->session_id || r->verdict == GFW_V2_VERDICT_NONE ||
+	  r->judged_at < since)
 	continue;
       vl_api_gfw_v2_session_details_t *rmp = vl_msg_api_alloc_zero (sizeof (*rmp));
       rmp->_vl_msg_id = htons (VL_API_GFW_V2_SESSION_DETAILS + gfw_main.msg_id_base);
