@@ -8,7 +8,7 @@
 // Contents:
 // -  1 enum
 // -  2 structs
-// - 79 messages
+// - 81 messages
 package nat44_ed
 
 import (
@@ -29,8 +29,8 @@ const _ = api.GoVppAPIPackageIsVersion2
 
 const (
 	APIFile    = "nat44_ed"
-	APIVersion = "5.6.0"
-	VersionCrc = 0xf19224a7
+	APIVersion = "5.7.0"
+	VersionCrc = 0x1db1a9ac
 )
 
 // Nat44ConfigFlags defines enum 'nat44_config_flags'.
@@ -1451,6 +1451,147 @@ func (m *Nat44EdHaSessionDump) Marshal(b []byte) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 func (m *Nat44EdHaSessionDump) Unmarshal(b []byte) error {
+	return nil
+}
+
+// One session of nat44_ed_ha_session_v2_dump
+//   - thread_index - the worker holding the session
+//   - session_index - the session's index in that worker
+//   - created_at - unix time the session was created
+//   - session - the session, as nat44_ed_ha_session_add takes it
+//   - is_static - made by a static mapping
+//   - idle_seconds - seconds since the session's last packet
+//
+// Nat44EdHaSessionV2Details defines message 'nat44_ed_ha_session_v2_details'.
+type Nat44EdHaSessionV2Details struct {
+	ThreadIndex  uint32           `binapi:"u32,name=thread_index" json:"thread_index,omitempty"`
+	SessionIndex uint32           `binapi:"u32,name=session_index" json:"session_index,omitempty"`
+	CreatedAt    float64          `binapi:"f64,name=created_at" json:"created_at,omitempty"`
+	Session      Nat44EdHaSession `binapi:"nat44_ed_ha_session,name=session" json:"session,omitempty"`
+	IsStatic     bool             `binapi:"bool,name=is_static" json:"is_static,omitempty"`
+	IdleSeconds  uint32           `binapi:"u32,name=idle_seconds" json:"idle_seconds,omitempty"`
+}
+
+func (m *Nat44EdHaSessionV2Details) Reset()               { *m = Nat44EdHaSessionV2Details{} }
+func (*Nat44EdHaSessionV2Details) GetMessageName() string { return "nat44_ed_ha_session_v2_details" }
+func (*Nat44EdHaSessionV2Details) GetCrcString() string   { return "93902532" }
+func (*Nat44EdHaSessionV2Details) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *Nat44EdHaSessionV2Details) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4     // m.ThreadIndex
+	size += 4     // m.SessionIndex
+	size += 8     // m.CreatedAt
+	size += 1 * 4 // m.Session.InsideIPAddress
+	size += 2     // m.Session.InsidePort
+	size += 1 * 4 // m.Session.OutsideIPAddress
+	size += 2     // m.Session.OutsidePort
+	size += 1 * 4 // m.Session.ExtHostAddress
+	size += 2     // m.Session.ExtHostPort
+	size += 1     // m.Session.Protocol
+	size += 4     // m.Session.VrfID
+	size += 1     // m.Session.TCPEstablished
+	size += 1     // m.IsStatic
+	size += 4     // m.IdleSeconds
+	return size
+}
+func (m *Nat44EdHaSessionV2Details) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint32(m.ThreadIndex)
+	buf.EncodeUint32(m.SessionIndex)
+	buf.EncodeFloat64(m.CreatedAt)
+	buf.EncodeBytes(m.Session.InsideIPAddress[:], 4)
+	buf.EncodeUint16(m.Session.InsidePort)
+	buf.EncodeBytes(m.Session.OutsideIPAddress[:], 4)
+	buf.EncodeUint16(m.Session.OutsidePort)
+	buf.EncodeBytes(m.Session.ExtHostAddress[:], 4)
+	buf.EncodeUint16(m.Session.ExtHostPort)
+	buf.EncodeUint8(m.Session.Protocol)
+	buf.EncodeUint32(m.Session.VrfID)
+	buf.EncodeBool(m.Session.TCPEstablished)
+	buf.EncodeBool(m.IsStatic)
+	buf.EncodeUint32(m.IdleSeconds)
+	return buf.Bytes(), nil
+}
+func (m *Nat44EdHaSessionV2Details) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.ThreadIndex = buf.DecodeUint32()
+	m.SessionIndex = buf.DecodeUint32()
+	m.CreatedAt = buf.DecodeFloat64()
+	copy(m.Session.InsideIPAddress[:], buf.DecodeBytes(4))
+	m.Session.InsidePort = buf.DecodeUint16()
+	copy(m.Session.OutsideIPAddress[:], buf.DecodeBytes(4))
+	m.Session.OutsidePort = buf.DecodeUint16()
+	copy(m.Session.ExtHostAddress[:], buf.DecodeBytes(4))
+	m.Session.ExtHostPort = buf.DecodeUint16()
+	m.Session.Protocol = buf.DecodeUint8()
+	m.Session.VrfID = buf.DecodeUint32()
+	m.Session.TCPEstablished = buf.DecodeBool()
+	m.IsStatic = buf.DecodeBool()
+	m.IdleSeconds = buf.DecodeUint32()
+	return nil
+}
+
+// Dump the live TCP and UDP sessions of every worker a page at a
+//
+//	time, optionally only those created since a time, for session sync
+//	between HA nodes at scale (Gencore). Sessions are walked by worker, then
+//	by session index; continue from the last details' position plus one.
+//	Twice-NAT and expired sessions are not listed.
+//	- start_thread - the worker to start at
+//	- start_index - the session index to start at, in start_thread
+//	- max - the most sessions to list (0: all)
+//	- since - only sessions created at or after this unix time (0: all)
+//
+// Nat44EdHaSessionV2Dump defines message 'nat44_ed_ha_session_v2_dump'.
+type Nat44EdHaSessionV2Dump struct {
+	StartThread uint32  `binapi:"u32,name=start_thread" json:"start_thread,omitempty"`
+	StartIndex  uint32  `binapi:"u32,name=start_index" json:"start_index,omitempty"`
+	Max         uint32  `binapi:"u32,name=max" json:"max,omitempty"`
+	Since       float64 `binapi:"f64,name=since" json:"since,omitempty"`
+}
+
+func (m *Nat44EdHaSessionV2Dump) Reset()               { *m = Nat44EdHaSessionV2Dump{} }
+func (*Nat44EdHaSessionV2Dump) GetMessageName() string { return "nat44_ed_ha_session_v2_dump" }
+func (*Nat44EdHaSessionV2Dump) GetCrcString() string   { return "61abf0e7" }
+func (*Nat44EdHaSessionV2Dump) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *Nat44EdHaSessionV2Dump) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.StartThread
+	size += 4 // m.StartIndex
+	size += 4 // m.Max
+	size += 8 // m.Since
+	return size
+}
+func (m *Nat44EdHaSessionV2Dump) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint32(m.StartThread)
+	buf.EncodeUint32(m.StartIndex)
+	buf.EncodeUint32(m.Max)
+	buf.EncodeFloat64(m.Since)
+	return buf.Bytes(), nil
+}
+func (m *Nat44EdHaSessionV2Dump) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.StartThread = buf.DecodeUint32()
+	m.StartIndex = buf.DecodeUint32()
+	m.Max = buf.DecodeUint32()
+	m.Since = buf.DecodeFloat64()
 	return nil
 }
 
@@ -3924,6 +4065,8 @@ func file_nat44_ed_binapi_init() {
 	api.RegisterMessage((*Nat44EdHaSessionAddReply)(nil), "nat44_ed_ha_session_add_reply_73cbc40a")
 	api.RegisterMessage((*Nat44EdHaSessionDetails)(nil), "nat44_ed_ha_session_details_f8ec5b67")
 	api.RegisterMessage((*Nat44EdHaSessionDump)(nil), "nat44_ed_ha_session_dump_51077d14")
+	api.RegisterMessage((*Nat44EdHaSessionV2Details)(nil), "nat44_ed_ha_session_v2_details_93902532")
+	api.RegisterMessage((*Nat44EdHaSessionV2Dump)(nil), "nat44_ed_ha_session_v2_dump_61abf0e7")
 	api.RegisterMessage((*Nat44EdOutputInterfaceDetails)(nil), "nat44_ed_output_interface_details_0b45011c")
 	api.RegisterMessage((*Nat44EdOutputInterfaceGet)(nil), "nat44_ed_output_interface_get_f75ba505")
 	api.RegisterMessage((*Nat44EdOutputInterfaceGetReply)(nil), "nat44_ed_output_interface_get_reply_53b48f5d")
@@ -4008,6 +4151,8 @@ func AllMessages() []api.Message {
 		(*Nat44EdHaSessionAddReply)(nil),
 		(*Nat44EdHaSessionDetails)(nil),
 		(*Nat44EdHaSessionDump)(nil),
+		(*Nat44EdHaSessionV2Details)(nil),
+		(*Nat44EdHaSessionV2Dump)(nil),
 		(*Nat44EdOutputInterfaceDetails)(nil),
 		(*Nat44EdOutputInterfaceGet)(nil),
 		(*Nat44EdOutputInterfaceGetReply)(nil),

@@ -19,8 +19,9 @@ import (
 //
 // At scale (ADR-0180) each step sends the connections judged since the last one (the data
 // plane filters them), and one slice of a refresh pass that walks the whole table once every
-// SessionFull. NAT sessions have no such filter: the full NAT export is paced to a share of
-// the data plane's main thread.
+// SessionFull. NAT sessions are synced the same way (VPP patch 0021: new sessions by creation
+// time, a paced refresh pass). A data plane without that patch exports them whole, paced to a
+// share of its main thread.
 
 const (
 	dirSessions    = "sessions"
@@ -32,7 +33,8 @@ const (
 	sessionLookback = 10 * time.Second
 	// exportPage is the most connections one export call returns.
 	exportPage = 1000
-	// natBudget is the share of the data plane's main thread the NAT export may take.
+	// natBudget is the share of the data plane's main thread the whole NAT export may take (a
+	// data plane without paging, ErrNoNATPaging).
 	natBudget = 0.05
 )
 
@@ -62,10 +64,19 @@ type NATSession struct {
 	Remote      netip.AddrPort `json:"r"`
 	VRF         uint32         `json:"v,omitempty"`
 	Established bool           `json:"e,omitempty"`
+	// Created is when the active node's data plane created it (not sent).
+	Created time.Time `json:"-"`
 }
 
+// ErrNoNATPaging: the data plane exports its NAT sessions only whole (no VPP patch 0021).
+var ErrNoNATPaging = errors.New("the data plane cannot page its NAT sessions")
+
 // NATTable is the data plane's NAT session table (nil: NAT sessions are not synced).
+// ExportNATPage lists at most max sessions from position start on, of those created at or
+// after since (zero: any); next is where the next call goes on, 0 at the table's end. It
+// returns ErrNoNATPaging when the data plane cannot, and ExportNAT lists them all then.
 type NATTable interface {
+	ExportNATPage(ctx context.Context, start uint64, max int, since time.Time) (s []NATSession, next uint64, err error)
 	ExportNAT(ctx context.Context) ([]NATSession, error)
 	ImportNAT(ctx context.Context, s []NATSession) (ImportResult, error)
 }
@@ -94,17 +105,14 @@ type sessionSync struct {
 	// connections sent as new since, by ID, with when.
 	deltaAt time.Time
 	recent  map[uint64]time.Time
-	// The refresh pass: when it began, whether it is done, where it goes on and what it has
-	// sent; the last whole pass's size, and the connections new since it ended (the table holds
-	// at most both).
-	passStart time.Time
-	passDone  bool
-	cursor    uint32
-	passSent  int
-	lastPass  int
-	passNew   int
-	// NAT: the last full export's sessions (by hash), when it ran and how long it took, and
-	// when all were last sent.
+	pass    pacedPass
+	// NAT sessions, paged: as the connections, with recent by natKey and the state sent (a
+	// TCP session that becomes established is sent again).
+	natRecent map[uint64]natSent
+	natPass   pacedPass
+	// natWhole: the data plane cannot page (ErrNoNATPaging). The last whole export's sessions
+	// (by hash), when it ran and how long it took, and when all were last sent.
+	natWhole  bool
 	natPrev   map[uint64]struct{}
 	natAt     time.Time
 	natTook   time.Duration
@@ -113,6 +121,56 @@ type sessionSync struct {
 	// peerPacked: the peer's last ack said it reads packed messages.
 	peerPacked bool
 }
+
+// natSent is a NAT session sent as new: when, and whether it was established.
+type natSent struct {
+	at          time.Time
+	established bool
+}
+
+// pacedPass is a refresh pass that walks a table once every SessionFull, a slice a step
+// (ADR-0180): when it began, whether it is done, where it goes on and what it has sent; the
+// last whole pass's size, and the entries new since it ended (the table holds at most both).
+type pacedPass struct {
+	start  time.Time
+	done   bool
+	cursor uint64
+	sent   int
+	last   int
+	fresh  int
+}
+
+// whole records a pass sent at once.
+func (p *pacedPass) whole(now time.Time, n int) {
+	*p = pacedPass{start: now, done: true, last: n}
+}
+
+// slice starts a pass SessionFull after the last one began, and sizes this step's slice so the
+// pass ends in time even if every new entry is still there. ok is false between passes.
+func (p *pacedPass) slice(now time.Time, full, interval time.Duration) (chunk int, ok bool) {
+	if p.done && now.Sub(p.start) >= full {
+		*p = pacedPass{start: now, last: p.last, fresh: p.fresh}
+	}
+	if p.done {
+		return 0, false
+	}
+	steps := max(1, int(full/interval))
+	left := max(1, steps-int(now.Sub(p.start)/interval))
+	return max(1, (p.last+p.fresh-p.sent+left-1)/left), true
+}
+
+// advance records a slice of n entries; next 0 ends the pass.
+func (p *pacedPass) advance(n int, next uint64) (end bool) {
+	p.cursor, p.sent = next, p.sent+n
+	if next == 0 {
+		p.done, p.last, p.fresh = true, p.sent, 0
+		return true
+	}
+	return false
+}
+
+// known is how many entries the table holds at most.
+func (p *pacedPass) known() int { return p.last + p.fresh }
 
 type sessionPush struct {
 	From string `json:"from"`
@@ -201,7 +259,9 @@ func (n *Node) runSessions(ctx context.Context) {
 //     ends);
 //   - one slice of the refresh pass, which walks the whole table once every SessionFull: the
 //     standby moves the connections' ends, and those it no longer gets end there;
-//   - when the NAT export is due, the NAT sessions not sent before, or all every SessionFull.
+//   - the same for NAT sessions: those created since the last step, and a slice of their own
+//     refresh pass (a data plane that cannot page: when the whole export is due, the sessions
+//     not sent before, or all every SessionFull).
 func (n *Node) StepSessions(ctx context.Context) {
 	cfg, _ := n.o.Running()
 	if cfg == nil || cfg.HA.Mode != "active-passive" || n.o.HAState() != "active" {
@@ -236,7 +296,7 @@ func (n *Node) StepSessions(ctx context.Context) {
 					st.recent[x.ID] = now
 				}
 			}
-			st.passStart, st.passDone, st.cursor, st.passSent, st.lastPass, st.passNew = now, true, 0, 0, len(all), 0
+			st.pass.whole(now, len(all))
 			sent = len(all)
 		} else {
 			// New connections, by the data plane's filter, less those sent as new already.
@@ -252,48 +312,41 @@ func (n *Node) StepSessions(ctx context.Context) {
 					delta = append(delta, x)
 				}
 			}
-			st.passNew += len(delta)
+			st.pass.fresh += len(delta)
 			msgs = append(msgs, sessionMessages(n.o.DeviceID, false, false, delta, nil)...)
 			sent = len(delta)
-			// The refresh pass: one starts SessionFull after the last one began. Each step sends a
-			// slice sized so the pass ends in time even if every new connection is still there.
-			if st.passDone && now.Sub(st.passStart) >= n.o.SessionFull {
-				st.passStart, st.passDone, st.cursor, st.passSent = now, false, 0, 0
-			}
-			if !st.passDone {
-				steps := max(1, int(n.o.SessionFull/n.o.SessionInterval))
-				left := max(1, steps-int(now.Sub(st.passStart)/n.o.SessionInterval))
-				chunk := max(1, (st.lastPass+st.passNew-st.passSent+left-1)/left)
-				slice, next, err := n.exportSlice(ctx, st.cursor, chunk)
+			if chunk, ok := st.pass.slice(now, n.o.SessionFull, n.o.SessionInterval); ok {
+				slice, next, err := n.exportSlice(ctx, uint32(st.pass.cursor), chunk)
 				if err != nil {
 					n.sessionFail(err)
 					return
 				}
-				st.cursor = next
-				st.passSent += len(slice)
-				if next == 0 {
-					passEnd, st.passDone = true, true
-					st.lastPass, st.passNew = st.passSent, 0
-				}
+				passEnd = st.pass.advance(len(slice), uint64(next))
 				if len(slice) > 0 || passEnd {
 					msgs = append(msgs, sessionMessages(n.o.DeviceID, true, passEnd, slice, nil)...)
 				}
 				sent += len(slice)
 			}
 		}
-		known = st.lastPass + st.passNew
-		for id, at := range st.recent {
-			if now.Sub(at) > 2*sessionLookback+n.o.SessionInterval {
-				delete(st.recent, id)
-			}
-		}
+		known = st.pass.known()
+		expireRecent(st.recent, now, n.o.SessionInterval)
 		st.deltaAt = now
 	}
-	// NAT sessions: the whole export, paced so it takes at most natBudget of the time.
-	natDue := n.o.NAT != nil && (!st.started || now.Sub(st.natAt) >= min(n.o.SessionFull, max(n.o.SessionInterval, time.Duration(float64(st.natTook)/natBudget))))
 	var natSend []NATSession
 	var natErr error
-	if natDue {
+	natDue := n.o.NAT != nil
+	if natDue && !st.natWhole {
+		natSend, natErr = n.stepNATPaged(ctx, &st, now)
+		if errors.Is(natErr, ErrNoNATPaging) {
+			st.natWhole, natSend, natErr = true, nil, nil
+		}
+	}
+	// NAT sessions without paging: the whole export, paced so it takes at most natBudget of the
+	// time.
+	if st.natWhole {
+		natDue = !st.started || st.natAt.IsZero() || now.Sub(st.natAt) >= min(n.o.SessionFull, max(n.o.SessionInterval, time.Duration(float64(st.natTook)/natBudget)))
+	}
+	if st.natWhole && natDue {
 		t0 := time.Now()
 		nat, err := n.o.NAT.ExportNAT(ctx)
 		took := time.Since(t0)
@@ -357,6 +410,95 @@ func (n *Node) StepSessions(ctx context.Context) {
 	n.mu.Unlock()
 }
 
+// stepNATPaged picks the NAT sessions to send this step from a data plane that pages them:
+// all of them at the first step, else those created since the last step (less those sent as
+// new already) and a slice of the refresh pass. A failed export starts over at the next step.
+func (n *Node) stepNATPaged(ctx context.Context, st *sessionSync, now time.Time) ([]NATSession, error) {
+	if !st.started || st.natRecent == nil {
+		all, _, err := n.exportNAT(ctx, 0, 0, time.Time{})
+		if err != nil {
+			st.natRecent = nil
+			return nil, err
+		}
+		st.natRecent = map[uint64]natSent{}
+		for _, x := range all {
+			if now.Sub(x.Created) <= sessionLookback {
+				st.natRecent[natKey(x)] = natSent{now, x.Established}
+			}
+		}
+		st.natPass.whole(now, len(all))
+		st.natKnown, st.natAt = len(all), now
+		return all, nil
+	}
+	fresh, _, err := n.exportNAT(ctx, 0, 0, st.natAt.Add(-sessionLookback))
+	if err != nil {
+		st.natRecent = nil
+		return nil, err
+	}
+	var send []NATSession
+	for _, x := range fresh {
+		k := natKey(x)
+		was, ok := st.natRecent[k]
+		if ok && was.established == x.Established {
+			continue
+		}
+		if !ok {
+			st.natPass.fresh++
+			was.at = now
+		}
+		st.natRecent[k] = natSent{was.at, x.Established}
+		send = append(send, x)
+	}
+	if chunk, ok := st.natPass.slice(now, n.o.SessionFull, n.o.SessionInterval); ok {
+		slice, next, err := n.exportNAT(ctx, st.natPass.cursor, chunk, time.Time{})
+		if err != nil {
+			st.natRecent = nil
+			return nil, err
+		}
+		st.natPass.advance(len(slice), next)
+		send = append(send, slice...)
+	}
+	for k, x := range st.natRecent {
+		if now.Sub(x.at) > 2*sessionLookback+n.o.SessionInterval {
+			delete(st.natRecent, k)
+		}
+	}
+	st.natKnown, st.natAt = st.natPass.known(), now
+	return send, nil
+}
+
+// exportNAT lists NAT sessions created at or after since (zero: any) from position start on,
+// page by page: chunk of them (0: to the table's end). next is 0 at the table's end.
+func (n *Node) exportNAT(ctx context.Context, start uint64, chunk int, since time.Time) ([]NATSession, uint64, error) {
+	var out []NATSession
+	for chunk == 0 || len(out) < chunk {
+		want := exportPage
+		if chunk > 0 {
+			want = min(exportPage, chunk-len(out))
+		}
+		page, next, err := n.o.NAT.ExportNATPage(ctx, start, want, since)
+		if err != nil {
+			return nil, 0, err
+		}
+		out = append(out, page...)
+		if next == 0 {
+			return out, 0, nil
+		}
+		start = next
+	}
+	return out, start, nil
+}
+
+// expireRecent forgets connections sent as new longer ago than any later query for new ones
+// looks back.
+func expireRecent(m map[uint64]time.Time, now time.Time, interval time.Duration) {
+	for k, at := range m {
+		if now.Sub(at) > 2*sessionLookback+interval {
+			delete(m, k)
+		}
+	}
+}
+
 // exportAll lists the connections judged at or after since (zero: all), page by page.
 func (n *Node) exportAll(ctx context.Context, since time.Time) ([]Session, error) {
 	var out []Session
@@ -388,6 +530,12 @@ func (n *Node) exportSlice(ctx context.Context, start uint32, chunk int) ([]Sess
 		start = next
 	}
 	return out, start, nil
+}
+
+// natKey identifies a NAT session, whatever its state.
+func natKey(x NATSession) uint64 {
+	x.Established = false
+	return natHash(x)
 }
 
 // natHash identifies a NAT session, state included (a TCP session that changes state is sent

@@ -139,5 +139,25 @@ func TestLiveSessionSyncScale(t *testing.T) {
 			}
 			t.Logf("NAT export: %d in %s (%.2f µs each)", len(ns), took.Round(time.Millisecond), per(took, len(ns)))
 		}
+		// With paging (VPP patch 0021): a step's query for new NAT sessions, and a page of 1000.
+		for range 3 {
+			start = time.Now()
+			fresh, _, err := vpp.NATSyncPage(ctx, 0, 1000, time.Now().Add(-time.Second))
+			took = time.Since(start)
+			if err == ErrNoNATPaging {
+				t.Log("NAT paging not measured: no VPP patch 0021")
+				break
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			start = time.Now()
+			page, next, err := vpp.NATSyncPage(ctx, 0, 1000, time.Time{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Logf("new NAT sessions query: %d in %s; a page: %d (next %#x) in %s", len(fresh), took.Round(time.Microsecond),
+				len(page), next, time.Since(start).Round(time.Microsecond))
+		}
 	}
 }

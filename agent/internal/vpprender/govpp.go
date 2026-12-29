@@ -2320,6 +2320,8 @@ type NATSyncSession struct {
 	VRF                     uint32
 	Established, Static     bool
 	IdleSeconds             uint32
+	// Created is when the session was made (NATSyncPage only).
+	Created time.Time
 }
 
 // NATSyncSessions lists nat44-ed's live TCP and UDP sessions of every worker in one dump.
@@ -2347,6 +2349,51 @@ func (g *GoVPP) NATSyncSessions(ctx context.Context) ([]NATSyncSession, error) {
 			VRF:     d.VrfID, Established: d.TCPEstablished, Static: d.IsStatic, IdleSeconds: d.IdleSeconds})
 	}
 	return out, nil
+}
+
+// ErrNoNATPaging: the data plane's nat44-ed exports its HA sessions only whole (no VPP patch
+// 0021).
+var ErrNoNATPaging = errors.New("this data plane cannot page NAT sessions (needs VPP patch 0021)")
+
+// NATSyncPage lists at most max of nat44-ed's live TCP and UDP sessions created at or after since
+// (zero: any), from position start on (worker in the high 32 bits, session index in the low).
+// next is where the next call goes on, 0 at the table's end (ADR-0180, VPP patch 0021).
+func (g *GoVPP) NATSyncPage(ctx context.Context, start uint64, max int, since time.Time) (out []NATSyncSession, next uint64, err error) {
+	max = min(max, 1000)
+	req := &nat.Nat44EdHaSessionV2Dump{StartThread: uint32(start >> 32), StartIndex: uint32(start), Max: uint32(max)}
+	if !since.IsZero() {
+		req.Since = float64(since.UnixNano()) / 1e9
+	}
+	s, err := nat.NewServiceClient(g.conn).Nat44EdHaSessionV2Dump(ctx, req)
+	if isUnknownMsg(err) {
+		return nil, 0, ErrNoNATPaging
+	}
+	if err != nil {
+		return nil, 0, fmt.Errorf("nat44_ed_ha_session_v2_dump: %w", err)
+	}
+	ds, err := collect(s.Recv)
+	if isUnknownMsg(err) {
+		return nil, 0, ErrNoNATPaging
+	}
+	if err != nil {
+		return nil, 0, fmt.Errorf("nat44_ed_ha_session_v2_dump: %w", err)
+	}
+	out = make([]NATSyncSession, 0, len(ds))
+	for _, d := range ds {
+		x := d.Session
+		sec, frac := math.Modf(d.CreatedAt)
+		out = append(out, NATSyncSession{Proto: x.Protocol,
+			Inside:  netip.AddrPortFrom(netip.AddrFrom4(x.InsideIPAddress), x.InsidePort),
+			Outside: netip.AddrPortFrom(netip.AddrFrom4(x.OutsideIPAddress), x.OutsidePort),
+			Remote:  netip.AddrPortFrom(netip.AddrFrom4(x.ExtHostAddress), x.ExtHostPort),
+			VRF:     x.VrfID, Established: x.TCPEstablished, Static: d.IsStatic, IdleSeconds: d.IdleSeconds,
+			Created: time.Unix(int64(sec), int64(frac*1e9))})
+	}
+	if len(ds) == max && max > 0 {
+		last := ds[len(ds)-1]
+		next = (uint64(last.ThreadIndex)<<32 | uint64(last.SessionIndex)) + 1
+	}
+	return out, next, nil
 }
 
 // NATSyncImport creates the HA peer's NAT sessions, 1000 to a message. It counts the new ones,

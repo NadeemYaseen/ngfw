@@ -107,3 +107,33 @@ events, compact and binary, and keep bulk transfers for a peer that has just sta
   - a failover with a large table on hardware.
 - Follow-up DP-22: patch 0013 gets a creation stamp, `since` and paging, and NAT sessions are
   then synced like connections.
+
+## Addendum 2026-12-29: NAT sessions by page and creation time (DP-22)
+
+Decision 4 is replaced where the data plane carries VPP patch 0021:
+
+- **The export.** `nat44_ed_ha_session_v2_dump` lists at most `max` sessions from a worker and
+  session index on. It can also list only those created at or after a unix time.
+  - Each session carries its position and its creation time.
+  - nat44-ed sets `ha_last_refreshed` only when it allocates a session, so that field is the
+    creation time. The session struct does not change.
+  - The existing dump is unchanged, and the agent's cursor is the worker in the high 32 bits,
+    the index in the low.
+- **The sync.** NAT sessions now go like connections:
+  - each step, the sessions created since the last step minus the 10 s lookback, less those
+    already sent;
+  - a refresh pass of its own, paced over SessionFull, in pages of 1,000;
+  - everything at once at the first step and after a failed export.
+  - The sessions sent as new are remembered by their identity, with the state they were sent
+    in. A TCP session that becomes established within the lookback is sent again without being
+    counted twice.
+- **Fallback.** A data plane without patch 0021 does not know the message. The agent then
+  goes back to decision 4: the whole export, paced to 5 %. The bundle ships the agent and the
+  data plane together, so this covers only development data planes.
+- **Measured** on the dev VPP with the nat plugin built out of tree, on 154,022 NAT sessions:
+  - the query for new sessions takes 1.8 ms (about 12 ns a session);
+  - a page of 1,000 takes 0.9 ms;
+  - the whole dump took 84 ms.
+- **At 4 million NAT sessions**, by the same rates (unverified), each step costs about 50 ms
+  for the new sessions plus a slice of about 133,000 (about 120 ms), instead of 2.2 s every
+  30 s. New NAT'd connections are synced within a second at any table size.

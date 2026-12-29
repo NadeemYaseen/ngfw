@@ -1,0 +1,168 @@
+From a881ed3631b67b0d68ca7bd4c4978b28df2b4d8a Mon Sep 17 00:00:00 2001
+From: Gencore <dev@invalid>
+Date: Tue, 29 Dec 2026 02:10:00 +0000
+Subject: [PATCH] nat: page the nat44-ed HA session export, filtered by
+ creation time
+
+Type: feature
+
+nat44_ed_ha_session_dump lists every live session of every worker in
+one dump. On a large table that is a long walk on the main thread, and
+a management plane that syncs sessions to an HA peer every second has
+to read them all to find the new ones.
+
+nat44_ed_ha_session_v2_dump lists at most max sessions from a worker
+and session index on, optionally only those created at or after a
+unix time. Each details message carries its worker and session index,
+so the next page starts after the last one, and the session's creation
+time. nat44-ed sets a session's ha_last_refreshed only when it
+allocates the session, so that is the creation time. The API version
+is 5.7.0; existing messages are unchanged.
+
+Change-Id: I0000000000000000000000000000000000000021
+Signed-off-by: Gencore <dev@invalid>
+---
+ src/plugins/nat/nat44-ed/nat44_ed.api   | 42 ++++++++++++++-
+ src/plugins/nat/nat44-ed/nat44_ed_api.c | 69 +++++++++++++++++++++++++
+ 2 files changed, 110 insertions(+), 1 deletion(-)
+
+diff --git a/src/plugins/nat/nat44-ed/nat44_ed.api b/src/plugins/nat/nat44-ed/nat44_ed.api
+index fee89d7..9ae1aa0 100644
+--- a/src/plugins/nat/nat44-ed/nat44_ed.api
++++ b/src/plugins/nat/nat44-ed/nat44_ed.api
+@@ -13,7 +13,7 @@
+  * limitations under the License.
+  */
+ 
+-option version = "5.6.0";
++option version = "5.7.0";
+ import "vnet/ip/ip_types.api";
+ import "vnet/interface_types.api";
+ import "plugins/nat/lib/nat_types.api";
+@@ -1088,3 +1088,43 @@ define nat44_ed_ha_session_add_reply {
+   u32 refreshed;
+   u32 refused;
+ };
++
++/** \brief Dump the live TCP and UDP sessions of every worker a page at a
++    time, optionally only those created since a time, for session sync
++    between HA nodes at scale (Gencore). Sessions are walked by worker, then
++    by session index; continue from the last details' position plus one.
++    Twice-NAT and expired sessions are not listed.
++    @param client_index - opaque cookie to identify the sender
++    @param context - sender context, to match reply w/ request
++    @param start_thread - the worker to start at
++    @param start_index - the session index to start at, in start_thread
++    @param max - the most sessions to list (0: all)
++    @param since - only sessions created at or after this unix time (0: all)
++*/
++define nat44_ed_ha_session_v2_dump {
++  u32 client_index;
++  u32 context;
++  u32 start_thread;
++  u32 start_index;
++  u32 max;
++  f64 since;
++};
++
++/** \brief One session of nat44_ed_ha_session_v2_dump
++    @param context - sender context, to match reply w/ request
++    @param thread_index - the worker holding the session
++    @param session_index - the session's index in that worker
++    @param created_at - unix time the session was created
++    @param session - the session, as nat44_ed_ha_session_add takes it
++    @param is_static - made by a static mapping
++    @param idle_seconds - seconds since the session's last packet
++*/
++define nat44_ed_ha_session_v2_details {
++  u32 context;
++  u32 thread_index;
++  u32 session_index;
++  f64 created_at;
++  vl_api_nat44_ed_ha_session_t session;
++  bool is_static;
++  u32 idle_seconds;
++};
+diff --git a/src/plugins/nat/nat44-ed/nat44_ed_api.c b/src/plugins/nat/nat44-ed/nat44_ed_api.c
+index e0c0a3f..d21b507 100644
+--- a/src/plugins/nat/nat44-ed/nat44_ed_api.c
++++ b/src/plugins/nat/nat44-ed/nat44_ed_api.c
+@@ -1738,6 +1738,75 @@ vl_api_nat44_ed_ha_session_dump_t_handler (
+     }
+ }
+ 
++static void
++vl_api_nat44_ed_ha_session_v2_dump_t_handler (
++  vl_api_nat44_ed_ha_session_v2_dump_t *mp)
++{
++  snat_main_t *sm = &snat_main;
++  snat_main_per_thread_data_t *tsm;
++  vl_api_nat44_ed_ha_session_v2_details_t *rmp;
++  vl_api_registration_t *reg;
++  vlib_main_t *vm = vlib_get_main ();
++  f64 now = vlib_time_now (vm);
++  /* Session times are VPP's clock; since and created_at are unix time. */
++  f64 to_unix = unix_time_now () - now;
++  f64 since = clib_net_to_host_f64 (mp->since);
++  u32 thread = clib_net_to_host_u32 (mp->start_thread);
++  u32 index = clib_net_to_host_u32 (mp->start_index);
++  u32 max = clib_net_to_host_u32 (mp->max), n = 0;
++  snat_session_t *s;
++
++  reg = vl_api_client_index_to_registration (mp->client_index);
++  if (!reg || !sm->enabled)
++    return;
++
++  for (; thread < vec_len (sm->per_thread_data); thread++, index = 0)
++    {
++      tsm = vec_elt_at_index (sm->per_thread_data, thread);
++      for (; index < pool_len (tsm->sessions); index++)
++	{
++	  if (pool_is_free_index (tsm->sessions, index))
++	    continue;
++	  s = pool_elt_at_index (tsm->sessions, index);
++	  if (s->proto != IP_PROTOCOL_TCP && s->proto != IP_PROTOCOL_UDP)
++	    continue;
++	  if (nat44_ed_is_twice_nat_session (s) ||
++	      na44_ed_is_fwd_bypass_session (s))
++	    continue;
++	  if (now >= s->last_heard + (f64) nat44_session_get_timeout (sm, s))
++	    continue;
++	  /* nat44-ed sets ha_last_refreshed only when it allocates a session */
++	  if (since > 0 && s->ha_last_refreshed + to_unix < since)
++	    continue;
++	  if (max && n >= max)
++	    return;
++	  n++;
++	  rmp = vl_msg_api_alloc (sizeof (*rmp));
++	  clib_memset (rmp, 0, sizeof (*rmp));
++	  rmp->_vl_msg_id =
++	    ntohs (VL_API_NAT44_ED_HA_SESSION_V2_DETAILS + sm->msg_id_base);
++	  rmp->context = mp->context;
++	  rmp->thread_index = clib_host_to_net_u32 (thread);
++	  rmp->session_index = clib_host_to_net_u32 (index);
++	  rmp->created_at = clib_host_to_net_f64 (s->ha_last_refreshed + to_unix);
++	  clib_memcpy (rmp->session.inside_ip_address, &s->in2out.addr, 4);
++	  rmp->session.inside_port = s->in2out.port;
++	  clib_memcpy (rmp->session.outside_ip_address, &s->out2in.addr, 4);
++	  rmp->session.outside_port = s->out2in.port;
++	  clib_memcpy (rmp->session.ext_host_address, &s->ext_host_addr, 4);
++	  rmp->session.ext_host_port = s->ext_host_port;
++	  rmp->session.protocol = s->proto;
++	  rmp->session.vrf_id = clib_host_to_net_u32 (
++	    fib_table_get_table_id (s->in2out.fib_index, FIB_PROTOCOL_IP4));
++	  rmp->session.tcp_established =
++	    nat44_ed_tcp_is_established (s->tcp_state);
++	  rmp->is_static = nat44_ed_is_session_static (s);
++	  rmp->idle_seconds = clib_host_to_net_u32 ((u32) (now - s->last_heard));
++	  vl_api_send_msg (reg, (u8 *) rmp);
++	}
++    }
++}
++
+ static void
+ vl_api_nat44_ed_ha_session_add_t_handler (
+   vl_api_nat44_ed_ha_session_add_t *mp)
+-- 
+2.43.0
+

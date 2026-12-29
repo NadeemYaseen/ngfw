@@ -2028,6 +2028,27 @@ func (s natSessions) ExportNAT(ctx context.Context) ([]hasync.NATSession, error)
 	return out, nil
 }
 
+// ExportNATPage lists a page of the live TCP and UDP NAT sessions created at or after since.
+func (s natSessions) ExportNATPage(ctx context.Context, start uint64, max int, since time.Time) ([]hasync.NATSession, uint64, error) {
+	g := s.dp.current.Load()
+	if g == nil {
+		return nil, 0, errors.New("data plane not connected")
+	}
+	ss, next, err := g.NATSyncPage(ctx, start, max, since)
+	if errors.Is(err, vpprender.ErrNoNATPaging) {
+		return nil, 0, hasync.ErrNoNATPaging
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	out := make([]hasync.NATSession, 0, len(ss))
+	for _, x := range ss {
+		out = append(out, hasync.NATSession{Proto: x.Proto, Inside: x.Inside, Outside: x.Outside, Remote: x.Remote, VRF: x.VRF,
+			Established: x.Established, Created: x.Created})
+	}
+	return out, next, nil
+}
+
 // ImportNAT creates the peer's NAT sessions from this node's NAT configuration.
 func (s natSessions) ImportNAT(ctx context.Context, in []hasync.NATSession) (hasync.ImportResult, error) {
 	g := s.dp.current.Load()

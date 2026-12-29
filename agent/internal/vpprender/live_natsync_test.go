@@ -157,5 +157,64 @@ func TestLiveNATSync(t *testing.T) {
 	if n, _, refused, err := vpp.NATSyncImport(ctx, bad); err != nil || n != 1 || refused != 2 {
 		t.Errorf("ICMP, unknown VRF, UDP: %d imported, %d refused, %v; want 1, 2", n, refused, err)
 	}
+	// Paging (VPP patch 0021, DP-22): pages of one hold the same sessions as the whole export;
+	// the creation-time filter keeps the UDP session just imported and drops older ones.
+	before := time.Now().Add(-2 * time.Second)
+	if _, _, err := vpp.NATSyncPage(ctx, 0, 1, time.Time{}); err == ErrNoNATPaging {
+		t.Log("paging not checked: the data plane has no VPP patch 0021")
+	} else {
+		ss, err := vpp.NATSyncSessions(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		whole := map[key]bool{}
+		for _, x := range ss {
+			whole[key{x.Inside, x.Outside, x.Remote}] = true
+		}
+		paged := map[key]bool{}
+		for start, pages := uint64(0), 0; ; pages++ {
+			page, next, err := vpp.NATSyncPage(ctx, start, 1, time.Time{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(page) > 1 || pages > len(ss)+1 {
+				t.Fatalf("page of %d after %d pages", len(page), pages)
+			}
+			for _, x := range page {
+				paged[key{x.Inside, x.Outside, x.Remote}] = true
+			}
+			if next == 0 {
+				break
+			}
+			start = next
+		}
+		if len(paged) != len(whole) {
+			t.Errorf("paged %d sessions, whole %d", len(paged), len(whole))
+		}
+		for k := range whole {
+			if !paged[k] {
+				t.Errorf("%v not paged", k)
+			}
+		}
+		fresh, _, err := vpp.NATSyncPage(ctx, 0, 1000, before)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, x := range fresh {
+			if x.Inside == bad[2].Inside && x.Remote == bad[2].Remote {
+				found = true
+				if d := time.Since(x.Created); d < 0 || d > 10*time.Second {
+					t.Errorf("created %s, %s ago", x.Created, d)
+				}
+			}
+		}
+		if !found || len(fresh) >= len(ss) {
+			t.Errorf("created since %s: %d of %d, the new UDP session found %v", before.Format(time.TimeOnly), len(fresh), len(ss), found)
+		}
+		if late, _, err := vpp.NATSyncPage(ctx, 0, 1000, time.Now().Add(time.Hour)); err != nil || len(late) != 0 {
+			t.Errorf("created in an hour: %d, %v", len(late), err)
+		}
+	}
 	_ = vpp.CloseNATSession(ctx, protoUDP, bad[2].Inside, bad[2].Remote)
 }

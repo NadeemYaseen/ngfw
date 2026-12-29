@@ -26,6 +26,7 @@ type RPCService interface {
 	Nat44EdAddDelVrfTable(ctx context.Context, in *Nat44EdAddDelVrfTable) (*Nat44EdAddDelVrfTableReply, error)
 	Nat44EdHaSessionAdd(ctx context.Context, in *Nat44EdHaSessionAdd) (*Nat44EdHaSessionAddReply, error)
 	Nat44EdHaSessionDump(ctx context.Context, in *Nat44EdHaSessionDump) (RPCService_Nat44EdHaSessionDumpClient, error)
+	Nat44EdHaSessionV2Dump(ctx context.Context, in *Nat44EdHaSessionV2Dump) (RPCService_Nat44EdHaSessionV2DumpClient, error)
 	Nat44EdOutputInterfaceGet(ctx context.Context, in *Nat44EdOutputInterfaceGet) (RPCService_Nat44EdOutputInterfaceGetClient, error)
 	Nat44EdPluginEnableDisable(ctx context.Context, in *Nat44EdPluginEnableDisable) (*Nat44EdPluginEnableDisableReply, error)
 	Nat44EdSetFqOptions(ctx context.Context, in *Nat44EdSetFqOptions) (*Nat44EdSetFqOptionsReply, error)
@@ -235,6 +236,49 @@ func (c *serviceClient_Nat44EdHaSessionDumpClient) Recv() (*Nat44EdHaSessionDeta
 	}
 	switch m := msg.(type) {
 	case *Nat44EdHaSessionDetails:
+		return m, nil
+	case *memclnt.ControlPingReply:
+		err = c.Stream.Close()
+		if err != nil {
+			return nil, err
+		}
+		return nil, io.EOF
+	default:
+		return nil, fmt.Errorf("unexpected message: %T %v", m, m)
+	}
+}
+
+func (c *serviceClient) Nat44EdHaSessionV2Dump(ctx context.Context, in *Nat44EdHaSessionV2Dump) (RPCService_Nat44EdHaSessionV2DumpClient, error) {
+	stream, err := c.conn.NewStream(ctx)
+	if err != nil {
+		return nil, err
+	}
+	x := &serviceClient_Nat44EdHaSessionV2DumpClient{stream}
+	if err := x.Stream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err = x.Stream.SendMsg(&memclnt.ControlPing{}); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+type RPCService_Nat44EdHaSessionV2DumpClient interface {
+	Recv() (*Nat44EdHaSessionV2Details, error)
+	api.Stream
+}
+
+type serviceClient_Nat44EdHaSessionV2DumpClient struct {
+	api.Stream
+}
+
+func (c *serviceClient_Nat44EdHaSessionV2DumpClient) Recv() (*Nat44EdHaSessionV2Details, error) {
+	msg, err := c.Stream.RecvMsg()
+	if err != nil {
+		return nil, err
+	}
+	switch m := msg.(type) {
+	case *Nat44EdHaSessionV2Details:
 		return m, nil
 	case *memclnt.ControlPingReply:
 		err = c.Stream.Close()

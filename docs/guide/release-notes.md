@@ -17,9 +17,8 @@
   the data plane only for the connections that are new since the last second. It sends the
   refresh of all connections in slices over 30 s instead of all at once, and in a compact form
   about a quarter of the size. A pair with millions of connections no longer overloads the data
-  plane. With more than about 90,000 NAT sessions, they are synced less often (up to 30 s).
-  Measured on Gencore's development data plane, not yet on a pair with a large table
-  (unverified).
+  plane. NAT sessions are synced the same way (VPP patch 0021). Measured on Gencore's
+  development data plane, not yet on a pair with a large table (unverified).
 - **New: `gencore-agent nics` shows whether a machine's network cards can be data ports.** Run
   it from the bundle's `bin/` before installing: it lists each card, how the data plane will use
   it, and whether Gencore has tested it. A card without a DPDK driver now falls back to AF_XDP

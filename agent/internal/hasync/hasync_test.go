@@ -454,6 +454,35 @@ type fakeNAT struct {
 	export   []NATSession
 	err      error
 	imported map[NATSession]int
+	// paged: ExportNATPage works (VPP patch 0021); else it returns ErrNoNATPaging. pages counts
+	// its calls.
+	paged bool
+	pages int
+}
+
+// ExportNATPage pages export by position (next: the position after the page's last, once the
+// page is full), keeping those created at or after since.
+func (f *fakeNAT) ExportNATPage(_ context.Context, start uint64, max int, since time.Time) ([]NATSession, uint64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.paged {
+		return nil, 0, ErrNoNATPaging
+	}
+	if f.err != nil {
+		return nil, 0, f.err
+	}
+	f.pages++
+	var out []NATSession
+	for k := int(start); k < len(f.export); k++ {
+		if f.export[k].Created.Before(since) {
+			continue
+		}
+		if len(out) == max {
+			return out, uint64(k), nil
+		}
+		out = append(out, f.export[k])
+	}
+	return out, 0, nil
 }
 
 func (f *fakeNAT) ExportNAT(context.Context) ([]NATSession, error) {
@@ -477,9 +506,10 @@ func (f *fakeNAT) ImportNAT(_ context.Context, in []NATSession) (ImportResult, e
 	return r, nil
 }
 
-// ADR-0146: NAT sessions travel with the connections: new ones each step, all every
-// SessionFull; a peer without NAT sync refuses them and says so; an active node whose data
-// plane cannot export NAT sessions still syncs its connections.
+// ADR-0146: NAT sessions travel with the connections. A data plane that cannot page them
+// (ErrNoNATPaging) exports them whole: new ones each step, all every SessionFull; a peer
+// without NAT sync refuses them and says so; an active node whose data plane cannot export NAT
+// sessions still syncs its connections.
 func TestNATSessionSync(t *testing.T) {
 	addrs := map[string]string{}
 	var amu sync.Mutex
@@ -618,5 +648,118 @@ func TestPreemptHoldTimeout(t *testing.T) {
 	f.doc.HA.Mode = ""
 	if New(Options{Running: f.running, Sessions: &fakeTable{}}).HoldPreempt() {
 		t.Fatal("hold without HA")
+	}
+}
+
+// ADR-0180 addendum (DP-22): a data plane that pages NAT sessions gives the new ones by creation
+// time each step, and a refresh pass walks the whole table in slices over SessionFull.
+func TestNATSessionSyncPaged(t *testing.T) {
+	addrs := map[string]string{}
+	var amu sync.Mutex
+	listen := func(addr string) (net.Listener, error) {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err == nil {
+			amu.Lock()
+			addrs[addr] = l.Addr().String()
+			amu.Unlock()
+		}
+		return l, err
+	}
+	dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
+		amu.Lock()
+		real, ok := addrs[addr]
+		amu.Unlock()
+		if !ok {
+			return nil, errors.New("no route")
+		}
+		var d net.Dialer
+		return d.DialContext(ctx, network, real)
+	}
+	key := "a-long-pair-key-1234"
+	now := time.Unix(1_800_000_000, 0)
+	clock := func() time.Time { return now }
+	prim := &fakeNode{doc: nodeDoc(appconfig.HAPrimary, "10.9.0.2", "10.9.0.3"), secrets: map[string]string{"secret://ha-pair": key}}
+	sec := &fakeNode{doc: nodeDoc(appconfig.HASecondary, "10.9.0.3", "10.9.0.2"), secrets: map[string]string{"secret://ha-pair": key}}
+	na, nb := &fakeNAT{imported: map[NATSession]int{}, paged: true}, &fakeNAT{imported: map[NATSession]int{}, paged: true}
+	a := New(Options{Running: prim.running, Commit: prim.commit, Secret: prim.secret, SetSecret: prim.setSecret, DeviceID: "dev-a",
+		Listen: listen, Dial: dial, StateFile: filepath.Join(t.TempDir(), "sync.json"), Now: clock,
+		Sessions: &fakeTable{imported: map[Session]int{}}, NAT: na, HAState: func() string { return "active" }, SessionFull: 30 * time.Second})
+	b := New(Options{Running: sec.running, Commit: sec.commit, Secret: sec.secret, SetSecret: sec.setSecret, DeviceID: "dev-b",
+		Listen: listen, Dial: dial, StateFile: filepath.Join(t.TempDir(), "sync.json"), Now: clock,
+		Sessions: &fakeTable{imported: map[Session]int{}}, NAT: nb, HAState: func() string { return "standby" }, SessionFull: 30 * time.Second})
+	ctx := context.Background()
+	b.Step(ctx, false)
+	a.Step(ctx, false)
+	step := func() int {
+		now = now.Add(time.Second)
+		a.StepSessions(ctx)
+		st := a.SessionStatus()
+		if st.Error != "" || st.NAT == nil || st.NAT.Error != "" {
+			t.Fatalf("step %+v %+v", st, st.NAT)
+		}
+		return st.NAT.Sent
+	}
+	// 2500 old sessions (more than one export page) and one new.
+	sess := func(k int, created time.Time) NATSession {
+		return NATSession{Proto: 17, Inside: netip.AddrPortFrom(netip.AddrFrom4([4]byte{10, 0, byte(k >> 8), byte(k)}), 5000),
+			Outside: netip.AddrPortFrom(netip.MustParseAddr("203.0.113.1"), uint16(1024+k)), Remote: netip.MustParseAddrPort("198.51.100.7:53"),
+			Created: created}
+	}
+	for k := range 2500 {
+		na.export = append(na.export, sess(k, now.Add(-time.Hour)))
+	}
+	if n := step(); n != 2500 {
+		t.Fatalf("first step sent %d, want all 2500", n)
+	}
+	// New sessions only, by creation time; the old ones are not exported again between passes.
+	na.export = append(na.export, sess(3000, now.Add(time.Second)))
+	na.pages = 0
+	if n := step(); n != 1 {
+		t.Fatalf("delta sent %d", n)
+	}
+	if na.pages > 1 {
+		t.Fatalf("delta read %d pages: the new sessions fit in one", na.pages)
+	}
+	if n := step(); n != 0 {
+		t.Fatalf("again sent %d", n)
+	}
+	// A new TCP session that becomes established within the lookback is sent again.
+	tcp := NATSession{Proto: 6, Inside: netip.MustParseAddrPort("10.0.9.9:40000"), Outside: netip.MustParseAddrPort("203.0.113.1:9000"),
+		Remote: netip.MustParseAddrPort("198.51.100.7:443"), Created: now}
+	na.export = append(na.export, tcp)
+	if n := step(); n != 1 {
+		t.Fatalf("new TCP sent %d", n)
+	}
+	na.export[len(na.export)-1].Established = true
+	if n := step(); n != 1 {
+		t.Fatalf("established sent %d", n)
+	}
+	if st := a.SessionStatus(); st.NAT.Known != 2502 {
+		t.Fatalf("known %d", st.NAT.Known)
+	}
+	// The refresh pass: SessionFull after the first, every session once, in slices.
+	now = now.Add(30 * time.Second)
+	total, most := 0, 0
+	for range 30 {
+		n := step()
+		total += n
+		most = max(most, n)
+	}
+	if total != 2502 || most > 2502/30+30 {
+		t.Fatalf("pass sent %d, at most %d a step", total, most)
+	}
+	if st := b.SessionStatus(); st.NAT == nil || st.NAT.Received != 2500+1+1+1+2502 || st.NAT.Refused != 0 {
+		t.Fatalf("standby %+v", st.NAT)
+	}
+	// A failed export starts over: everything at once at the next step.
+	na.err = errors.New("dump failed")
+	now = now.Add(time.Second)
+	a.StepSessions(ctx)
+	if st := a.SessionStatus(); st.NAT.Error != "dump failed" {
+		t.Fatalf("error %+v", st.NAT)
+	}
+	na.err = nil
+	if n := step(); n != 2502 {
+		t.Fatalf("after a failure sent %d, want all", n)
 	}
 }
