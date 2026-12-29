@@ -1,0 +1,152 @@
+# ADR-0181: TLS inspection
+
+- Status: proposed (the proxy is built; the data path in §3 is confirmed by a spike on the dev
+  VPP before it is accepted)
+- Date: 2026-12-29
+- Deciders: Gencore (product owner), Nadeem Yaseen (contractor), Claude
+
+## Context
+
+The customer's list of 2026-12-09 asks for full-URL filtering and logging of HTTPS (DPI-10).
+
+- **What the appliance sees today:** web categories and domain feeds are enforced by the TLS
+  server name (SNI) and by DNS (ADR-0089, ADR-0094, ADR-0148). That is the name only: not the
+  path, not what a site serves under one name, and nothing at all when a client hides the name
+  (Encrypted Client Hello).
+- **What decryption takes:** seeing more needs a forward proxy that ends the client's TLS with a
+  certificate the client trusts. Clients must trust an appliance CA, so the owner of the
+  clients has to agree to it.
+- **What must not be decrypted:** banking, health and government sites, by law in many places
+  and by user expectation. Apps that pin their server's key break when decrypted.
+- **Product rules:**
+  - The owner set TLS inspection aside until the rest was built (2026-12-29: "plan it and start
+    its execution").
+  - Licence policy: nothing bought, GPL only as a separate process, no Python in product paths.
+  - SEC-08: a parser of untrusted input runs outside the agent, in a sandbox.
+
+## Decision
+
+### 1. Engine: our own proxy in Go
+
+- **What it is:** `agent/internal/tlsproxy`, run as `gencore-agent tlsproxy` in its own
+  sandboxed unit, as the captive portal is (ADR-0112).
+- **Libraries:** Go's standard TLS, X.509 and HTTP/1.1 and HTTP/2 libraries (BSD-3-Clause, the
+  Go toolchain). No new dependency.
+- **The ClientHello is read with Go's own TLS stack.** `PeekHello` starts a server handshake
+  whose `GetConfigForClient` records the hello and stops. The bytes read are replayed, so the
+  connection can still be passed through untouched. There is no hand-written TLS parser.
+  `FuzzPeekHello` covers the path.
+
+### 2. Decide before decrypting, verify before re-signing
+
+For each connection, before any decryption, the policy decides by client, server and SNI:
+
+- **Pass through (bypass):** the bytes are spliced to the server unchanged.
+  - By default for the categories that must not be decrypted: finance, health, government.
+  - For excluded domains and clients.
+  - For connections with an Encrypted Client Hello: the real name is hidden, so a certificate
+    for the outer name would fail.
+  - For a client's site after that client refused the proxy's certificate: an app that pins its
+    key, or a device without the CA. This holds for an hour, per client and name, so one device
+    without the CA does not turn inspection off for everyone.
+- **Block:** the handshake completes with a certificate for the name, and every request gets a
+  block page that says why. The user sees a reason, not a connection error.
+- **Decrypt:**
+  1. The proxy connects to the server first. It verifies the server's certificate against
+     Debian's CA list for the name the client asked for, with TLS 1.2 at least.
+  2. Only then does it mint a stand-in certificate. The stand-in has the same names (DNS and IP)
+     and is valid no longer than the server's own certificate and at most 7 days. It is signed
+     by the inspection CA.
+  3. A server certificate that fails verification gets the block page ("server certificate not
+     valid: …"). It is never re-signed, because that would hide an attack from the user.
+  - **Protocols:** HTTP/2 or HTTP/1.1, as the server negotiated. WebSocket upgrades pass
+    through.
+  - **Each request:** checked against the web policy (categories, domain feeds, and paths from
+    the URL rules). A blocked request gets a 403 with the block page. An allowed one is
+    forwarded and logged with the full URL, status and size. The request's Host decides, so
+    domain fronting is judged by the name actually requested.
+- **Not TLS on an inspected port:** passed through and logged. The firewall, IDS and DPI still
+  see it.
+
+### 3. Data path (to be confirmed by the spike)
+
+- **Steering.** gdpi pins inspected flows already (multi-WAN, ADR-0073), so the same flow table
+  and pinning send them on:
+  - the flows of rules with an inspection profile, TCP 443, are pinned into a proxy FIB table;
+  - that table's default route leads to a TAP whose host side is in a proxy namespace;
+  - there the kernel's TPROXY (nftables `tproxy`) delivers them to the proxy's transparent
+    socket. The socket's local address is the original server, which the proxy reads.
+- **The two legs.**
+  - **Proxy to client:** the replies leave from the server's address (IP_TRANSPARENT) and go
+    back through VPP to the client.
+  - **Proxy to server:** a new connection from the proxy's own address, through VPP like any
+    traffic of the appliance: firewall, NAT masquerade, flows, IDS.
+- **To check in the spike:**
+  - gfw v2's tenant for the client leg's replies;
+  - the IDS copy of the decrypted traffic (the plain requests are in the proxy's records, not
+    on the wire);
+  - throughput on the dev VPP.
+- **QUIC.** UDP 443 of inspected traffic is dropped, so browsers fall back to TCP. Otherwise
+  HTTP/3 would bypass inspection, as other vendors also note. The profile shows it.
+- **Failure.** When the proxy is not running, a profile either passes its traffic through
+  uninspected (fail-open, the default) or drops it (fail-closed).
+
+### 4. The inspection CA
+
+- **Where it comes from:** the appliance makes one (ECDSA P-256, five years, path length 0), or
+  the administrator imports an enterprise sub-CA with its key.
+- **Where its key lives:** sealed in the secret store (ADR-0124). Only the proxy's unit gets it,
+  at start, over the agent's socket.
+- **What clients get:** the certificate downloads from the UI and API. The guide shows how to
+  install it on Windows (Group Policy), macOS and iOS (profile), Android (user CA) and Firefox.
+- **What the proxy holds:** every stand-in certificate shares one key, made at the proxy's start
+  and never stored. Stand-ins are cached (4,096).
+
+### 5. Privacy and notice
+
+- **Off by default.** Turning it on asks the administrator to accept a notice: users must be
+  told, and local law may require their consent.
+- **Logging is separate:** decrypting does not imply keeping full URLs. Full-URL logs have their
+  own retention (TEL, ClickHouse migration 021).
+- **The default exceptions are listed in the profile** and can be extended, not silently
+  shrunk: removing one is a visible change in the audit log.
+
+## Alternatives considered
+
+- **Squid with ssl-bump:**
+  - GPL-2.0 as a separate process is allowed, and the engine is mature.
+  - Rejected:
+    - its configuration and its helper protocol become a second policy engine beside ours;
+    - C++ parsing of untrusted input is a larger attack surface than Go's libraries;
+    - its certificate generator (`security_file_certgen`) keeps a disk database of keys;
+    - its URL logging would need translation into our records anyway.
+- **mitmproxy:** Python (not allowed in product paths) and built as a developer tool.
+- **Envoy:** Apache-2.0, but it cannot mint certificates per server name without an external
+  service, and it adds a large C++ binary.
+- **Decryption in VPP:** a TLS stack in the data plane (VPP's TLS with OpenSSL engines) is meant
+  for VPP's own host stack, not for transparent interception of transit flows. It would put
+  certificate minting and HTTP parsing inside the forwarding process.
+- **Decrypting without verifying the server first** (mint for the SNI right away, as some
+  appliances do for speed): rejected. A bad certificate would be hidden from the user.
+
+## Consequences
+
+- **Built (2026-12-29):** the proxy core with its tests.
+  - Decrypt over HTTP/1.1 and HTTP/2 with the full URL logged, and a blocked request.
+  - Bypass by name, and a block by name with the block page.
+  - A server certificate not valid: block page, the server not reached.
+  - A pinned client passed through after it refuses.
+  - Non-TLS traffic passed through.
+  - Stand-in certificates: lifetime bounded by the server's, wildcards copied, cached.
+  - The CA round-trips through PEM, and a leaf is refused as a CA.
+  - `FuzzPeekHello`: 505,000 executions in 30 s, no failure.
+- **Left (DPI-10):**
+  - the data path of §3 and its spike;
+  - the agent's model: `security.tls_inspection` profiles on rules, CA management, the unit and
+    privd steps;
+  - the UI, the full-URL log table, the guide, and live tests on the dev VPP.
+- **Limits** (in the guide when it ships):
+  - sites that ask for a client certificate cannot be decrypted (bypass them);
+  - Encrypted Client Hello is passed through;
+  - throughput is bounded by the proxy's CPU (to be measured, unverified until then);
+  - HA nodes do not sync decrypted connections, so they reconnect after a failover.
