@@ -1,6 +1,22 @@
 # Gencore NGFW release notes
 
-## Next release (in preparation)
+## 0.0.3 (December 2026)
+
+The third release for your site. The update keeps your configuration, accounts and history.
+
+### Updating from 0.0.2
+
+Run the new bundle's installer with `--upgrade`, as section 10.5 of the guide shows. It reads
+the settings 0.0.2 saved, so the answers are not asked again. Traffic stops for about a minute.
+If the installer asks for a reboot, reboot when convenient. If 0.0.3 does not become ready, the
+installer puts 0.0.2 back by itself; `sudo gencore-rollback` does it later.
+
+The two changes made by hand to 0.0.2's installer at your site are part of this release; nothing
+needs patching. The update from such a hand-patched 0.0.2 was tested on a VMware-like virtual
+machine (VMXNET3 cards, a virtual IOMMU).
+
+This release is not signed yet: check the bundle against the SHA-256 checksum that comes with
+it before installing.
 
 ### What is new and fixed
 
@@ -678,9 +694,7 @@
 - **New: `gencore-agent set-password -clear admin`** removes the admin password from the
   console, so the next visit to the web UI asks for a new one.
 
-## The release after (in development)
-
-Built on master after the next release's content was frozen; it ships once it is lab-checked.
+### Also new in this release
 
 - **Tuning IDS alerts** (Threats): see the noisiest signatures and suppress a false positive
   everywhere or only for one host, straight from the alert (guide 8.2). Suppressions are listed
@@ -796,6 +810,19 @@ Built on master after the next release's content was frozen; it ships once it is
   ports run on Linux's own NIC driver through AF_XDP, at a lower packet rate and with an MTU of
   at most 1500. `PORT_DRIVER=dpdk` in the answers keeps the old behaviour. Machines with an
   IOMMU, such as your VMware VM, keep running as before.
+
+### Not yet verified
+
+- Everything in this release was tested on virtual machines (the fresh installation, the update
+  from 0.0.2 with its automatic rollback, the HA pair's failover, and each new feature with
+  traffic), not yet on physical network cards. The datasheet's speeds are not measured on
+  hardware.
+- High availability: failover and failback were tested with two virtual appliances; the sync
+  of large connection tables was measured on Gencore's development data plane only.
+- Cloud images (AWS, Google Cloud) were tested on local virtual machines, not on cloud
+  instances.
+
+See section 12 of the guide for the current limits.
 
 ## 0.0.2 (December 2026)
 
