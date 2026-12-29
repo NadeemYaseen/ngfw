@@ -25,6 +25,57 @@ type feedFlag []feedSource
 type feedSource struct {
 	name, url string
 	domain    bool // a domain feed (ADR-0148): feeds/domains/<name>.txt
+	// tor: url is CollecTor's exit-lists directory; the newest list in it is the feed (ENG-05).
+	tor bool
+}
+
+// collectorExitLists is where the Tor Project's CollecTor publishes TorDNSEL exit lists, one
+// full list an hour (CC0, licence register). The bulk list on check.torproject.org holds the
+// same addresses but states no licence, so it is not used.
+const collectorExitLists = "https://collector.torproject.org/recent/exit-lists/"
+
+// torExitsMaxAge: an exit list older than this is stale (CollecTor writes one an hour).
+const torExitsMaxAge = 6 * time.Hour
+
+// torExitsFlag collects --tor-exits name values.
+type torExitsFlag struct{ feeds *feedFlag }
+
+func (f torExitsFlag) String() string { return "" }
+
+func (f torExitsFlag) Set(v string) error {
+	if !feedNameRe.MatchString(v) {
+		return errors.New("--tor-exits takes a feed name (letters, digits, '.', '_', '-')")
+	}
+	*f.feeds = append(*f.feeds, feedSource{name: v, url: collectorExitLists, tor: true})
+	return nil
+}
+
+var exitListName = regexp.MustCompile(`href="(\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2})"`)
+
+// newestExitList finds the newest exit list in CollecTor's directory listing; a newest one
+// older than torExitsMaxAge is an error (CollecTor has stopped, the feed would go stale).
+func newestExitList(ctx context.Context, client *http.Client, dir string, now time.Time) (string, error) {
+	body, err := fetchFeed(ctx, client, dir)
+	if err != nil {
+		return "", err
+	}
+	newest := ""
+	for _, m := range exitListName.FindAllSubmatch(body, -1) {
+		if n := string(m[1]); n > newest {
+			newest = n
+		}
+	}
+	if newest == "" {
+		return "", errors.New("no exit list in the CollecTor directory")
+	}
+	at, err := time.Parse("2006-01-02-15-04-05", newest)
+	if err != nil {
+		return "", err
+	}
+	if now.Sub(at) > torExitsMaxAge {
+		return "", fmt.Errorf("the newest exit list is from %s, older than %s", at.Format(time.RFC3339), torExitsMaxAge)
+	}
+	return strings.TrimRight(dir, "/") + "/" + newest, nil
 }
 
 // domainFeedFlag collects --domain-feed name=https://... values.
@@ -62,7 +113,7 @@ func (f *feedFlag) Set(v string) error {
 // alerting.
 func refreshFeeds(ctx context.Context, repoDir string, feeds []feedSource, client *http.Client, now time.Time, resignBefore time.Duration, stdout io.Writer) error {
 	if len(feeds) == 0 {
-		return errors.New("name at least one --feed or --domain-feed name=https://url")
+		return errors.New("name at least one --feed or --domain-feed name=https://url, or --tor-exits name")
 	}
 	r, err := tufrepo.Open(repoDir)
 	if err != nil {
@@ -76,7 +127,15 @@ func refreshFeeds(ctx context.Context, repoDir string, feeds []feedSource, clien
 		if f.domain {
 			normalise, path, unit = fetchDomains, "feeds/domains/"+f.name+".txt", "domains"
 		}
-		nets, err := normalise(ctx, client, f.url)
+		url := f.url
+		if f.tor {
+			if url, err = newestExitList(ctx, client, f.url, now); err != nil {
+				failed = append(failed, fmt.Sprintf("%s: %v", f.name, err))
+				fmt.Fprintf(stdout, "%s: kept the last signed list (%v)\n", f.name, err)
+				continue
+			}
+		}
+		nets, err := normalise(ctx, client, url)
 		if err != nil {
 			failed = append(failed, fmt.Sprintf("%s: %v", f.name, err))
 			fmt.Fprintf(stdout, "%s: kept the last signed list (%v)\n", f.name, err)

@@ -70,6 +70,7 @@ Generate an SBOM (CycloneDX via `syft`, Apache-2.0) in CI for every image.
 | chrony | 4.x | GPL-2.0 | separate process | approved |
 | ET Open rules | daily | BSD (most), GPL-2.0 (some SIDs) | data, redistributed with headers intact | approved; checked on every install: the agent writes NOTICE with the GPL-2.0 SIDs and keeps the feed's licence files (IDS-07, done 2026-12-23) |
 | abuse.ch feeds (URLhaus, ThreatFox, SSLBL, Feodo, MalwareBazaar) | live | CC0-1.0 | data | approved |
+| Tor exit lists (Tor Metrics CollecTor, `recent/exit-lists`, TorDNSEL format) | hourly, fetched by `gencore-release feeds --tor-exits` (ENG-05) | CC0-1.0 ("Data on this site is freely available under a CC0 no copyright declaration", metrics.torproject.org, read 2026-12-29) | data: the exit addresses, signed as the feed `feeds/tor-exits.txt`. The bulk list on check.torproject.org holds the same addresses (1,344 of 1,344 on 2026-12-29) but states no licence, so it is not used. "Tor" is a trademark of The Tor Project: the product names the source, not as an endorsement | approved |
 | UT1 URL blacklists | live, fetched by the appliance (ADR-0089) | CC-BY-SA-4.0 | separate data files with attribution: the lists and the database built from them stay data, never code; the UI and API show the attribution | approved with constraint; in use (DPI-09) |
 | Spamhaus DROP/EDROP | live | **custom terms; commercial use needs confirmation** | — | **blocked until verified** |
 

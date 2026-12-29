@@ -26,11 +26,16 @@ const (
 	minBits6 = 16
 )
 
+// torDNSEL are the keywords of a TorDNSEL exit list ("@type tordnsel 1.0").
+var torDNSEL = map[string]bool{"@type": true, "Downloaded": true, "ExitNode": true, "Published": true, "LastStatus": true, "ExitAddress": true}
+
 // ErrEmpty: the list has lines, and none is an address or network (an HTML error page).
 var ErrEmpty = errors.New("the list has no address or network")
 
 // Parse reads a plain-text list: per line, the first field (split at whitespace, ',' or ';') is
-// an IPv4/IPv6 address or CIDR; comment lines (#, ;, //) and blank lines are skipped. It
+// an IPv4/IPv6 address or CIDR; comment lines (#, ;, //) and blank lines are skipped. It also
+// reads the Tor Project's TorDNSEL exit lists (CollecTor's exit-lists, CC0): the address of each
+// "ExitAddress <ip> <time>" line, the format's other lines skipped (ENG-05). It
 // refuses a list without a valid line, with more bad lines than good ones, with a network
 // shorter than /8 (IPv4) or /16 (IPv6), or with more than MaxNetworks entries. The result is
 // masked, sorted and merged (adjacent and contained networks folded).
@@ -46,6 +51,12 @@ func Parse(body []byte) ([]netip.Prefix, error) {
 		line := strings.TrimSpace(sc.Text())
 		if line == "" || line[0] == '#' || line[0] == ';' || strings.HasPrefix(line, "//") {
 			continue
+		}
+		if k, rest, ok := strings.Cut(line, " "); ok && torDNSEL[k] {
+			if k != "ExitAddress" {
+				continue
+			}
+			line = strings.TrimSpace(rest)
 		}
 		field := line
 		if i := strings.IndexAny(line, " \t,;"); i >= 0 {

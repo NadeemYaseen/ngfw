@@ -74,3 +74,26 @@ func TestParse(t *testing.T) {
 		t.Fatal("list over the size limit accepted")
 	}
 }
+
+// ENG-05: a TorDNSEL exit list (CollecTor's exit-lists) gives its exit addresses.
+func TestParseTorDNSEL(t *testing.T) {
+	body := []byte(`@type tordnsel 1.0
+Downloaded 2026-12-29 01:10:00
+ExitNode 64D74AAA74F30DC2CFB36343CE5D4451B9A4DBA8
+Published 2026-12-28 16:04:42
+LastStatus 2026-12-29 00:00:00
+ExitAddress 171.25.193.25 2026-12-29 00:16:16
+ExitNode 0DC16FEAA5A5E27A974009CBF7748BB6FAAE6DE1
+Published 2026-12-28 15:21:47
+LastStatus 2026-12-29 00:00:00
+ExitAddress 192.42.116.99 2026-12-29 00:20:01
+ExitAddress 192.42.116.98 2026-12-29 00:20:02
+`)
+	ps, err := Parse(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(Format(ps)); got != "171.25.193.25/32\n192.42.116.98/31\n" {
+		t.Fatalf("got %q", got)
+	}
+}

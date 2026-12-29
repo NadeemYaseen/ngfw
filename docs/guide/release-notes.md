@@ -8,6 +8,18 @@
   port to vfio-pci, which ConnectX cards cannot use with the data plane's driver. Their ports now
   stay on the kernel's `mlx5_core` driver, which the data plane's driver shares; they need no
   IOMMU. Not yet tested by Gencore on a ConnectX card.
+- **New: a threat feed of Tor exit addresses.** Name a threat feed `tor-exits` and leave its URL
+  empty: its list comes with Gencore's signed updates, from the Tor Project's exit lists (CC0),
+  refreshed hourly. Use it in a rule like any threat feed, for example to keep anonymised
+  connections away from a published server. Threat feeds also read Tor exit lists in TorDNSEL
+  format from a URL.
+- **New: the HA connection sync scales to large tables (ADR-0180).** The active node now asks
+  the data plane only for the connections that are new since the last second. It sends the
+  refresh of all connections in slices over 30 s instead of all at once, and in a compact form
+  about a quarter of the size. A pair with millions of connections no longer overloads the data
+  plane. With more than about 90,000 NAT sessions, they are synced less often (up to 30 s).
+  Measured on Gencore's development data plane, not yet on a pair with a large table
+  (unverified).
 - **New: `gencore-agent nics` shows whether a machine's network cards can be data ports.** Run
   it from the bundle's `bin/` before installing: it lists each card, how the data plane will use
   it, and whether Gencore has tested it. A card without a DPDK driver now falls back to AF_XDP

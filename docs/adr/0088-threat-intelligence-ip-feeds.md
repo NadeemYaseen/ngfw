@@ -114,3 +114,21 @@ Fixed in the agent's updater: classes of independent files (`tufrepo.PerFile`: f
 carries the URL category lists, ADR-0089) keep a version per target path. Every newer target is
 offered and installed, one after another, under an offer key that includes its version. An
 installer may decline targets the appliance does not need (`Wanter`).
+
+## Addendum 2026-12-29: Tor exit addresses
+
+- **Source:** the Tor Project's TorDNSEL exit lists on Tor Metrics CollecTor
+  (`recent/exit-lists/`).
+  - CollecTor publishes a full list each hour, under CC0.
+  - The bulk list on check.torproject.org has the same addresses but states no licence, so
+    it is not used.
+- **Format:** the shared parser (`pkg/feedlist`) reads TorDNSEL lists: the address of each
+  `ExitAddress` line, with the format's other lines skipped. Appliances and the publisher
+  therefore accept the same lists.
+- **Publishing:**
+  - The file names carry their time, so appliances have no stable URL to fetch.
+  - `gencore-release feeds --tor-exits tor-exits` takes the newest file from the directory
+    listing and signs its addresses as `feeds/tor-exits.txt`.
+  - It refuses a list older than 6 h, so a stopped CollecTor shows as a failed refresh, not
+    as a stale feed.
+- **On the appliance:** a feed named `tor-exits` without a URL.

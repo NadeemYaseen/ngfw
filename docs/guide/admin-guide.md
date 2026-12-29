@@ -1394,7 +1394,10 @@ Raise the limit only if a very large LAN uses the appliance's DNS resolver.
   current, such as botnet command-and-control servers. Feeds are set up in two steps:
   1. On the **Threat feeds** tab, add the feed. *Add threat feed* offers abuse.ch's botnet C2
      list (Feodo Tracker, free to use). Any `https://` list with one address or network per
-     line also works. The appliance fetches it hourly, or at the interval you set.
+     line also works, as does a Tor exit list in TorDNSEL format. The appliance fetches it
+     hourly, or at the interval you set. A feed without a URL gets its list from Gencore's
+     signed updates (Central or the update server): name it `tor-exits` for the addresses of
+     Tor exit relays, from the Tor Project's exit lists (CC0), refreshed hourly.
   2. Create an address object of type *Threat feed* that names the feed, and use it in a deny
      rule. A rule from **any** to the object stops infected machines reaching their
      controllers; a rule from the object to **any** keeps the listed addresses out.

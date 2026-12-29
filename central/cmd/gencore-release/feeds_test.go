@@ -132,3 +132,51 @@ func TestRefreshDomainFeeds(t *testing.T) {
 		t.Fatalf("empty list signed: %s", out.String())
 	}
 }
+
+// ENG-05: --tor-exits signs the exit addresses of the newest TorDNSEL list in CollecTor's
+// directory, and refuses a stale one.
+func TestRefreshTorExits(t *testing.T) {
+	pub, _, _ := ed25519.GenerateKey(rand.Reader)
+	online, err := metadata.KeyFromPublicKey(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := filepath.Join(t.TempDir(), "repo")
+	if _, err := tufrepo.Init(repo, tufrepo.InitOptions{Online: online}); err != nil {
+		t.Fatal(err)
+	}
+	list := func(addr string) string {
+		return "@type tordnsel 1.0\nDownloaded 2026-12-29 01:10:00\nExitNode 64D74AAA74F30DC2CFB36343CE5D4451B9A4DBA8\n" +
+			"Published 2026-12-28 16:04:42\nLastStatus 2026-12-29 00:00:00\nExitAddress " + addr + " 2026-12-29 00:16:16\n"
+	}
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/exit-lists/":
+			_, _ = w.Write([]byte(`<a href="?C=N;O=D">Name</a><a href="2026-12-29-00-10-00">2026-12-29-00-10-00</a>
+<a href="2026-12-29-01-10-00">2026-12-29-01-10-00</a><a href="2026-12-28-23-10-00">2026-12-28-23-10-00</a>`))
+		case "/exit-lists/2026-12-29-01-10-00":
+			_, _ = w.Write([]byte(list("171.25.193.25")))
+		default:
+			_, _ = w.Write([]byte(list("192.0.2.1")))
+		}
+	}))
+	defer srv.Close()
+	feeds := []feedSource{{name: "tor-exits", url: srv.URL + "/exit-lists/", tor: true}}
+	var out bytes.Buffer
+	now := time.Date(2026, 12, 29, 2, 0, 0, 0, time.UTC)
+	if err := refreshFeeds(context.Background(), repo, feeds, srv.Client(), now, 72*time.Hour, &out); err != nil {
+		t.Fatal(err, out.String())
+	}
+	if b, _ := os.ReadFile(filepath.Join(repo, "targets", "feeds", "tor-exits.txt")); string(b) != "171.25.193.25/32\n" {
+		t.Fatalf("signed %q", b)
+	}
+	out.Reset()
+	err = refreshFeeds(context.Background(), repo, feeds, srv.Client(), now.Add(7*time.Hour), 72*time.Hour, &out)
+	if err == nil || !strings.Contains(err.Error(), "older than") {
+		t.Fatalf("stale list: %v %s", err, out.String())
+	}
+	var ff feedFlag
+	if (torExitsFlag{&ff}).Set("bad name") == nil || (torExitsFlag{&ff}).Set("tor-exits") != nil || ff[0].url != collectorExitLists || !ff[0].tor {
+		t.Fatalf("--tor-exits %+v", ff)
+	}
+}
