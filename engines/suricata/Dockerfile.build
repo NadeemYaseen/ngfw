@@ -6,7 +6,7 @@
 FROM debian:trixie AS build
 ARG SURICATA_TARBALL
 ARG SURICATA_SHA256
-ARG GENCORE_REV=3
+ARG GENCORE_REV=4
 RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential autoconf automake libtool pkg-config rustc cargo cbindgen curl ca-certificates \
       libpcre2-dev libyaml-dev libjansson-dev libpcap-dev libcap-ng-dev libmagic-dev liblz4-dev zlib1g-dev \

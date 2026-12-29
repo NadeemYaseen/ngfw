@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"golang.org/x/crypto/argon2"
@@ -155,14 +156,15 @@ func verifyArgon2id(hash, password string) (bool, error) {
 }
 
 // dummyHash is verified when a login names an unknown user so that response time does not reveal
-// which user names exist. Parameters match DefaultArgon2.
-var dummyHash = func() string {
+// which user names exist. Parameters match DefaultArgon2. It is made on first use: hashing at
+// package init cost every process of the binary (privd, capd, setup) 64 MB and 70 ms at start.
+var dummyHash = sync.OnceValue(func() string {
 	h, err := HashPassword("gencore-timing-equalizer")
 	if err != nil {
 		panic(err)
 	}
 	return h
-}()
+})
 
 // BurnVerification spends the same CPU time as a real Argon2id verification.
-func BurnVerification(password string) { _, _ = VerifyPassword(dummyHash, password) }
+func BurnVerification(password string) { _, _ = VerifyPassword(dummyHash(), password) }

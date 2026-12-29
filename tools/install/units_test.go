@@ -255,3 +255,39 @@ func TestSuricataUnitHardening(t *testing.T) {
 		t.Error("MemoryDenyWriteExecute breaks PCRE2's JIT and Vectorscan")
 	}
 }
+
+// TestWritablePathsExistOrAreOptional: systemd sets a unit's mount namespace up before each
+// process, ExecStartPre= steps included, and a ReadWritePaths= entry that does not exist fails
+// the start. Paths created at runtime (by the unit's own ExecStartPre=, the agent or the
+// installer) must carry "-"; only paths every system has may go without (0.0.3's fresh install
+// failed on Suricata's MPM cache, which only an upgrade from 0.0.2 already had). A directory
+// the service must write should rather be its StateDirectory=, which systemd creates.
+func TestWritablePathsExistOrAreOptional(t *testing.T) {
+	always := map[string]bool{"/proc/sys/net": true}
+	units, _ := filepath.Glob("units/*.service")
+	units = append(units, "../../engines/suricata/gencore-suricata.service")
+	for _, u := range units {
+		for _, v := range unitKeys(t, u)["ReadWritePaths"] {
+			for _, p := range strings.Fields(v) {
+				if !strings.HasPrefix(p, "-") && !always[p] && !installerCreates(t, p) {
+					t.Errorf("%s: ReadWritePaths=%s may not exist when the unit starts: prefix it with \"-\"", u, p)
+				}
+			}
+		}
+	}
+}
+
+// installerCreates reports whether install.sh makes the directory before starting services.
+func installerCreates(t *testing.T, dir string) bool {
+	t.Helper()
+	b, err := os.ReadFile("install.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		if (strings.Contains(l, "install -d") || strings.Contains(l, "mkdir -p")) && strings.Contains(l, " "+dir) {
+			return true
+		}
+	}
+	return false
+}

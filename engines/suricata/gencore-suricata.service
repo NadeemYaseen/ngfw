@@ -44,7 +44,10 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 # Written: its MPM cache, the agent's alert spool (static-setup adds a drop-in for another
 # data_dir), DPDK's runtime directory; its RuntimeDirectory= and LogsDirectory= are writable.
-ReadWritePaths=/var/lib/gencore/suricata/cache -/var/lib/gencore-agent/eve-alerts -/run/dpdk
+# Every path carries "-": systemd sets the namespace up for the ExecStartPre= steps too, and a
+# missing path fails the unit before the step that creates it runs (a fresh install has no
+# cache yet). The main process's namespace is set up after those steps, with the paths present.
+ReadWritePaths=-/var/lib/gencore/suricata/cache -/var/lib/gencore-agent/eve-alerts -/run/dpdk
 ProtectHome=yes
 PrivateTmp=yes
 # memif regions are memfd and DPDK runs without hugepages (render.Suricata): no devices.
