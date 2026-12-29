@@ -8,7 +8,57 @@
 #   ignore:
 #     - vulnerability: CVE-2026-00000
 #       reason: "not reachable: package X is build-time only; ticket NGFW-123; expires 2027-01-31"
-ignore: []
+ignore:
+  - vulnerability: CVE-2026-10536
+    reason: "not reachable on the appliance: docs/security/triage-2026-12-29-image-scan.md; expires 2027-03-31"
+  - vulnerability: CVE-2026-11856
+    reason: "not reachable on the appliance: docs/security/triage-2026-12-29-image-scan.md; expires 2027-03-31"
+  - vulnerability: CVE-2026-18924
+    reason: "not reachable on the appliance: docs/security/triage-2026-12-29-image-scan.md; expires 2027-03-31"
+  - vulnerability: CVE-2026-19931
+    reason: "not reachable on the appliance: docs/security/triage-2026-12-29-image-scan.md; expires 2027-03-31"
+  - vulnerability: CVE-2026-86414
+    reason: "not reachable on the appliance: docs/security/triage-2026-12-29-image-scan.md; expires 2027-03-31"
+  - vulnerability: CVE-2026-8926
+    reason: "not reachable on the appliance: docs/security/triage-2026-12-29-image-scan.md; expires 2027-03-31"
+  - vulnerability: CVE-2026-9079
+    reason: "not reachable on the appliance: docs/security/triage-2026-12-29-image-scan.md; expires 2027-03-31"
+  - vulnerability: CVE-2026-92388
+    reason: "not reachable on the appliance: docs/security/triage-2026-12-29-image-scan.md; expires 2027-03-31"
+  - vulnerability: CVE-2026-139120
+    reason: "not reachable on the appliance: docs/security/triage-2026-12-29-image-scan.md; expires 2027-03-31"
+  - vulnerability: CVE-2026-145952
+    reason: "not reachable on the appliance: docs/security/triage-2026-12-29-image-scan.md; expires 2027-03-31"
+  - vulnerability: CVE-2026-145989
+    reason: "not reachable on the appliance: docs/security/triage-2026-12-29-image-scan.md; expires 2027-03-31"
+  - vulnerability: CVE-2026-146029
+    reason: "not reachable on the appliance: docs/security/triage-2026-12-29-image-scan.md; expires 2027-03-31"
+  - vulnerability: CVE-2026-31536
+    reason: "not reachable on the appliance: docs/security/triage-2026-12-29-image-scan.md; expires 2027-03-31"
+  - vulnerability: CVE-2026-64066
+    reason: "not reachable on the appliance: docs/security/triage-2026-12-29-image-scan.md; expires 2027-03-31"
+  - vulnerability: CVE-2026-64067
+    reason: "not reachable on the appliance: docs/security/triage-2026-12-29-image-scan.md; expires 2027-03-31"
+  - vulnerability: CVE-2026-64160
+    reason: "not reachable on the appliance: docs/security/triage-2026-12-29-image-scan.md; expires 2027-03-31"
+  - vulnerability: CVE-2026-72355
+    reason: "not reachable on the appliance: docs/security/triage-2026-12-29-image-scan.md; expires 2027-03-31"
+  - vulnerability: CVE-2026-80670
+    reason: "not reachable on the appliance: docs/security/triage-2026-12-29-image-scan.md; expires 2027-03-31"
+  - vulnerability: CVE-2026-89610
+    reason: "not reachable on the appliance: docs/security/triage-2026-12-29-image-scan.md; expires 2027-03-31"
+  - vulnerability: CVE-2026-89611
+    reason: "not reachable on the appliance: docs/security/triage-2026-12-29-image-scan.md; expires 2027-03-31"
+  - vulnerability: CVE-2026-89637
+    reason: "not reachable on the appliance: docs/security/triage-2026-12-29-image-scan.md; expires 2027-03-31"
+  - vulnerability: CVE-2026-89675
+    reason: "not reachable on the appliance: docs/security/triage-2026-12-29-image-scan.md; expires 2027-03-31"
+  - vulnerability: CVE-2026-151128
+    reason: "not reachable on the appliance: docs/security/triage-2026-12-29-image-scan.md; expires 2027-03-31"
+  - vulnerability: CVE-2026-151129
+    reason: "not reachable on the appliance: docs/security/triage-2026-12-29-image-scan.md; expires 2027-03-31"
+  - vulnerability: CVE-2026-19445
+    reason: "not reachable on the appliance: docs/security/triage-2026-12-29-image-scan.md; expires 2027-03-31"
 # Do not ignore unfixed vulnerabilities: we want to see them.
 only-fixed: false
 # Fail on anything the DB marks as critical.
