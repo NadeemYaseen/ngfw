@@ -234,8 +234,12 @@ Settled by industry practice unless the owner decides otherwise:
 
 ## 9. Next actions (2026-12-24)
 
-1. Release 0.0.3: the owner tags and delivers the candidate; before that, the upgrade from a
-   hand-patched 0.0.2 on a VMware-like VM (QA-04) and the release key ceremony (OPEN-Q23).
+1. Release 0.0.3 (owner, 2026-12-29: "tag it"): a new candidate from master, tagged once the
+   lab's fresh install, upgrade from the site's hand-patched 0.0.2 on a VMware-like VM (QA-04),
+   HA failover, smoke test and feature checks pass. Delivered unsigned, checked by SHA-256.
+   **Gates of the first shipment to an external customer**, deferred by the owner to the end
+   of development and testing (the current customer is Gencore's own tester): the release key
+   ceremony (OPEN-Q23, SEC-02), the licence signing key and the support contacts (OPEN-Q24).
 2. Lab and device runs of what is built (`12-remaining-work.md` §3): they close most "doing"
    tasks of M1 to M3.
 3. Management lane: the rest of M3 (UI-09/CEN-07 reports, TEL-09/TEL-10, SEC-05, SEC-07,

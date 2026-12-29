@@ -20,10 +20,6 @@ resolved, so the list has gaps.
 17. **Customer network**: where the appliance sits (replacing a router/firewall, or behind
     the ISP router); WAN type (static, DHCP, or PPPoE: the PPPoE client is built, DP-13); VLANs;
     servers to publish (port forwards); an existing DHCP server to keep or replace.
-23. **Release key ceremony** (ADR-0071, SEC-02): a Gencore key holder and a witness create the
-    offline release key with `docs/security/release-key-ceremony.md` (about 30 minutes, no
-    purchase: a live USB laptop and two USB drives). Until then bundles are unsigned and
-    customers check them only by SHA-256. Wanted before 0.0.3 is delivered.
 21. **Public update server** (ADR-0085): appliances without Central can fetch signed updates
     from a mirror. A public Gencore mirror needs:
     - hosting: any static HTTPS host, such as object storage with a CDN;
@@ -32,17 +28,24 @@ resolved, so the list has gaps.
 
     Until then, sites use their own Central's export or upload GencoreOS bundles by hand.
     Not needed for the current customer, whose appliance runs the software edition on VMware.
-24. **Licence signing key and support contacts** (ADR-0132, DOC-05). Two things only Gencore
-    can provide; neither needs a purchase:
-    - at the release key ceremony (Q23), the same key holder also runs
-      `go run ./tools/license keygen` on the offline laptop. The private key is kept with the
-      release key, and its public line goes into `pkg/license/keys.go`. Gencore then issues
-      the current customer's licence with `tools/license issue`. Until then no licence exists,
-      and appliances run unlicensed with nothing withheld;
-    - the support e-mail address, telephone number and business hours. They fill the
-      placeholders in `docs/plan/13-support-processes.md` §2.
 
 ## Resolved
+
+- 2026-12-29: Q23 release key ceremony and Q24 licence key and support contacts: **deferred
+  by the owner to the end of development and testing**, before the first shipment to an
+  external customer. The current customer is Gencore's own tester, so Gencore knows what it
+  receives. Until then releases are tagged and delivered unsigned, checked by SHA-256, and
+  appliances run unlicensed with nothing withheld. Both are gates of the first external
+  shipment (`docs/plan/11-delivery-plan.md`). What they need when that time comes:
+  - Q23: a Gencore key holder and a witness create the offline release key with
+    `docs/security/release-key-ceremony.md` (ADR-0071, SEC-02): about 30 minutes, no purchase,
+    a live USB laptop and two USB drives.
+  - Q24: at the same ceremony, `go run ./tools/license keygen` makes the licence signing key
+    (ADR-0132); its public line goes into `pkg/license/keys.go`, and `tools/license issue`
+    issues licences. Also the support e-mail, telephone and business hours for
+    `docs/plan/13-support-processes.md` §2 (DOC-05).
+- 2026-12-29: SEC-07 image scan triage of the same day
+  (`docs/security/triage-2026-12-29-image-scan.md`): approved by the owner as proposed.
 
 - 2026-12-28: Q11 cloud images: built now and supported from the next release, as FortiGate,
   Palo Alto and pfSense Plus ship cloud images from their main releases. One GencoreOS disk is

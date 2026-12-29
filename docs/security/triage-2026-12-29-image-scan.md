@@ -5,8 +5,8 @@
 - **Totals:** 63 critical findings, none with a fix in Debian, and 447 high, 4 of them with a
   fix (2,511 findings in all). The packages behind them are listed below.
 - **Assessed by:** Claude, under `vulnerability-management.md` §2.
-- **Decision:** the security owner's, reviewed with the open exceptions each quarter. Until
-  then the decisions below stand as proposed.
+- **Decision:** approved by the security owner (the product owner) on 2026-12-29, as proposed.
+  They are reviewed with the open exceptions each quarter.
 - **The exceptions** in `.grype.yaml` expire on 2027-03-31, the next quarterly review, so the
   scan reports the findings again then.
 
@@ -123,4 +123,4 @@ By what they need, with the network-facing ones looked at one by one:
    the high ones. The output matches the old Python's for the same answers, and both files are
    now validated as the agent will read them. Checked by unit tests; a lab fresh install comes
    with the next release candidate.
-5. **Security owner:** confirm or change these decisions at the quarterly review.
+5. **Security owner:** approved 2026-12-29; reviewed again at the quarterly review, by 2027-03-31.
