@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/gencore/ngfw/pkg/appconfig"
 )
@@ -164,5 +166,46 @@ func TestSetupClickHouseSchema(t *testing.T) {
 	_ = os.WriteFile(bad, []byte("CREATE broken;\n"), 0o600)
 	if rc := runSetupClickHouse([]string{"-url", srv.URL, bad}, os.Stderr); rc == 0 {
 		t.Fatal("a failed statement passed")
+	}
+}
+
+// TestSetupWaitsForTheAPI: the agent answers its health check before its API listens (0.0.3's
+// first lab run lost that race): applyInitial retries while the API cannot be reached, and
+// not after an answer.
+func TestSetupWaitsForTheAPI(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := l.Addr().String()
+	_ = l.Close() // nothing listens yet: connection refused
+	f := &fakeAgentAPI{kind: "seed"}
+	srv := httptest.NewUnstartedServer(f)
+	go func() {
+		time.Sleep(1500 * time.Millisecond)
+		l, err := net.Listen("tcp", addr)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		srv.Listener = l
+		srv.StartTLS()
+	}()
+	defer func() {
+		if srv.Listener != nil {
+			srv.Close()
+		}
+	}()
+	msg, err := applyInitial(context.Background(), "https://"+addr, "pa ss\"word", map[string]any{"schema_version": 1}, "m")
+	if err != nil || msg != "committed" {
+		t.Fatalf("%q %v", msg, err)
+	}
+	// Unreachable for longer than the wait: an error, in time.
+	was := apiWait
+	apiWait = time.Second
+	defer func() { apiWait = was }()
+	start := time.Now()
+	if _, err := applyInitial(context.Background(), "https://127.0.0.1:1", "x", nil, "m"); err == nil || time.Since(start) > 5*time.Second {
+		t.Fatalf("unreachable API: %v after %s", err, time.Since(start))
 	}
 }

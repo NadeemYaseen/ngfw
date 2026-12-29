@@ -339,6 +339,9 @@ func runSetupInitialConfig(args []string, stdout, stderr *os.File) int {
 // applyInitial logs in as admin and, if the running configuration is still the factory one
 // (seed or reset), puts doc as the candidate and commits it. The API is the agent's own on the
 // loopback interface, with its self-signed certificate, so only a loopback address is accepted.
+// apiWait bounds how long applyInitial waits for the agent's API to listen.
+var apiWait = 90 * time.Second
+
 func applyInitial(ctx context.Context, base, password string, doc map[string]any, message string) (string, error) {
 	u, err := url.Parse(base)
 	if err != nil || u.Scheme != "https" {
@@ -383,8 +386,19 @@ func applyInitial(ctx context.Context, base, password string, doc map[string]any
 	var login struct {
 		Token string `json:"token"`
 	}
-	if err := call(http.MethodPost, "/api/v1/auth/login", "", map[string]string{"username": "admin", "password": password}, &login); err != nil {
-		return "", fmt.Errorf("cannot log in to the agent API: %w", err)
+	// The agent answers its health check before its API listens: wait for the API, retrying
+	// only while it cannot be reached (an answer, such as a refused password, is final).
+	deadline := time.Now().Add(apiWait)
+	for {
+		err := call(http.MethodPost, "/api/v1/auth/login", "", map[string]string{"username": "admin", "password": password}, &login)
+		if err == nil {
+			break
+		}
+		var ue *url.Error
+		if !errors.As(err, &ue) || time.Now().After(deadline) || ctx.Err() != nil {
+			return "", fmt.Errorf("cannot log in to the agent API: %w", err)
+		}
+		time.Sleep(time.Second)
 	}
 	if login.Token == "" {
 		return "", errors.New("cannot log in to the agent API: no token")
