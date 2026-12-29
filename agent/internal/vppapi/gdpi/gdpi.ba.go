@@ -26,7 +26,7 @@ const _ = api.GoVppAPIPackageIsVersion2
 
 const (
 	APIFile    = "gdpi"
-	APIVersion = "0.17.0"
+	APIVersion = "0.18.0"
 	VersionCrc = 0x25023148
 )
 

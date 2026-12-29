@@ -4,7 +4,7 @@
  *
  * Copyright (c) 2026 Gencore. All rights reserved.
  */
-option version = "0.17.0";
+option version = "0.18.0";
 import "vnet/interface_types.api";
 import "vnet/ip/ip_types.api";
 import "vnet/ethernet/ethernet_types.api";
@@ -522,8 +522,9 @@ define gdpi_client_details
     @param table_id - the link's IPv4 table: a default route via its gateway; with up6, its
            IPv6 table of the same id too
     @param sw_if_index - its interface: connections that arrive there reply by it (~0 none)
-    @param weight - share of new connections within its tier, 1-1000
-    @param tier - the lowest tier with a healthy link carries the traffic, >= 1
+    @param weight - share of new connections within its tier, 1-1000 (unused at tier 0)
+    @param tier - the lowest tier with a healthy link carries the traffic, >= 1; 0: the link
+           is reached by policy routes only (the TLS inspection proxy, ADR-0181; API 0.18.0)
     @param up - healthy (the agent's checks)
     @param up6 - it carries IPv6: its IPv6 table holds a default route (IPv6 flows pick among
            such links only)

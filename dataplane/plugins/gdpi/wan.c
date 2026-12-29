@@ -12,6 +12,9 @@
  *     its 5-tuple. The choice depends on the connection and the links only, so a flow gdpi
  *     forgot after its idle timeout gets the same link again, and a link that fails or comes
  *     back moves only the flows that pick it.
+ *   - a link of tier 0 is reached by policy routes only, never by the weighted choice: the TLS
+ *     inspection proxy's table (ADR-0181), whose default route leads to the proxy's TAP. With
+ *     tier-0 links alone, flows that match no policy route stay unpinned.
  * Every packet of the pinned direction then gets sw_if_index[VLIB_TX] = the link's FIB index,
  * which ip4-lookup uses as the table to route in. IPv6 flows are pinned the same way, to the
  * links that carry IPv6 (up6: an IPv6 table of the same id with a default route, ADR-0171),
@@ -113,9 +116,9 @@ gdpi_wan_links_set (gdpi_main_t *gm, gdpi_wan_link_t *links, clib_error_t **err)
   for (u32 i = 0; i < n; i++)
     {
       gdpi_wan_link_t *l = links + i;
-      if (l->weight == 0 || l->weight > 1000 || l->tier == 0)
+      if ((l->tier && l->weight == 0) || l->weight > 1000)
 	{
-	  *err = clib_error_return (0, "link %u: weight 1-1000 and tier >= 1", i);
+	  *err = clib_error_return (0, "link %u: weight 1-1000 (tier 0, policy routes only: 0-1000)", i);
 	  return -1;
 	}
       l->fib_index = fib_table_find (FIB_PROTOCOL_IP4, l->table_id);
@@ -263,7 +266,7 @@ gdpi_wan_pick (gdpi_main_t *gm, gdpi_flow_t *f)
   for (u32 s = 0; s < GDPI_WAN_MAX_LINKS; s++)
     {
       gdpi_wan_link_t *l = gm->wan_links + s;
-      if (gdpi_wan_usable (l, f) && l->tier < best_tier)
+      if (l->tier && gdpi_wan_usable (l, f) && l->tier < best_tier) /* tier 0: policy routes only */
 	best_tier = l->tier;
     }
   if (best_tier == 0xff)
