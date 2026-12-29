@@ -1300,6 +1300,10 @@ gfw_v2_sfdp_ready (gfw_v2_main_t *vm2)
       base |= 1ULL << p[0];
     }
   vm2->sfdp_tcp_mask = base; /* both follow a TCP connection from its SYN */
+  /* The chain starts with the lifecycle only: it adds the TCP check to TCP sessions itself.
+   * The check parses every packet as TCP; on a UDP session it read payload bytes as flags and
+   * set the session's timer from them (a reply with a "FIN" ended the session at once). */
+  base &= ~(1ULL << hash_get_mem (sm->service_index_by_name, "sfdp-tcp-check")[0]);
   base |= SFDP_SERVICE_MASK (gfw_policy);
   vm2->chain[0] = base | SFDP_SERVICE_MASK (gfw_continue_ip4);
   vm2->chain[1] = base | SFDP_SERVICE_MASK (gfw_continue_ip6);

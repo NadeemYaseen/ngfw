@@ -720,6 +720,43 @@ func TestLiveGfwV2ALG(t *testing.T) {
 // The second is played with a held connection whose session is removed from SFDP, as a node
 // that had no export lacks it; the control removes it without an import and the connection
 // breaks.
+// A UDP session keeps its zone's UDP timeout whatever its payload (FW-08): SFDP's TCP check
+// once ran on every session and read UDP payload bytes as TCP flags. The probe's answer ("from
+// 10.0.1.2:…") has 0x31 where the flags would be, FIN among them, and ended the session at once.
+func TestLiveGfwV2UDPTimeout(t *testing.T) {
+	ctx, vpp, probe := conformanceHosts(t, true)
+	r := New(Options{Ports: map[string]Port{"eth1": {Host: "veth-a"}, "eth2": {Host: "veth-b"}}, Dataplane: func() (Dataplane, error) { return vpp, nil }})
+	p := &policy.Policy{SchemaVersion: 1,
+		Zones:    []policy.Zone{{Name: "lan", Interfaces: []string{"eth1"}}, {Name: "wan", Interfaces: []string{"eth2"}}},
+		Rules:    []policy.Rule{{ID: "out", Name: "lan out", Enabled: true, From: []string{"lan"}, To: []string{"wan"}, Action: policy.ActionAllow}},
+		Defaults: policy.Defaults{InterZoneAction: policy.ActionDeny}}
+	c := conformanceConfig(p)
+	c.Security.FirewallEngine = appconfig.FirewallEngineV2
+	if err := r.Apply(ctx, &appconfig.Config{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Apply(context.Background(), &appconfig.Config{}, nil) })
+	if err := r.Apply(ctx, c, nil); err != nil {
+		t.Fatal(err)
+	}
+	out := probe("h1", "udp", "10.0.2.2:6000")
+	if !strings.HasPrefix(out, "ok from 10.0.1.2:") {
+		t.Fatalf("udp: %s", out)
+	}
+	sport, _ := strconv.Atoi(out[strings.LastIndex(out, ":")+1:])
+	time.Sleep(3 * time.Second)
+	ss, err := vpp.GfwV2Sessions(ctx, 1<<16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range ss {
+		if x.Proto == protoUDP && x.SrcPort == uint16(sport) && x.DstPort == 6000 {
+			return
+		}
+	}
+	t.Fatalf("the UDP session from port %d ended within 3 s (UDP timeout %d s)", sport, policy.DefaultUDP)
+}
+
 func TestLiveGfwV2Import(t *testing.T) {
 	ctx, vpp, probe := conformanceHosts(t, true)
 	r := New(Options{Ports: map[string]Port{"eth1": {Host: "veth-a"}, "eth2": {Host: "veth-b"}}, Dataplane: func() (Dataplane, error) { return vpp, nil }})

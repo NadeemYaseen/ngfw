@@ -277,3 +277,23 @@ visibility, so `dlsym` cannot see a function another plugin did not export. The 
 `__clib_export`. The plugin build (`Dockerfile.plugins`) checks with `nm -D` that every symbol
 resolved this way is exported, so a hidden one fails the build instead of degrading silently.
 The test passes on a dev VPP with the rebuilt plugins.
+
+## Addendum 2026-12-29: the TCP check only on TCP sessions
+
+Decision §1's chain changes. A tenant's chain is now `sfdp-l4-lifecycle`, `gfw-policy`,
+`gfw-continue-ip4|6`, without `sfdp-tcp-check`.
+
+- **The defect:** `sfdp-tcp-check` parses every packet it sees as TCP. On a UDP session it read
+  payload bytes as TCP flags (byte 5 of the payload is where the flags would be) and set the
+  session's timer from them. A "FIN" or "RST" there set a 0 s timeout and ended the session at
+  once; other values gave the embryonic or the TCP timeout.
+  - So whether a UDP session kept its zone's UDP timeout depended on its payload.
+  - A UDP flow that sends often hid it: each packet started its timer again.
+  - A quiet one lost its session, and its next packet was judged as a new connection. The
+    reply direction was then out of state.
+  - Found by the session-sync scale test (AGT-11), where one-datagram flows vanished within
+    a second. `TestLiveGfwV2UDPTimeout` now checks it.
+- **The fix follows SFDP's own design.** `sfdp-l4-lifecycle` adds the TCP check to a session
+  when it sees the session is TCP, on the first packet and on both directions' chains. The
+  chain's base therefore leaves it out. TCP sessions are tracked as before: the conformance
+  suite's TCP cases pass on v2 and v2-shadow.
