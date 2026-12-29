@@ -43,13 +43,21 @@ function page(title, body, rel = '') {
 <title>${esc(title)} · Gencore NGFW ${esc(version)}</title><style>${style}</style></head><body>
 <header><b>Gencore NGFW</b><span class="v">${esc(version)}</span><nav>
 <a href="${rel}index.html">Contents</a><a href="${rel}admin-guide.html">Administrator guide</a><a href="${rel}release-notes.html">Release notes</a>
-<a href="${rel}features.html">Features</a><a href="${rel}api/agent.html">Appliance API</a><a href="${rel}api/central.html">Central API</a>
+<a href="${rel}features.html">Features</a><a href="${rel}hardware-compatibility.html">Hardware</a><a href="${rel}api/agent.html">Appliance API</a><a href="${rel}api/central.html">Central API</a>
 <a href="${rel}../index.html">All versions</a></nav></header><main>${body}</main></body></html>`
 }
+
+// The guide's pages on the site: a link to one of them (page.md) becomes a link to its HTML.
+const sitePages = new Set(['admin-guide', 'release-notes', 'features', 'hardware-compatibility'])
 
 // Markdown pages. Images are copied beside the page; headings get anchors.
 function markdown(file) {
   const r = new marked.Renderer()
+  r.link = function (token) {
+    const m = /^([\w-]+)\.md(#.*)?$/.exec(token.href)
+    if (m && sitePages.has(m[1])) token = { ...token, href: `${m[1]}.html${m[2] ?? ''}` }
+    return marked.Renderer.prototype.link.call(this, token)
+  }
   r.heading = function ({ tokens, depth }) {
     const text = this.parser.parseInline(tokens)
     return `<h${depth} id="${slug(text)}">${text}</h${depth}>\n`
@@ -168,6 +176,7 @@ for (const [md, html, title] of [
   ['admin-guide.md', 'admin-guide.html', 'Administrator guide'],
   ['release-notes.md', 'release-notes.html', 'Release notes'],
   ['features.md', 'features.html', 'Features'],
+  ['hardware-compatibility.md', 'hardware-compatibility.html', 'Hardware compatibility'],
 ])
   fs.writeFileSync(path.join(dir, html), page(title, markdown(path.join(guideDir, md))))
 for (const [json, html, title] of [
@@ -186,6 +195,7 @@ fs.writeFileSync(
 <li><a href="admin-guide.html">Administrator guide</a>: install, configure, track connections, operate.</li>
 <li><a href="release-notes.html">Release notes</a>: what each release contains and what is not verified.</li>
 <li><a href="features.html">Features</a>: what the product does, since which release, and its limits.</li>
+<li><a href="hardware-compatibility.html">Hardware compatibility</a>: network cards, validated systems and how hardware is qualified.</li>
 <li><a href="api/agent.html">Appliance API reference</a> (<a href="api/agent.v1.json">OpenAPI</a>): the REST API of each appliance.</li>
 <li><a href="api/central.html">Central API reference</a> (<a href="api/central.v1.json">OpenAPI</a>): the REST API of Gencore Central.</li>
 </ul>`,

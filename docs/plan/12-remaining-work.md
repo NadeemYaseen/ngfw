@@ -14,8 +14,8 @@ rather than edit it by hand next time.
 
 ## 1. Summary
 
-On 2026-12-29 the task table has **166 tasks: 121 done, 31 doing, 13 todo, 1 blocked**
-(LAB-01; QA-03 and DOC-03 finished 2026-12-28; OS-07 and AGT-11 done, DP-10 doing and DP-22
+On 2026-12-29 the task table has **166 tasks: 122 done, 30 doing, 13 todo, 1 blocked**
+(LAB-01; QA-03 and DOC-03 finished 2026-12-28; OS-07, AGT-11 and DOC-01 done, DP-10 doing and DP-22
 added on 2026-12-29; recounted from the status column). The group table below is from the last regeneration (93 done, 53 doing) and has not
 been redistributed since. Each task
 is placed in the milestone where `11-delivery-plan.md` names it. Tasks the plan does not name
