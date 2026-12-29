@@ -312,6 +312,13 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 			return fmt.Errorf("nat44-ed is not enabled")
 		}
 		st.NAT.Logging = op.On
+	case OpAddTLSTap:
+		if st.TLS.Tap {
+			return fmt.Errorf("tls tap exists")
+		}
+		st.TLS.Tap = true
+	case OpDelTLSTap:
+		st.TLS = TLSSteer{}
 	case OpAddExport:
 		if st.Flows.Enabled {
 			return fmt.Errorf("flow export exists")
@@ -528,7 +535,7 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 			return fmt.Errorf("set wan links: %d links", len(op.WAN.Links))
 		}
 		for t, l := range op.WAN.Links {
-			if _, ok := st.Interfaces[l.Interface]; !ok {
+			if _, ok := st.Interfaces[l.Interface]; !ok && (l.Interface != "" || l.Tier != 0) {
 				return fmt.Errorf("set wan links: interface %s missing", l.Interface)
 			}
 			if _, ok := st.Tables[t]; !ok {

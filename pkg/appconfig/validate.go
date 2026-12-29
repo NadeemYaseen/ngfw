@@ -662,6 +662,9 @@ func (v *validator) collectVRFs() {
 		if r.TableID >= WANTableBase && r.TableID <= WANTableBase+0xffff {
 			v.err(p+"/table_id", "net.vrf_table_reserved", "table_ids %d..%d are the multi-WAN links' tables", WANTableBase, WANTableBase+0xffff)
 		}
+		if r.TableID >= ReservedTableBase {
+			v.err(p+"/table_id", "net.vrf_table_reserved", "table_ids from %d are the appliance's own (flow export, TLS inspection)", uint32(ReservedTableBase))
+		}
 		if j, dup := tables[r.TableID]; dup {
 			v.err(p+"/table_id", "net.vrf_table_duplicate", "table_id %d already used by VRF at index %d", r.TableID, j)
 		}
@@ -1040,6 +1043,8 @@ func (v *validator) multiWAN() {
 	links := v.c.Network.MultiWAN.Links
 	if len(links) > MaxWANLinks {
 		v.err(ptr("network", "multi_wan", "links", MaxWANLinks), "net.wan_count", "at most %d links", MaxWANLinks)
+	} else if v.c.Security.TLSInspection.Enabled && len(links) == MaxWANLinks {
+		v.err(ptr("network", "multi_wan", "links", MaxWANLinks-1), "net.wan_count", "at most %d links with TLS inspection, whose proxy takes one of the data plane's %d", MaxWANLinks-1, MaxWANLinks)
 	}
 	names, ifaces, prefixes6 := map[string]int{}, map[string]int{}, map[netip.Prefix]int{}
 	lan6, lan6Err := netip.Prefix{}, false
@@ -2157,6 +2162,7 @@ func (v *validator) security() {
 			}
 		}
 	}
+	v.tlsInspection()
 	if n := len(v.c.Security.Suppressions); n > MaxSuppressions {
 		v.err(ptr("security", "suppressions"), "sec.suppressions_max", "at most %d suppressions (%d defined)", MaxSuppressions, n)
 	}
@@ -3144,5 +3150,44 @@ func (v *validator) reportCategories() {
 	}
 	if len(all) > policy.MaxWebCategories {
 		v.err(ptr("security", "url_categories", "report"), "sec.urlcat_report_max", "app objects and reporting name %d web categories together; at most %d can be used", len(all), policy.MaxWebCategories)
+	}
+}
+
+// tlsInspection checks security.tls_inspection (DPI-10, ADR-0181).
+func (v *validator) tlsInspection() {
+	t := v.c.Security.TLSInspection
+	p := ptr("security", "tls_inspection")
+	prefixes := func(field string, list []string) {
+		for i, c := range list {
+			if _, err := netip.ParsePrefix(c); err != nil {
+				if _, err2 := netip.ParseAddr(c); err2 != nil {
+					v.err(fmt.Sprintf("%s/%s/%d", p, field, i), "sec.tls_address", "%q is not an address or network (CIDR)", c)
+				}
+			}
+		}
+	}
+	prefixes("sources", t.Sources)
+	prefixes("exclude_clients", t.ExcludeClients)
+	for i, d := range t.BypassDomains {
+		if !validFQDN(strings.TrimSuffix(strings.ToLower(d), ".")) {
+			v.err(fmt.Sprintf("%s/bypass_domains/%d", p, i), "sec.tls_domain", "%q is not a domain name", d)
+		}
+	}
+	for i, c := range t.BypassCategories {
+		if !reBypassApp.MatchString(c) || strings.ContainsAny(c, ",:") {
+			v.err(fmt.Sprintf("%s/bypass_categories/%d", p, i), "sec.tls_category", "%q is not a category name", c)
+		}
+	}
+	if !t.Enabled {
+		return
+	}
+	if !t.NoticeAccepted {
+		v.err(p+"/notice_accepted", "sec.tls_notice", "TLS inspection decrypts users' HTTPS: accept the notice (users must be told, and local law may require their consent)")
+	}
+	if len(t.Sources) == 0 {
+		v.err(p+"/sources", "sec.tls_sources", "list the clients whose HTTPS is decrypted")
+	}
+	if v.c.Security.DPI.Disabled {
+		v.err(p, "sec.tls_no_dpi", "TLS inspection steers connections with DPI (security.dpi), which is disabled")
 	}
 }

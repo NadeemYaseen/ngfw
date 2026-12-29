@@ -42,7 +42,9 @@ The customer's list of 2026-12-09 asks for full-URL filtering and logging of HTT
 For each connection, before any decryption, the policy decides by client, server and SNI:
 
 - **Pass through (bypass):** the bytes are spliced to the server unchanged.
-  - By default for the categories that must not be decrypted: finance, health, government.
+  - By default for the categories that must not be decrypted: UT1's `bank` and `financial`.
+    UT1 has no health or government category, so those sites go in the bypass domains, or in a
+    domain feed used as a category (ADR-0148). The guide says so where the setting is.
   - For excluded domains and clients.
   - For connections with an Encrypted Client Hello: the real name is hidden, so a certificate
     for the outer name would fail.
@@ -70,19 +72,33 @@ For each connection, before any decryption, the policy decides by client, server
 
 ### 3. Data path (to be confirmed by the spike)
 
-- **Steering.** gdpi pins inspected flows already (multi-WAN, ADR-0073), so the same flow table
-  and pinning send them on:
-  - the flows of rules with an inspection profile, TCP 443, are pinned into a proxy FIB table;
-  - that table's default route leads to a TAP whose host side is in a proxy namespace;
-  - there the kernel's TPROXY (nftables `tproxy`) delivers them to the proxy's transparent
-    socket. The socket's local address is the original server, which the proxy reads.
-- **The two legs.**
-  - **Proxy to client:** the replies leave from the server's address (IP_TRANSPARENT) and go
-    back through VPP to the client.
-  - **Proxy to server:** a new connection from the proxy's own address, through VPP like any
-    traffic of the appliance: firewall, NAT masquerade, flows, IDS.
+- **Steering in VPP.** gdpi pins flows per connection already (multi-WAN, ADR-0073). A link of
+  **tier 0** (gdpi API 0.18.0) is reached by policy routes only, never by the weighted choice:
+  - the proxy's link is table `tls-inspection`, whose default route leads to the proxy's TAP;
+  - the policy routes' ACL starts with an entry for the proxy's own addresses that pins
+    nothing, then the inspected sources' TCP 443 to the proxy's link (no fallback when the
+    profile fails closed), then the operator's policy routes;
+  - only flows bound for the main table's default route are pinned, so traffic to the LANs and
+    VPNs is never inspected;
+  - without multi-WAN, the proxy's link is gdpi's only link; flows matching no route stay
+    unpinned.
+- **The TAP.** It is created like the flow-export link. The VPP side is in the main table
+  (169.254.45.1/30) and the host side is `gc-tls` (169.254.45.2/30) in the data-plane
+  namespace, where the proxy runs.
+- **In the namespace:**
+  - **Interception:** nftables `tproxy` on `gc-tls` (TCP) to the proxy's port, with mark A. An
+    `ip rule` for mark A looks up a table holding `local 0.0.0.0/0 dev lo`.
+  - **Client leg:** the proxy listens with IP_TRANSPARENT, so each connection's local address
+    is the original server, which the proxy reads. It answers from that address. Its accepted
+    sockets carry SO_MARK B, and an `ip rule` for mark B routes by a table whose default route
+    is via 169.254.45.1 on `gc-tls`. Replies therefore go back through the TAP, and the firewall
+    sees both directions of the client's connection.
+  - **Server leg:** the proxy's own connections follow the namespace's routes, as the resolver's
+    and the portal's do. They use the WAN's address, through linux-cp.
+  - **Namespace filter:** dpfilter (ADR-0068) accepts TCP to the proxy's port from `gc-tls`
+    only.
 - **To check in the spike:**
-  - gfw v2's tenant for the client leg's replies;
+  - gfw v2's view of the client leg (both directions, the TAP as an interface of no zone);
   - the IDS copy of the decrypted traffic (the plain requests are in the proxy's records, not
     on the wire);
   - throughput on the dev VPP.
@@ -140,6 +156,7 @@ For each connection, before any decryption, the policy decides by client, server
   - Stand-in certificates: lifetime bounded by the server's, wildcards copied, cached.
   - The CA round-trips through PEM, and a leaf is refused as a CA.
   - `FuzzPeekHello`: 505,000 executions in 30 s, no failure.
+- **Built (2026-12-29):** gdpi's tier-0 links (§3), unit-built, not yet run live.
 - **Left (DPI-10):**
   - the data path of §3 and its spike;
   - the agent's model: `security.tls_inspection` profiles on rules, CA management, the unit and

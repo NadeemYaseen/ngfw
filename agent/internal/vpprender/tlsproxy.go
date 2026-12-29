@@ -1,0 +1,112 @@
+package vpprender
+
+// TLS inspection steering (DPI-10, ADR-0181 §3): the proxy's TAP, whose host end gc-tls sits in
+// the dataplane netns where the proxy runs; the proxy's table, whose default route leads to it;
+// and gdpi's tier-0 link with the policy routes that pin the inspected clients' TCP 443 to that
+// table.
+
+import (
+	"net/netip"
+	"slices"
+
+	"github.com/gencore/ngfw/pkg/appconfig"
+)
+
+const (
+	TLSTag    = TagPrefix + "tls"
+	TLSHostIf = "gc-tls"
+	// TLSTable is the proxy's table: its default route is via the proxy's end of the TAP.
+	TLSTable = uint32(appconfig.ReservedTableBase + 1)
+	tlsTapID = 4085
+)
+
+var (
+	// TLSVPPAddr is VPP's end of the proxy's TAP (main table), TLSHostAddr the proxy's.
+	TLSVPPAddr  = netip.MustParsePrefix("169.254.45.1/30")
+	TLSHostAddr = netip.MustParsePrefix("169.254.45.2/30")
+)
+
+// TLSSteer is what the data plane needs of TLS inspection: compile output, and read back as
+// the TAP's presence only.
+type TLSSteer struct {
+	// Tap: the proxy's TAP exists (wanted while inspection is enabled).
+	Tap bool
+	// Up: the proxy is running (the agent's check). A link that is down passes the inspected
+	// connections on (fail-open) or drops them (FailClosed), as gdpi does for any policy route.
+	Up bool
+	// Sources and Exclude are the inspected clients and the ones never inspected; FailClosed
+	// drops their HTTPS while the proxy is down. Compile output, not read back.
+	Sources, Exclude []netip.Prefix
+	FailClosed       bool
+	// QUIC: the clients' UDP 443 is not steered (security.tls_inspection.allow_quic). By default
+	// it is, and the namespace's filter answers it with port unreachable, so browsers fall back
+	// to TCP at once.
+	QUIC bool
+}
+
+// compileTLSSteer completes the state for security.tls_inspection: the TAP, the table and its
+// default route, and gdpi's tier-0 link. up reports the proxy's health (nil: up).
+func compileTLSSteer(cfg *appconfig.Config, st *State, up func() bool) {
+	t := cfg.Security.TLSInspection
+	if !t.Enabled || cfg.Security.DPI.Disabled {
+		return
+	}
+	s := TLSSteer{Tap: true, Up: up == nil || up(), FailClosed: t.FailClosed, QUIC: t.AllowQUIC}
+	for _, c := range t.Sources {
+		if p, ok := parsePrefixOrAddr(c); ok && p.Addr().Is4() {
+			s.Sources = append(s.Sources, p)
+		}
+	}
+	for _, c := range t.ExcludeClients {
+		if p, ok := parsePrefixOrAddr(c); ok && p.Addr().Is4() {
+			s.Exclude = append(s.Exclude, p)
+		}
+	}
+	if len(s.Sources) == 0 {
+		return
+	}
+	st.TLS = s
+	st.Tables[TLSTable] = "tls-inspection"
+	def := RouteKey{Table: TLSTable, Prefix: netip.PrefixFrom(netip.IPv4Unspecified(), 0), NextHop: TLSHostAddr.Addr(), ViaMain: true}
+	st.Routes[def] = Route{RouteKey: def, Preference: 1, Weight: 1}
+	// No WAN.Meta: the proxy is not an Internet link (no health probes, not listed as one).
+	st.WAN.Links[TLSTable] = WANLink{Tier: 0, Up: s.Up}
+}
+
+func parsePrefixOrAddr(s string) (netip.Prefix, bool) {
+	if p, err := netip.ParsePrefix(s); err == nil {
+		return p.Masked(), true
+	}
+	if a, err := netip.ParseAddr(s); err == nil {
+		return netip.PrefixFrom(a, a.BitLen()), true
+	}
+	return netip.Prefix{}, false
+}
+
+// tlsRouteRules are the first entries of the policy routes' ACL: the proxy's own address and
+// the excluded clients pin nothing; the inspected clients' TCP 443 goes to the proxy's table
+// (and their UDP 443, QUIC, unless allowed: the proxy's namespace refuses it, ADR-0181 §3).
+func tlsRouteRules(st *State) ([]ACLRule, []WANRoute) {
+	s := st.TLS
+	if !s.Tap || len(s.Sources) == 0 {
+		return nil, nil
+	}
+	https := []service{{protoTCP, AnyPort, PortRange{443, 443}}}
+	if !s.QUIC {
+		https = append(https, service{protoUDP, AnyPort, PortRange{443, 443}})
+	}
+	anyV4 := []netip.Prefix{netip.PrefixFrom(netip.IPv4Unspecified(), 0)}
+	var rules []ACLRule
+	var routes []WANRoute
+	none := append([]netip.Prefix{TLSHostAddr.Masked()}, s.Exclude...)
+	rules = emit(rules, ACLPermit, none, anyV4, https)
+	for range rules {
+		routes = append(routes, WANRoute{Table: NoTable})
+	}
+	n := len(rules)
+	rules = emit(rules, ACLPermit, slices.Clone(s.Sources), anyV4, https)
+	for range len(rules) - n {
+		routes = append(routes, WANRoute{Table: TLSTable, NoFallback: s.FailClosed})
+	}
+	return rules, routes
+}

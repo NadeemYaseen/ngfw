@@ -363,6 +363,9 @@ type State struct {
 	// gdpi plugin predates multi-WAN.
 	WAN   WAN
 	NoWAN bool
+	// TLS is the TLS inspection proxy's steering (DPI-10, ADR-0181): its TAP (read back), its
+	// table and gdpi link (in Tables, Routes and WAN).
+	TLS TLSSteer
 	// NPT are the NPTv6 bindings (ADR-0171) by interface: the LANs' prefix translated into a
 	// multi-WAN link's. NoNPT is read back: VPP has no npt66 plugin (or one without patch 0017's
 	// dump), and IPv6 uses only the links that need no translation.
@@ -780,6 +783,7 @@ func (s *State) Clone() *State {
 		c.V6Dynamic[k] = slices.Clone(v)
 	}
 	c.WAN, c.NoWAN = s.WAN.clone(), s.NoWAN
+	c.TLS = TLSSteer{Tap: s.TLS.Tap, Up: s.TLS.Up, Sources: slices.Clone(s.TLS.Sources), Exclude: slices.Clone(s.TLS.Exclude), FailClosed: s.TLS.FailClosed, QUIC: s.TLS.QUIC}
 	c.LLDP, c.LLDPName, c.NoLLDP = maps.Clone(s.LLDP), s.LLDPName, s.NoLLDP
 	c.ACLTimeouts, c.NoACLTimeouts = s.ACLTimeouts, s.NoACLTimeouts
 	if s.VRRP != nil {

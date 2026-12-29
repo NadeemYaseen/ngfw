@@ -95,10 +95,13 @@ type GoVPP struct {
 	acls      map[string]uint32 // owned ACL tag → acl_index, refreshed by Dump
 	exportIdx interface_types.InterfaceIndex
 	hasExport bool
-	idsIdx    interface_types.InterfaceIndex
-	hasIDS    bool
-	zeekIdx   interface_types.InterfaceIndex
-	hasZeek   bool
+	// The TLS inspection proxy's TAP (ADR-0181).
+	hasTLS  bool
+	tlsIdx  interface_types.InterfaceIndex
+	idsIdx  interface_types.InterfaceIndex
+	hasIDS  bool
+	zeekIdx interface_types.InterfaceIndex
+	hasZeek bool
 	// idsGSO and zeekGSO: the mirror TAP carries GSO super-frames (IDS-11). An agent before
 	// that made TAPs without GSO, which VPP drops super-frames on; they are recreated.
 	idsGSO, zeekGSO bool
@@ -285,7 +288,7 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 	}
 	index, names := map[string]interface_types.InterfaceIndex{}, map[interface_types.InterfaceIndex]string{}
 	g.hasExport, g.hasIDS, g.hasIPS, g.ipsMemif, g.hasPPPoE, g.hasPPPoESrv = false, false, [2]bool{}, [2]bool{}, false, false
-	g.hasZeek = false
+	g.hasZeek, g.hasTLS = false, false
 	for _, d := range all {
 		if c, ok := parsePPPoETag(d.Tag); ok {
 			g.pppoeIdx, g.hasPPPoE, st.PPPoE = d.SwIfIndex, true, &c
@@ -297,6 +300,11 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 		}
 		if d.Tag == ExportTag {
 			g.exportIdx, g.hasExport = d.SwIfIndex, true
+			continue
+		}
+		if d.Tag == TLSTag {
+			g.tlsIdx, g.hasTLS = d.SwIfIndex, true
+			st.TLS.Tap = true
 			continue
 		}
 		if d.Tag == IDSTag {
@@ -985,6 +993,10 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 			return fmt.Errorf("dhcp relay %s: %w", r, err)
 		}
 		return nil
+	case OpAddTLSTap:
+		return g.addTLSTap(ctx)
+	case OpDelTLSTap:
+		return g.delTLSTap(ctx)
 	case OpAddExport:
 		return g.addExport(ctx)
 	case OpDelExport:
@@ -2571,9 +2583,12 @@ func (g *GoVPP) wanExec(ctx context.Context, op Op) error {
 		req := &gdpi.GdpiWanLinksSet{}
 		for _, t := range slices.Sorted(maps.Keys(op.WAN.Links)) {
 			l := op.WAN.Links[t]
-			sw, err := g.idx(l.Interface)
-			if err != nil {
-				return err
+			sw := interface_types.InterfaceIndex(^uint32(0)) // no interface (the TLS proxy's link)
+			if l.Interface != "" {
+				var err error
+				if sw, err = g.idx(l.Interface); err != nil {
+					return err
+				}
 			}
 			req.Links = append(req.Links, gdpi.GdpiWanLink{TableID: t, SwIfIndex: sw, Weight: l.Weight, Tier: l.Tier, Up: l.Up, Up6: l.Up6})
 		}
@@ -4093,5 +4108,40 @@ func (g *GoVPP) dumpACLTimeouts(ctx context.Context, st *State) error {
 		return fmt.Errorf("acl_plugin_session_timeouts_get: %w", err)
 	}
 	st.ACLTimeouts = [3]uint32{r.UDPIdle, r.TCPIdle, r.TCPTransient}
+	return nil
+}
+
+// addTLSTap creates the TLS inspection proxy's TAP (ADR-0181 §3): its host end gc-tls, with the
+// proxy's address, in the dataplane netns; VPP's end in the main table, so replies reach the
+// clients by the main table's routes.
+func (g *GoVPP) addTLSTap(ctx context.Context) error {
+	if g.hasTLS {
+		return nil
+	}
+	h := TLSHostAddr
+	r, err := tapv2.NewServiceClient(g.conn).TapCreateV3(ctx, &tapv2.TapCreateV3{ID: tlsTapID, UseRandomMac: true, NumRxQueues: 1, NumTxQueues: 1,
+		TxRingSz: 1024, RxRingSz: 1024, HostNamespaceSet: true, HostNamespace: g.Netns, HostIfNameSet: true, HostIfName: TLSHostIf,
+		HostIP4PrefixSet: true, HostIP4Prefix: ip_types.IP4AddressWithPrefix{Address: h.Addr().As4(), Len: uint8(h.Bits())}, Tag: TLSTag})
+	if err != nil {
+		return fmt.Errorf("tls tap: %w", err)
+	}
+	g.tlsIdx, g.hasTLS = r.SwIfIndex, true
+	ic := interfaces.NewServiceClient(g.conn)
+	if _, err := ic.SwInterfaceAddDelAddress(ctx, &interfaces.SwInterfaceAddDelAddress{SwIfIndex: r.SwIfIndex, IsAdd: true,
+		Prefix: ip_types.AddressWithPrefix(toPrefix(TLSVPPAddr))}); err != nil {
+		return err
+	}
+	_, err = ic.SwInterfaceSetFlags(ctx, &interfaces.SwInterfaceSetFlags{SwIfIndex: r.SwIfIndex, Flags: interface_types.IF_STATUS_API_FLAG_ADMIN_UP})
+	return err
+}
+
+func (g *GoVPP) delTLSTap(ctx context.Context) error {
+	if !g.hasTLS {
+		return nil
+	}
+	if _, err := tapv2.NewServiceClient(g.conn).TapDeleteV2(ctx, &tapv2.TapDeleteV2{SwIfIndex: g.tlsIdx}); err != nil {
+		return err
+	}
+	g.hasTLS = false
 	return nil
 }

@@ -455,6 +455,10 @@ const MaxWANLinks = 8
 // not use table ids from it to WANTableBase+0xffff.
 const WANTableBase = 0x47570000
 
+// ReservedTableBase starts the tables the appliance keeps for itself: the flow-export link's
+// and the TLS inspection proxy's (ADR-0029, ADR-0181).
+const ReservedTableBase = 0xfffffff0
+
 // WANLink is one Internet link.
 type WANLink struct {
 	Name string `json:"name" jsonschema:"required,description=Name of the link (a letter\\, then up to 31 letters\\, digits\\, _ or -)"`
@@ -1137,7 +1141,42 @@ type Security struct {
 	// Zeek is the optional network sensor on the VPP mirror (IDS-10, ADR-0126): protocol logs
 	// (connections, DNS, HTTP, TLS, files, notices, weirds) in the analytics store. Off by default.
 	Zeek Zeek `json:"zeek,omitzero"`
+	// TLSInspection decrypts the HTTPS of chosen clients for full-URL filtering and logging
+	// (DPI-10, ADR-0181). Off by default.
+	TLSInspection TLSInspection `json:"tls_inspection,omitzero"`
 }
+
+// TLSInspection configures HTTPS decryption (DPI-10, ADR-0181). Clients must trust the
+// appliance's inspection CA. Connections to the bypass categories and domains, from excluded
+// clients, with an Encrypted Client Hello, or from apps that refuse the inspection certificate
+// pass through undecrypted. Only connections to the Internet (the default route) are inspected.
+type TLSInspection struct {
+	Enabled bool `json:"enabled,omitempty" jsonschema:"description=Decrypt HTTPS of the listed sources (off by default)"`
+	// NoticeAccepted records that the administrator read the notice: users must be told, and
+	// local law may require their consent. Enabling needs it.
+	NoticeAccepted bool `json:"notice_accepted,omitempty" jsonschema:"description=The administrator accepted the notice: users are informed that their HTTPS is decrypted\\, as local law requires"`
+	// Sources are the inspected clients (CIDR).
+	Sources []string `json:"sources,omitempty" jsonschema:"maxItems=256,description=Clients whose HTTPS is decrypted (addresses or CIDR)"`
+	// ExcludeClients are never inspected (CIDR), inside Sources.
+	ExcludeClients []string `json:"exclude_clients,omitempty" jsonschema:"maxItems=256,description=Clients never decrypted (addresses or CIDR)"`
+	// BypassCategories are web categories never decrypted; nil: DefaultTLSBypassCategories.
+	BypassCategories []string `json:"bypass_categories,omitempty" jsonschema:"maxItems=128,description=Web categories never decrypted; empty = bank and financial (UT1 has no health or government category: list those as domains)"`
+	// BypassDomains are never decrypted (a domain and its subdomains).
+	BypassDomains []string `json:"bypass_domains,omitempty" jsonschema:"maxItems=4096,description=Domains never decrypted (with their subdomains)"`
+	// FailClosed drops inspected HTTPS while the proxy is down; the default passes it through
+	// uninspected.
+	FailClosed bool `json:"fail_closed,omitempty" jsonschema:"description=While the inspection proxy is down: drop the inspected clients' HTTPS (true) or let it through uninspected (false\\, default)"`
+	// AllowQUIC lets the inspected clients use QUIC (HTTP/3), which is not inspected; by
+	// default it is blocked for them, so browsers fall back to TCP.
+	AllowQUIC bool `json:"allow_quic,omitempty" jsonschema:"description=Let inspected clients use QUIC (HTTP/3)\\, which bypasses inspection; blocked by default so browsers use TCP"`
+	// LogURLs keeps a record of each decrypted request's full URL (its own retention).
+	LogURLs bool `json:"log_urls,omitempty" jsonschema:"description=Record the full URL of each decrypted request"`
+}
+
+// DefaultTLSBypassCategories are never decrypted unless bypass_categories says otherwise.
+// UT1 has no health or government category: those sites go in bypass_domains (or a domain
+// feed used as a category, ADR-0148).
+var DefaultTLSBypassCategories = []string{"bank", "financial"}
 
 // Zeek configures the optional Zeek sensor (IDS-10, ADR-0126). The data plane mirrors the
 // monitored zones' interfaces (NAT outside interfaces excepted) into Zeek's own capture

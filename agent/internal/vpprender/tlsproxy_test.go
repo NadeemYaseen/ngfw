@@ -1,0 +1,75 @@
+package vpprender
+
+import (
+	"net/netip"
+	"slices"
+	"testing"
+
+	"github.com/gencore/ngfw/pkg/appconfig"
+)
+
+// TestTLSSteer: TLS inspection (ADR-0181 §3) adds the proxy's TAP, its table with the default
+// route through it, gdpi's tier-0 link and the policy routes' first entries, with or without
+// multi-WAN; turning it off removes them all.
+func TestTLSSteer(t *testing.T) {
+	for _, multi := range []bool{false, true} {
+		fake := NewFakeDataplane("eth1", "eth2", "eth3")
+		cfg := natConfig()
+		if multi {
+			cfg = wanConfig()
+		}
+		cfg.Security.TLSInspection = appconfig.TLSInspection{Enabled: true, NoticeAccepted: true,
+			Sources: []string{"10.0.1.0/24"}, ExcludeClients: []string{"10.0.1.9"}, FailClosed: true}
+		wanApply(t, fake, cfg)
+		if multi {
+			lease(fake)
+			wanApply(t, fake, cfg)
+		}
+		st, _ := fake.Dump(t.Context())
+		if !st.TLS.Tap {
+			t.Fatalf("multi=%v: no TAP", multi)
+		}
+		if l, ok := st.WAN.Links[TLSTable]; !ok || l.Tier != 0 || l.Interface != "" || !l.Up {
+			t.Fatalf("multi=%v: proxy link %+v (%v)", multi, l, st.WAN.Links)
+		}
+		def := RouteKey{Table: TLSTable, Prefix: netip.MustParsePrefix("0.0.0.0/0"), NextHop: TLSHostAddr.Addr(), ViaMain: true}
+		if _, ok := st.Routes[def]; !ok {
+			t.Fatalf("multi=%v: no default route via the proxy", multi)
+		}
+		// The proxy's own address and the excluded client pin nothing; the clients' TCP 443
+		// goes to the proxy, with no fallback (fail-closed); the operator's routes follow.
+		acl := st.ACLs[st.WAN.RouteACL]
+		// TCP and UDP (QUIC) 443 for each of the three sources.
+		if len(acl) < 6 || len(st.WAN.Routes) != len(acl) {
+			t.Fatalf("multi=%v: route ACL %v routes %v", multi, acl, st.WAN.Routes)
+		}
+		// (The entries that pin nothing come first, in address order.)
+		want := map[string]WANRoute{"169.254.45.0/30": {Table: NoTable}, "10.0.1.9/32": {Table: NoTable}, "10.0.1.0/24": {Table: TLSTable, NoFallback: true}}
+		for i := range 6 {
+			if r, ok := want[acl[i].Src.String()]; !ok || (acl[i].Proto != protoTCP && acl[i].Proto != protoUDP) || acl[i].DstPort != (PortRange{443, 443}) || st.WAN.Routes[i] != r || (i >= 4) != (r.Table == TLSTable) {
+				t.Fatalf("multi=%v: entry %d: %+v %+v", multi, i, acl[i], st.WAN.Routes[i])
+			}
+		}
+		if multi && !slices.ContainsFunc(st.WAN.Routes[6:], func(r WANRoute) bool { return r.Table != NoTable && r.Table != TLSTable }) {
+			t.Fatalf("the operator's policy routes are gone: %v", st.WAN.Routes)
+		}
+		// The proxy is not an Internet link: not monitored, not listed.
+		for _, w := range wanInfos(st, true) {
+			if w.Table == TLSTable {
+				t.Fatalf("listed as a WAN link: %+v", w)
+			}
+		}
+
+		cfg.Security.TLSInspection.Enabled = false
+		wanApply(t, fake, cfg)
+		st, _ = fake.Dump(t.Context())
+		if _, ok := st.WAN.Links[TLSTable]; ok || st.TLS.Tap || st.Tables[TLSTable] != "" {
+			t.Fatalf("multi=%v: left after disabling: tap %v links %v", multi, st.TLS.Tap, st.WAN.Links)
+		}
+		for k := range st.Routes {
+			if k.Table == TLSTable {
+				t.Fatalf("multi=%v: route left %+v", multi, k)
+			}
+		}
+	}
+}

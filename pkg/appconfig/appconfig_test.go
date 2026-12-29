@@ -997,3 +997,25 @@ func TestReportCategories(t *testing.T) {
 		}
 	}
 }
+
+func TestTLSInspectionValidation(t *testing.T) {
+	c := load(t)
+	c.Security.TLSInspection = TLSInspection{Enabled: true, NoticeAccepted: true, Sources: []string{"10.0.1.0/24", "10.0.2.7"},
+		ExcludeClients: []string{"10.0.1.9"}, BypassDomains: []string{"nhs.uk", "Gov.UK."}, BypassCategories: []string{"bank", "financial"}}
+	for _, p := range Validate(c) {
+		if strings.HasPrefix(p.Code, "sec.tls_") {
+			t.Fatalf("valid settings refused: %+v", p)
+		}
+	}
+	c.Security.TLSInspection = TLSInspection{Enabled: true, Sources: []string{"nope"}, BypassDomains: []string{"not a domain"}, BypassCategories: []string{"a,b"}}
+	ps := Validate(c)
+	mustHave(t, ps, "sec.tls_notice", "/security/tls_inspection/notice_accepted")
+	mustHave(t, ps, "sec.tls_address", "/security/tls_inspection/sources/0")
+	mustHave(t, ps, "sec.tls_domain", "/security/tls_inspection/bypass_domains/0")
+	mustHave(t, ps, "sec.tls_category", "/security/tls_inspection/bypass_categories/0")
+	c.Security.TLSInspection = TLSInspection{Enabled: true, NoticeAccepted: true}
+	c.Security.DPI.Disabled = true
+	ps = Validate(c)
+	mustHave(t, ps, "sec.tls_sources", "/security/tls_inspection/sources")
+	mustHave(t, ps, "sec.tls_no_dpi", "/security/tls_inspection")
+}

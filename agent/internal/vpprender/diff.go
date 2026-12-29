@@ -24,6 +24,7 @@ const (
 	OpDelZeek           OpKind = "del-zeek"
 	OpDelIPS            OpKind = "del-ips"
 	OpDelExport         OpKind = "del-export"
+	OpDelTLSTap         OpKind = "del-tls-tap"
 	OpDelNAT            OpKind = "del-nat"
 	OpDelDHCPRelay      OpKind = "del-dhcp-relay"
 	OpDelDHCPRelayItf   OpKind = "del-dhcp-relay-interface"
@@ -63,6 +64,7 @@ const (
 	OpAddDHCPRelay      OpKind = "add-dhcp-relay"
 	OpAddDHCPRelayItf   OpKind = "add-dhcp-relay-interface"
 	OpAddExport         OpKind = "add-export"
+	OpAddTLSTap         OpKind = "add-tls-tap"
 	OpFlowParams        OpKind = "flow-params"
 	OpAddFlowprobe      OpKind = "add-flowprobe"
 	OpAddDPI            OpKind = "add-dpi"
@@ -371,7 +373,7 @@ func (o Op) String() string {
 		return fmt.Sprintf("%s %s", o.Kind, o.DHCPRelay)
 	case OpAddDHCPRelayItf, OpDelDHCPRelayItf:
 		return fmt.Sprintf("%s %s", o.Kind, o.DHCPRelayItf)
-	case OpEnableNAT, OpEnableDet44, OpEnableNAT64, OpAddExport, OpDelExport:
+	case OpEnableNAT, OpEnableDet44, OpEnableNAT64, OpAddExport, OpDelExport, OpAddTLSTap, OpDelTLSTap:
 		return string(o.Kind)
 	case OpAddPPPoESrvCP, OpSetPPPoESrvCP, OpDelPPPoESrvCP:
 		return fmt.Sprintf("%s on %s", o.Kind, strings.Join(o.PPPoEServer.Interfaces, ","))
@@ -600,6 +602,10 @@ func Diff(cur, want *State) []Op {
 	if cur.Flows.Enabled && !want.Flows.Enabled {
 		add(Op{Kind: OpDelExport})
 	}
+	// 1c'. The TLS proxy's TAP (ADR-0181), once the route through it is gone (step 1).
+	if cur.TLS.Tap && !want.TLS.Tap {
+		add(Op{Kind: OpDelTLSTap})
+	}
 	// 1d. Application control (ADR-0034): policies of interfaces that lose gdpi or go away, and
 	// rules no longer wanted. Changed ones are replaced in place in 9d.
 	if !cur.NoDPI {
@@ -685,7 +691,7 @@ func Diff(cur, want *State) []Op {
 		}
 		keep := map[uint32]WANLink{}
 		for t, l := range cur.WAN.Links {
-			if w, ok := want.WAN.Links[t]; ok && w.Interface == l.Interface && !gone(l.Interface) {
+			if w, ok := want.WAN.Links[t]; ok && w.Interface == l.Interface && (l.Interface == "" || !gone(l.Interface)) {
 				keep[t] = l
 			}
 		}
@@ -991,6 +997,10 @@ func Diff(cur, want *State) []Op {
 	}
 	// 9b'. DHCP relay servers, once the relay interfaces have their addresses (ADR-0133).
 	dhcpRelayDiff(cur, want, false, gone, recreate, add)
+	// 9b''. The TLS proxy's TAP (ADR-0181), before the route of its table (10).
+	if want.TLS.Tap && !cur.TLS.Tap {
+		add(Op{Kind: OpAddTLSTap})
+	}
 	// 9c. Flow export, then flowprobe on the observed interfaces.
 	if want.Flows.Enabled {
 		if !cur.Flows.Enabled {

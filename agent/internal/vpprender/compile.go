@@ -86,6 +86,8 @@ type CompileOptions struct {
 	Logins func() map[netip.Addr]string
 	// WANHealth reports whether a multi-WAN link is healthy (ADR-0073 §2); nil: every link is.
 	WANHealth func(link string) bool
+	// TLSProxyUp reports whether the TLS inspection proxy runs (ADR-0181); nil: it does.
+	TLSProxyUp func() bool
 	// V6Dynamic are the IPv6 addresses VPP learned on interfaces with IPv6 from the ISP or a
 	// delegated prefix (ADR-0079), from the last readback; nil: none yet.
 	V6Dynamic map[string][]netip.Prefix
@@ -264,6 +266,7 @@ func CompileWith(cfg *appconfig.Config, ports map[string]Port, o CompileOptions)
 		st.Routes[key] = Route{RouteKey: key, Preference: pref}
 	}
 	compileWAN(cfg, st, o.WANHealth)
+	compileTLSSteer(cfg, st, o.TLSProxyUp)
 	for n, a := range o.V6Dynamic {
 		if i, ok := st.Interfaces[n]; ok && (i.V6Auto || i.V6From != "") && len(a) > 0 {
 			st.V6Dynamic[n] = slices.Clone(a)

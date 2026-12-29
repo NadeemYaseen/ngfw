@@ -16745,6 +16745,9 @@
           },
           "zeek": {
             "$ref": "#/components/schemas/Zeek"
+          },
+          "tls_inspection": {
+            "$ref": "#/components/schemas/TLSInspection"
           }
         },
         "additionalProperties": false,
@@ -17652,6 +17655,64 @@
           },
           "heartbeat": {
             "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "TLSInspection": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Decrypt HTTPS of the listed sources (off by default)"
+          },
+          "notice_accepted": {
+            "type": "boolean",
+            "description": "The administrator accepted the notice: users are informed that their HTTPS is decrypted, as local law requires"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 256,
+            "description": "Clients whose HTTPS is decrypted (addresses or CIDR)"
+          },
+          "exclude_clients": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 256,
+            "description": "Clients never decrypted (addresses or CIDR)"
+          },
+          "bypass_categories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 128,
+            "description": "Web categories never decrypted; empty = bank and financial (UT1 has no health or government category: list those as domains)"
+          },
+          "bypass_domains": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 4096,
+            "description": "Domains never decrypted (with their subdomains)"
+          },
+          "fail_closed": {
+            "type": "boolean",
+            "description": "While the inspection proxy is down: drop the inspected clients' HTTPS (true) or let it through uninspected (false, default)"
+          },
+          "allow_quic": {
+            "type": "boolean",
+            "description": "Let inspected clients use QUIC (HTTP/3), which bypasses inspection; blocked by default so browsers use TCP"
+          },
+          "log_urls": {
+            "type": "boolean",
+            "description": "Record the full URL of each decrypted request"
           }
         },
         "additionalProperties": false,

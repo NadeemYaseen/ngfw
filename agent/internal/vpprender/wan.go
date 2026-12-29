@@ -173,8 +173,9 @@ func (c *fwCompiler) compileWANRules(cfg *appconfig.Config) {
 	for _, l := range cfg.Network.MultiWAN.Links {
 		disabled[l.Name] = l.Disabled
 	}
-	var rules []ACLRule
-	var routes []WANRoute
+	// TLS inspection's entries first (ADR-0181 §3): the proxy's own connections and the
+	// excluded clients are never sent to it, whatever the operator's routes say.
+	rules, routes := tlsRouteRules(c.st)
 	for k := range c.pol.WANRules {
 		r := &c.pol.WANRules[k]
 		t, ok := tables[r.Link]
@@ -238,6 +239,9 @@ func lowerWAN(want, cur *State) (fallback bool) {
 	}
 	def := netip.PrefixFrom(netip.IPv4Unspecified(), 0)
 	for t, l := range want.WAN.Links {
+		if t == TLSTable {
+			continue // the TLS proxy's link: its route is compiled with it (tlsproxy.go)
+		}
 		m := want.WAN.Meta[t]
 		i, ok := want.Interfaces[l.Interface]
 		addrs := i.Addresses
@@ -287,7 +291,9 @@ func lowerWAN(want, cur *State) (fallback bool) {
 		}
 	}
 	for t := range want.WAN.Links {
-		lowerWAN6(want, cur, t)
+		if t != TLSTable {
+			lowerWAN6(want, cur, t)
+		}
 	}
 	if cur.NoDPI || cur.NoWAN || len(want.DPI) == 0 {
 		for t := range want.WAN.Links {
