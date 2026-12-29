@@ -62,6 +62,7 @@ docs/plan/09-release-process.md ← how a customer bundle is built, fresh-instal
 docs/plan/10-requirements-trace.md ← customer requirements (architecture, packet flow) mapped to tasks
 docs/plan/11-delivery-plan.md ← release train from 0.0.3, order, gates, definition of done, risks (plan of record)
 docs/plan/12-remaining-work.md ← how much of the roadmap is left (regenerated from 03-tasks.md)
+docs/product/                 ← datasheet, architecture whitepaper, competitive positioning (DOC-03)
 ```
 
 Source code layout (single Go module `github.com/gencore/ngfw` at repo root; `make` targets in Makefile):
