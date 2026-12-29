@@ -327,6 +327,45 @@ func TestLiveConformanceNAT(t *testing.T) {
 	})
 }
 
+// TestLiveConformanceTCPIdle: an established TCP connection silent for longer than
+// policy.defaults.session_timeouts.tcp_established loses its session, and a shorter silence
+// does not (FW-07, ADR-0177). Skipped on a VPP whose ACL plugin cannot take the timeouts (no
+// patch 0020).
+func TestLiveConformanceTCPIdle(t *testing.T) {
+	ctx, vpp, probe := conformanceHosts(t, true)
+	cur := NewState()
+	if err := vpp.dumpACLTimeouts(ctx, cur); err != nil {
+		t.Fatal(err)
+	}
+	if cur.NoACLTimeouts && conformanceEngine() != appconfig.FirewallEngineV2 {
+		t.Skip("VPP's ACL plugin has no session timeout API (patch 0020)")
+	}
+	r := New(Options{Ports: map[string]Port{"eth1": {Host: "veth-a"}, "eth2": {Host: "veth-b"}}, Dataplane: func() (Dataplane, error) { return vpp, nil }})
+	p := &policy.Policy{SchemaVersion: 1,
+		Zones: []policy.Zone{{Name: "lan", Interfaces: []string{"eth1"}}, {Name: "wan", Interfaces: []string{"eth2"}}},
+		Rules: []policy.Rule{{ID: "out", Name: "lan out", Enabled: true, From: []string{"lan"}, To: []string{"wan"}, Action: policy.ActionAllow}},
+		Defaults: policy.Defaults{InterZoneAction: policy.ActionDeny,
+			// The ACL plugin checks its lists every half timeout and queues an active session
+			// again: a silent one goes between 60 and 90 s after its last packet.
+			SessionTimeouts: &policy.SessionTimeouts{TCPEstablished: 60, TCPClosing: 10}}}
+	if err := r.Apply(ctx, &appconfig.Config{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Apply(context.Background(), &appconfig.Config{}, nil) })
+	if err := r.Apply(ctx, conformanceConfig(p), nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := vpp.dumpACLTimeouts(ctx, cur); err != nil || !cur.NoACLTimeouts && (cur.ACLTimeouts[1] != 60 || cur.ACLTimeouts[2] != 10) {
+		t.Fatalf("ACL plugin timeouts read back: %v %v", cur.ACLTimeouts, err)
+	}
+	short := make(chan string, 1)
+	go func() { short <- probe("h1", "idle", "10.0.2.2:5002", "5") }()
+	runCases(t, "TCP idle", []conformanceCase{
+		{"silent 100 s, past 1.5 times the 60 s idle timeout: the session is gone", func() string { return probe("h1", "idle", "10.0.2.2:5002", "100") }, `expired: .*`},
+		{"silent 5 s: the connection lives", func() string { return <-short }, `alive`},
+	})
+}
+
 // TestLiveConformanceIPv6: the stateful guarantees hold for IPv6 (h1 2001:db8:1::2 on the lan
 // side, h2 2001:db8:2::2 on the wan side), with neighbour discovery and ICMPv6 errors working
 // through the firewall.

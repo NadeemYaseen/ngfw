@@ -41,6 +41,10 @@
 #define GDPI_END_IDLE	   1 /* idle timeout */
 #define GDPI_END_DETECTED  3 /* end of flow detected: TCP FIN both ways or RST */
 #define GDPI_DEFAULT_FLOWS_PER_THREAD (64 << 10)
+/* nDPI's memory budget (DPI-07, ADR-0175) when startup.conf sets none: an eighth of the
+ * machine's memory, between these bounds. */
+#define GDPI_MEM_CAP_MIN (256ULL << 20)
+#define GDPI_MEM_CAP_MAX (4ULL << 30)
 /* Live per-client counters (ADR-0064 §2). */
 #define GDPI_DEFAULT_CLIENTS_PER_THREAD (16 << 10)
 #define GDPI_CLIENT_IDLE		 60.0 /* a client slot without flows, idle this long, is freed */
@@ -224,6 +228,7 @@ typedef struct
   clib_bihash_40_8_t table6; /* IPv6 flows (ADR-0098) */
   struct ndpi_detection_module_struct *ndpi;
   u64 created, classified, gave_up, expired, table_full, exported, blocked;
+  u64 mem_capped; /* flows tracked but not classified: nDPI's memory budget was used up */
   u64 meta[GDPI_META_N]; /* gdpi_meta_counter_t (ADR-0128) */
   u64 meta_exported[2];	 /* DHCP and DNS records exported (ADR-0129) */
   u64 alert_blocked, addr_blocked; /* flows blocked by an alert, by a blocked address */
@@ -378,6 +383,11 @@ typedef struct
   gdpi_per_thread_t *per_thread;
   u32 max_packets;
   u32 flows_per_thread;
+  /* nDPI's memory (DPI-07, ADR-0175): what its allocator holds now (bytes, all threads; updated
+   * atomically by the workers) and the budget. Over the budget, new flows are tracked but not
+   * given to nDPI. 0 cap: none. */
+  volatile i64 ndpi_mem;
+  u64 ndpi_mem_cap;
   u32 clients_per_thread;
   volatile u32 clients_freed; /* bumped when slots are freed: full flows retry */
   gdpi_client_rate_t *client_rates; /* main thread: last second, highest total rate first */

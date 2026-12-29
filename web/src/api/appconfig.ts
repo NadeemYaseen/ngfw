@@ -37,6 +37,8 @@ export interface Bond extends IPConfig {
 export interface Bridge extends IPConfig {
   name: string
   members: string[]
+  /** Filter traffic between the members with the zone's own rules (ADR-0176). */
+  filtering?: boolean
 }
 
 export interface VRF {

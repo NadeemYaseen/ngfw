@@ -1,0 +1,6 @@
+# GencoreOS (ADR-0174): the data plane's slice. VPP runs here so that it keeps every CPU when
+# gencore-cpu-isolation confines system.slice, user.slice and init.scope to the housekeeping
+# CPUs; VPP pins its own main thread and workers.
+[Unit]
+Description=Gencore data plane
+Before=slices.target

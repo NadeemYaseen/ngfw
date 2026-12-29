@@ -50,6 +50,7 @@ format_gdpi_trace (u8 *s, va_list *args)
   _ (BYPASSED, bypassed, INFO, "packets of classified flows")                                     \
   _ (NEW_FLOW, new_flow, INFO, "new flows")                                                       \
   _ (TABLE_FULL, table_full, WARN, "flow table full, not tracked")                                \
+  _ (MEM_CAPPED, mem_capped, WARN, "nDPI memory budget used up, flow not classified")            \
   _ (NOT_IP4_L4, not_ip4_l4, INFO, "not TCP/UDP/ICMP or a non-first fragment")                  \
   _ (HANDOFF, handoff, INFO, "packets handed off to the flow's owner thread")                   \
   _ (BLOCKED, blocked, INFO, "packets of blocked flows (application, alert or address)")       \
@@ -366,7 +367,7 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
   f64 now = vlib_time_now (vm);
   u64 now_ms = (u64) (unix_time_now () * 1e3);
   u32 inspected = 0, bypassed = 0, new_flows = 0, full = 0, other = 0, exported = 0, blocked = 0,
-      qos_dropped = 0;
+      qos_dropped = 0, capped = 0;
 
   vlib_get_buffers (vm, from, bufs, n_vectors);
 
@@ -485,7 +486,16 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
 	      if (f->wan_link < GDPI_WAN_MAX_LINKS)
 		pt->wan_flows[f->wan_link]++;
 	    }
-	  f->nf = ndpi_flow_malloc (SIZEOF_FLOW_STRUCT);
+	  /* nDPI's memory budget (DPI-07, ADR-0175): over it, the flow is tracked (counters,
+	   * records, limits by rule) but not classified, as when memory runs out. */
+	  if (gm->ndpi_mem_cap && gm->ndpi_mem >= (i64) gm->ndpi_mem_cap)
+	    {
+	      f->nf = 0;
+	      pt->mem_capped++;
+	      capped++;
+	    }
+	  else
+	    f->nf = ndpi_flow_malloc (SIZEOF_FLOW_STRUCT);
 	  if (f->nf)
 	    clib_memset (f->nf, 0, SIZEOF_FLOW_STRUCT);
 	  else
@@ -713,6 +723,7 @@ gdpi_node_inline (vlib_main_t *vm, vlib_node_runtime_t *node, vlib_frame_t *fram
   vlib_node_increment_counter (vm, node->node_index, GDPI_ERROR_BYPASSED, bypassed);
   vlib_node_increment_counter (vm, node->node_index, GDPI_ERROR_NEW_FLOW, new_flows);
   vlib_node_increment_counter (vm, node->node_index, GDPI_ERROR_TABLE_FULL, full);
+  vlib_node_increment_counter (vm, node->node_index, GDPI_ERROR_MEM_CAPPED, capped);
   vlib_node_increment_counter (vm, node->node_index, GDPI_ERROR_NOT_IP4_L4, other);
   vlib_node_increment_counter (vm, node->node_index, GDPI_ERROR_BLOCKED, blocked);
   vlib_node_increment_counter (vm, node->node_index, GDPI_ERROR_QOS_DROPPED, qos_dropped);

@@ -133,6 +133,7 @@ type Renderer struct {
 	noGfwV2   atomic.Bool   // warned that gfw v2 is configured but VPP has none
 	spanDup   atomic.Bool   // warned that the SPAN fallback mirrors traffic between inspected interfaces twice
 	noLLDP    atomic.Bool   // warned that LLDP is configured but VPP has no lldp plugin
+	noACLTO   atomic.Bool   // warned that VPP's ACL plugin cannot take the session timeouts
 	noVRRP    atomic.Bool   // warned that HA is configured but VPP has no vrrp plugin
 	noShape   atomic.Bool   // warned that shapers are configured but VPP has no gshape plugin
 	noWAN     atomic.Bool   // warned that multi-WAN links fall back to FIB routes
@@ -373,6 +374,12 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config, commit 
 		}
 		if lowerVRRP(want, cur.NoVRRP) && !r.noVRRP.Swap(true) {
 			r.log.Error("an HA pair is configured (ha.vrrp), but VPP has no vrrp plugin; this node holds no virtual address and cannot take over")
+		}
+		if want.ACLTimeouts != ([3]uint32{}) && cur.NoACLTimeouts {
+			want.ACLTimeouts = [3]uint32{}
+			if !r.noACLTO.Swap(true) {
+				r.log.Warn("VPP's ACL plugin has no session timeout API (patch 0020): the v1 firewall's sessions keep VPP's timeouts (TCP 24 h, UDP 600 s), not policy.defaults.session_timeouts")
+			}
 		}
 		if lowerLLDP(want, cur.NoLLDP) && !r.noLLDP.Swap(true) {
 			r.log.Warn("LLDP is configured (network.lldp), but VPP has no lldp plugin; the appliance does not announce itself")

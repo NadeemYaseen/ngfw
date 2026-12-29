@@ -369,6 +369,7 @@ type ShaperClass struct {
 	SentBytes      uint64 `json:"sent_bytes" jsonschema:"description=Bytes sent\\, counting the link overhead"`
 	CoDelDrops     uint64 `json:"codel_drops" jsonschema:"description=Packets dropped to keep the queueing delay down"`
 	OverflowDrops  uint64 `json:"overflow_drops" jsonschema:"description=Packets dropped because the queue was full"`
+	ECNMarks       uint64 `json:"ecn_marks" jsonschema:"description=Packets of ECN-capable connections marked Congestion Experienced instead of dropped (RFC 3168)"`
 	BacklogPackets uint32 `json:"backlog_packets"`
 	BacklogBytes   uint32 `json:"backlog_bytes"`
 	MaxDelayMicros uint32 `json:"max_delay_us" jsonschema:"description=Longest queueing delay of a sent packet since the previous read"`

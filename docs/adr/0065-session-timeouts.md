@@ -51,3 +51,10 @@ product commitment. So the defaults are the RFC minimums: TCP established 7440 s
 240 s, UDP 120 s (shorter than VPP's 300 s, still compliant), ICMP 60 s. Lower values remain
 allowed in the same ranges; the UI says when a value is under the RFC minimum. A configured
 value below the minimum is the operator's choice; the conformance suite runs on the defaults.
+
+## Addendum 2026-12-28: the ACL plugin's sessions (ADR-0177)
+
+The follow-up named under Consequences is done. VPP patch 0020 gives the ACL plugin a timeout
+API, and the renderer sets the v1 firewall's session timeouts from the same
+`session_timeouts`: TCP idle, TCP transient, and the longer of UDP and ICMP for every other
+session (ADR-0177).

@@ -52,6 +52,7 @@ const tin = (c: string, sent: number, delay: number) => ({
   sent_bytes: sent * 1000,
   codel_drops: 0,
   overflow_drops: 0,
+  ecn_marks: 0,
   backlog_packets: 0,
   backlog_bytes: 0,
   max_delay_us: delay,

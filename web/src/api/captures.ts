@@ -50,6 +50,10 @@ export interface CaptureStatus {
 
 export interface CaptureFilter {
   addr?: string
+  /** With addr: the other endpoint (either direction): one connection. */
+  peer?: string
+  port?: number
+  proto?: 'tcp' | 'udp' | 'icmp' | 'icmp6'
   since?: string
   until?: string
   limit?: number
@@ -58,6 +62,9 @@ export interface CaptureFilter {
 function qs(f: CaptureFilter): string {
   const p = new URLSearchParams()
   if (f.addr) p.set('addr', f.addr)
+  if (f.peer) p.set('peer', f.peer)
+  if (f.port) p.set('port', String(f.port))
+  if (f.proto) p.set('proto', f.proto)
   if (f.since) p.set('since', f.since)
   if (f.until) p.set('until', f.until)
   if (f.limit) p.set('limit', String(f.limit))
@@ -83,6 +90,32 @@ export function useCaptureStatus(enabled = true) {
     retry: false,
     refetchInterval: 15_000,
   })
+}
+
+/** The captured sessions of one connection (a Zeek record's, IDS-10), around its time. */
+export function findConnectionCaptures(c: {
+  src: string
+  dst: string
+  dst_port: number
+  proto?: string
+  ts: number
+  durationSec?: number
+}): Promise<{ sessions: CapturedSession[] }> {
+  const proto = ['tcp', 'udp', 'icmp', 'icmp6'].includes(c.proto ?? '')
+    ? (c.proto as CaptureFilter['proto'])
+    : undefined
+  const margin = 60_000
+  return api<{ sessions: CapturedSession[] }>(
+    `/api/v1/captures${qs({
+      addr: c.src,
+      peer: c.dst,
+      port: c.dst_port || undefined,
+      proto,
+      since: new Date(c.ts - margin).toISOString(),
+      until: new Date(c.ts + (c.durationSec ?? 0) * 1000 + margin).toISOString(),
+      limit: 10,
+    })}`,
+  )
 }
 
 /** Downloads a session's packets as a pcap file. */

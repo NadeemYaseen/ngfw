@@ -3222,7 +3222,7 @@
       "get": {
         "operationId": "captures.list",
         "summary": "Captured sessions: by a rule's capture profile or after an IDS alert (ADR-0060)",
-        "description": "Most recent first. Filters: since and until (RFC 3339, overlap), session_id, addr (either endpoint), limit (1-5000, default 500). Works without ClickHouse: read from the capture files.",
+        "description": "Most recent first. Filters: since and until (RFC 3339, overlap), session_id, addr (either endpoint), peer (with addr: the other endpoint, either direction: one connection, as a Zeek record's), port (either endpoint's), proto, limit (1-5000, default 500). Works without ClickHouse: read from the capture files.",
         "tags": [
           "diagnostics"
         ],
@@ -3262,6 +3262,39 @@
             "name": "addr",
             "required": false,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "With addr: the other endpoint's address",
+            "in": "query",
+            "name": "peer",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "A port of either endpoint",
+            "in": "query",
+            "name": "port",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "IP protocol",
+            "in": "query",
+            "name": "proto",
+            "required": false,
+            "schema": {
+              "enum": [
+                "tcp",
+                "udp",
+                "icmp",
+                "icmp6"
+              ],
               "type": "string"
             }
           },
@@ -9568,6 +9601,9 @@
           "data": {
             "$ref": "#/components/schemas/DataPart"
           },
+          "cpu_isolation": {
+            "$ref": "#/components/schemas/CPUIsolation"
+          },
           "notes": {
             "items": {
               "type": "string"
@@ -9591,6 +9627,10 @@
             "type": "array",
             "minItems": 1,
             "description": "Interface, VLAN or bond names"
+          },
+          "filtering": {
+            "type": "boolean",
+            "description": "Filter traffic switched between the members with the bridge zone's own rules and intra-zone action (a filtering bridge)"
           },
           "description": {
             "type": "string"
@@ -9872,6 +9912,32 @@
           },
           "sibling": {
             "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "CPUIsolation": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "kernel",
+              "runtime",
+              "none"
+            ]
+          },
+          "isolated": {
+            "type": "string"
+          },
+          "housekeeping": {
+            "type": "string"
+          },
+          "not_applied": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "additionalProperties": false,
@@ -17049,6 +17115,10 @@
           "overflow_drops": {
             "type": "integer",
             "description": "Packets dropped because the queue was full"
+          },
+          "ecn_marks": {
+            "type": "integer",
+            "description": "Packets of ECN-capable connections marked Congestion Experienced instead of dropped (RFC 3168)"
           },
           "backlog_packets": {
             "type": "integer"

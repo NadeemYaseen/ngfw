@@ -178,6 +178,11 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 			return fmt.Errorf("vrrp: %s vr %d missing", op.VRRP.Interface, op.VRRP.VRID)
 		}
 		delete(st.VRRP, op.VRRP.VRRPKey)
+	case OpSetACLTimeouts:
+		if st.NoACLTimeouts {
+			return fmt.Errorf("acl_plugin_session_timeouts_set: unknown message")
+		}
+		st.ACLTimeouts = op.ACLTimeouts
 	case OpSetLLDP:
 		st.LLDPName = op.LLDPName
 	case OpSetLLDPPort:

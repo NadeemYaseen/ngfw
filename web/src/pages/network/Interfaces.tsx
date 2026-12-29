@@ -32,7 +32,14 @@ interface Row {
   kind: Kind
   index: number
   name: string
-  item: IPConfig & { name: string; parent?: string; id?: number; members?: string[]; mode?: string }
+  item: IPConfig & {
+    name: string
+    parent?: string
+    id?: number
+    members?: string[]
+    mode?: string
+    filtering?: boolean
+  }
 }
 
 const KIND_LABEL: Record<Kind, string> = {
@@ -398,6 +405,7 @@ function EditInterface({
   const [vrf, setVrf] = useState(it.vrf ?? '')
   const [disabled, setDisabled] = useState(!!it.disabled)
   const [dhcp, setDhcp] = useState(!!it.dhcp_client)
+  const [filtering, setFiltering] = useState(!!it.filtering)
   const { save, busy, error } = useSave(onClose)
   const mtuNum = mtu === '' ? undefined : Number(mtu)
   const mtuBad = mtuNum !== undefined && (!Number.isInteger(mtuNum) || mtuNum < 68 || mtuNum > 9216)
@@ -411,6 +419,7 @@ function EditInterface({
       vrf: vrf || undefined,
       disabled: disabled || undefined,
       dhcp_client: dhcp || undefined,
+      filtering: row.kind === 'bridges' ? filtering || undefined : it.filtering,
       ipv6_client:
         v6 === 'client'
           ? compact({ dhcpv6_address: v6Addr || undefined, prefix_delegation: v6PD || undefined })
@@ -458,6 +467,14 @@ function EditInterface({
           checked={dhcp}
           onChange={(e) => setDhcp(e.target.checked)}
         />
+        {row.kind === 'bridges' && (
+          <Checkbox
+            label={t('network.bridgeFiltering')}
+            hint={t('network.bridgeFilteringHint')}
+            checked={filtering}
+            onChange={(e) => setFiltering(e.target.checked)}
+          />
+        )}
         {!dhcp && (
           <Textarea
             label={t('network.addresses')}

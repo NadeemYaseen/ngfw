@@ -174,3 +174,70 @@ func settleKernelRoutes(ctx context.Context, dp Dataplane, gone []hostroute.Rout
 		time.Sleep(20 * time.Millisecond)
 	}
 }
+
+// tableRoute is a linux-cp route with the VPP table it is in.
+type tableRoute struct {
+	table uint32
+	route KernelRoute
+}
+
+// lcpRoutesVia lists linux-cp's routes, in every table, that forward only through interface sw.
+// They are orphaned when sw's linux-cp pair is deleted: the kernel drops its routes over the
+// pair's tap with the tap, but linux-cp no longer knows the tap when those messages arrive, so
+// VPP keeps its copies, which no longer resolve and drop the prefix (VPP 26.10, seen 2026-12-28
+// with FRR's OSPF routes when the interface they used left the configuration). A route that has
+// another path through a different interface is left to linux-cp, which still gets the kernel's
+// update for it.
+func (g *GoVPP) lcpRoutesVia(ctx context.Context, sw uint32) ([]tableRoute, error) {
+	ss, err := fib.NewServiceClient(g.conn).FibSourceDump(ctx, &fib.FibSourceDump{})
+	if err != nil {
+		return nil, err
+	}
+	srcs, err := collect(ss.Recv)
+	if err != nil {
+		return nil, err
+	}
+	ipc := ip.NewServiceClient(g.conn)
+	ts, err := ipc.IPTableDump(ctx, &ip.IPTableDump{})
+	if err != nil {
+		return nil, err
+	}
+	tables, err := collect(ts.Recv)
+	if err != nil {
+		return nil, err
+	}
+	var out []tableRoute
+	for _, s := range srcs {
+		if !strings.HasPrefix(s.Src.Name, "lcp-rt") {
+			continue
+		}
+		for _, t := range tables {
+			rs, err := ipc.IPRouteV2Dump(ctx, &ip.IPRouteV2Dump{Src: s.Src.ID, Table: ip.IPTable{TableID: t.Table.TableID, IsIP6: t.Table.IsIP6}})
+			if err != nil {
+				return nil, err
+			}
+			routes, err := collect(rs.Recv)
+			if err != nil {
+				return nil, err
+			}
+			for _, r := range routes {
+				if r.Route.Src != s.Src.ID {
+					continue
+				}
+				via, other := false, false
+				for _, p := range r.Route.Paths {
+					switch {
+					case p.SwIfIndex == sw:
+						via = true
+					case p.SwIfIndex != noInterface:
+						other = true
+					}
+				}
+				if via && !other {
+					out = append(out, tableRoute{t.Table.TableID, KernelRoute{Prefix: fromPrefix(r.Route.Prefix), Src: s.Src.ID}})
+				}
+			}
+		}
+	}
+	return out, nil
+}

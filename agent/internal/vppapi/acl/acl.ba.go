@@ -6,7 +6,7 @@
 // Package acl contains generated bindings for API file acl.api.
 //
 // Contents:
-// - 42 messages
+// - 46 messages
 package acl
 
 import (
@@ -26,8 +26,8 @@ const _ = api.GoVppAPIPackageIsVersion2
 
 const (
 	APIFile    = "acl"
-	APIVersion = "2.0.1"
-	VersionCrc = 0x5133bba0
+	APIVersion = "2.1.0"
+	VersionCrc = 0xc8dd96b8
 )
 
 // ACLAddReplace defines message 'acl_add_replace'.
@@ -1006,6 +1006,168 @@ func (m *ACLPluginGetVersionReply) Unmarshal(b []byte) error {
 	return nil
 }
 
+// Get the session idle timeouts
+// ACLPluginSessionTimeoutsGet defines message 'acl_plugin_session_timeouts_get'.
+type ACLPluginSessionTimeoutsGet struct{}
+
+func (m *ACLPluginSessionTimeoutsGet) Reset()               { *m = ACLPluginSessionTimeoutsGet{} }
+func (*ACLPluginSessionTimeoutsGet) GetMessageName() string { return "acl_plugin_session_timeouts_get" }
+func (*ACLPluginSessionTimeoutsGet) GetCrcString() string   { return "51077d14" }
+func (*ACLPluginSessionTimeoutsGet) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *ACLPluginSessionTimeoutsGet) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	return size
+}
+func (m *ACLPluginSessionTimeoutsGet) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	return buf.Bytes(), nil
+}
+func (m *ACLPluginSessionTimeoutsGet) Unmarshal(b []byte) error {
+	return nil
+}
+
+// The session idle timeouts (seconds)
+//   - retval - return code
+//   - udp_idle - idle timeout of non-TCP sessions
+//   - tcp_idle - idle timeout of established TCP sessions
+//   - tcp_transient - timeout of TCP sessions being opened or closed
+//
+// ACLPluginSessionTimeoutsGetReply defines message 'acl_plugin_session_timeouts_get_reply'.
+type ACLPluginSessionTimeoutsGetReply struct {
+	Retval       int32  `binapi:"i32,name=retval" json:"retval,omitempty"`
+	UDPIdle      uint32 `binapi:"u32,name=udp_idle" json:"udp_idle,omitempty"`
+	TCPIdle      uint32 `binapi:"u32,name=tcp_idle" json:"tcp_idle,omitempty"`
+	TCPTransient uint32 `binapi:"u32,name=tcp_transient" json:"tcp_transient,omitempty"`
+}
+
+func (m *ACLPluginSessionTimeoutsGetReply) Reset() { *m = ACLPluginSessionTimeoutsGetReply{} }
+func (*ACLPluginSessionTimeoutsGetReply) GetMessageName() string {
+	return "acl_plugin_session_timeouts_get_reply"
+}
+func (*ACLPluginSessionTimeoutsGetReply) GetCrcString() string { return "71b90f66" }
+func (*ACLPluginSessionTimeoutsGetReply) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *ACLPluginSessionTimeoutsGetReply) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.Retval
+	size += 4 // m.UDPIdle
+	size += 4 // m.TCPIdle
+	size += 4 // m.TCPTransient
+	return size
+}
+func (m *ACLPluginSessionTimeoutsGetReply) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeInt32(m.Retval)
+	buf.EncodeUint32(m.UDPIdle)
+	buf.EncodeUint32(m.TCPIdle)
+	buf.EncodeUint32(m.TCPTransient)
+	return buf.Bytes(), nil
+}
+func (m *ACLPluginSessionTimeoutsGetReply) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Retval = buf.DecodeInt32()
+	m.UDPIdle = buf.DecodeUint32()
+	m.TCPIdle = buf.DecodeUint32()
+	m.TCPTransient = buf.DecodeUint32()
+	return nil
+}
+
+// Set the session idle timeouts (seconds), as "set acl-plugin session timeout" does
+//   - udp_idle - idle timeout of non-TCP sessions; 0 leaves it unchanged
+//   - tcp_idle - idle timeout of established TCP sessions; 0 leaves it unchanged
+//   - tcp_transient - timeout of TCP sessions being opened or closed; 0 leaves it unchanged
+//
+// ACLPluginSessionTimeoutsSet defines message 'acl_plugin_session_timeouts_set'.
+type ACLPluginSessionTimeoutsSet struct {
+	UDPIdle      uint32 `binapi:"u32,name=udp_idle" json:"udp_idle,omitempty"`
+	TCPIdle      uint32 `binapi:"u32,name=tcp_idle" json:"tcp_idle,omitempty"`
+	TCPTransient uint32 `binapi:"u32,name=tcp_transient" json:"tcp_transient,omitempty"`
+}
+
+func (m *ACLPluginSessionTimeoutsSet) Reset()               { *m = ACLPluginSessionTimeoutsSet{} }
+func (*ACLPluginSessionTimeoutsSet) GetMessageName() string { return "acl_plugin_session_timeouts_set" }
+func (*ACLPluginSessionTimeoutsSet) GetCrcString() string   { return "710a1dea" }
+func (*ACLPluginSessionTimeoutsSet) GetMessageType() api.MessageType {
+	return api.RequestMessage
+}
+
+func (m *ACLPluginSessionTimeoutsSet) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.UDPIdle
+	size += 4 // m.TCPIdle
+	size += 4 // m.TCPTransient
+	return size
+}
+func (m *ACLPluginSessionTimeoutsSet) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeUint32(m.UDPIdle)
+	buf.EncodeUint32(m.TCPIdle)
+	buf.EncodeUint32(m.TCPTransient)
+	return buf.Bytes(), nil
+}
+func (m *ACLPluginSessionTimeoutsSet) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.UDPIdle = buf.DecodeUint32()
+	m.TCPIdle = buf.DecodeUint32()
+	m.TCPTransient = buf.DecodeUint32()
+	return nil
+}
+
+// ACLPluginSessionTimeoutsSetReply defines message 'acl_plugin_session_timeouts_set_reply'.
+type ACLPluginSessionTimeoutsSetReply struct {
+	Retval int32 `binapi:"i32,name=retval" json:"retval,omitempty"`
+}
+
+func (m *ACLPluginSessionTimeoutsSetReply) Reset() { *m = ACLPluginSessionTimeoutsSetReply{} }
+func (*ACLPluginSessionTimeoutsSetReply) GetMessageName() string {
+	return "acl_plugin_session_timeouts_set_reply"
+}
+func (*ACLPluginSessionTimeoutsSetReply) GetCrcString() string { return "e8d4e804" }
+func (*ACLPluginSessionTimeoutsSetReply) GetMessageType() api.MessageType {
+	return api.ReplyMessage
+}
+
+func (m *ACLPluginSessionTimeoutsSetReply) Size() (size int) {
+	if m == nil {
+		return 0
+	}
+	size += 4 // m.Retval
+	return size
+}
+func (m *ACLPluginSessionTimeoutsSetReply) Marshal(b []byte) ([]byte, error) {
+	if b == nil {
+		b = make([]byte, m.Size())
+	}
+	buf := codec.NewBuffer(b)
+	buf.EncodeInt32(m.Retval)
+	return buf.Bytes(), nil
+}
+func (m *ACLPluginSessionTimeoutsSetReply) Unmarshal(b []byte) error {
+	buf := codec.NewBuffer(b)
+	m.Retval = buf.DecodeInt32()
+	return nil
+}
+
 // ACLPluginUseHashLookupGet defines message 'acl_plugin_use_hash_lookup_get'.
 // InProgress: the message form may change in the future versions
 type ACLPluginUseHashLookupGet struct{}
@@ -1863,6 +2025,10 @@ func file_acl_binapi_init() {
 	api.RegisterMessage((*ACLPluginGetConnTableMaxEntriesReply)(nil), "acl_plugin_get_conn_table_max_entries_reply_7a096d3d")
 	api.RegisterMessage((*ACLPluginGetVersion)(nil), "acl_plugin_get_version_51077d14")
 	api.RegisterMessage((*ACLPluginGetVersionReply)(nil), "acl_plugin_get_version_reply_9b32cf86")
+	api.RegisterMessage((*ACLPluginSessionTimeoutsGet)(nil), "acl_plugin_session_timeouts_get_51077d14")
+	api.RegisterMessage((*ACLPluginSessionTimeoutsGetReply)(nil), "acl_plugin_session_timeouts_get_reply_71b90f66")
+	api.RegisterMessage((*ACLPluginSessionTimeoutsSet)(nil), "acl_plugin_session_timeouts_set_710a1dea")
+	api.RegisterMessage((*ACLPluginSessionTimeoutsSetReply)(nil), "acl_plugin_session_timeouts_set_reply_e8d4e804")
 	api.RegisterMessage((*ACLPluginUseHashLookupGet)(nil), "acl_plugin_use_hash_lookup_get_51077d14")
 	api.RegisterMessage((*ACLPluginUseHashLookupGetReply)(nil), "acl_plugin_use_hash_lookup_get_reply_5392ad31")
 	api.RegisterMessage((*ACLPluginUseHashLookupSet)(nil), "acl_plugin_use_hash_lookup_set_b3e225d2")
@@ -1910,6 +2076,10 @@ func AllMessages() []api.Message {
 		(*ACLPluginGetConnTableMaxEntriesReply)(nil),
 		(*ACLPluginGetVersion)(nil),
 		(*ACLPluginGetVersionReply)(nil),
+		(*ACLPluginSessionTimeoutsGet)(nil),
+		(*ACLPluginSessionTimeoutsGetReply)(nil),
+		(*ACLPluginSessionTimeoutsSet)(nil),
+		(*ACLPluginSessionTimeoutsSetReply)(nil),
 		(*ACLPluginUseHashLookupGet)(nil),
 		(*ACLPluginUseHashLookupGetReply)(nil),
 		(*ACLPluginUseHashLookupSet)(nil),

@@ -85,10 +85,59 @@ func TestLiveBridge(t *testing.T) {
 	if bs, err := vpp.dumpBridges(ctx); err != nil || bs["lanbr"] == nil || len(bs["lanbr"].members) != 2 {
 		t.Fatalf("bridge domain read back: %v %+v", err, bs)
 	}
+	// The BVI's input ACL must not judge what the appliance sends into the bridge: with the
+	// intra-zone action deny, a host still reaches the bridge address (ACL plugin's L2 features
+	// on the BVI, ADR-0176).
+	plainDeny := *bridged
+	pd := *bridged.Policy
+	pd.Zones = []policy.Zone{{Name: "lan", Interfaces: []string{"lanbr"}, IntraZoneAction: policy.ActionDeny}}
+	plainDeny.Policy = &pd
+	converge(&plainDeny)
+	if !ping("h1", "10.66.0.1") {
+		t.Fatal("intra-zone deny: h1 cannot reach the bridge address")
+	}
+	// Filtering (ADR-0176): with lan's intra-zone action deny, h1 and h2 no longer reach each
+	// other across the bridge, but still reach the bridge address. A rule from lan to lan lets
+	// h1 ping h2 (the replies pass on both members) and not the other way round.
+	filtering := *bridged
+	filtering.Network.Bridges = []appconfig.Bridge{bridged.Network.Bridges[0]}
+	filtering.Network.Bridges[0].Filtering = true
+	pol := *bridged.Policy
+	pol.Zones = []policy.Zone{{Name: "lan", Interfaces: []string{"lanbr"}, IntraZoneAction: policy.ActionDeny}}
+	filtering.Policy = &pol
+	converge(&filtering)
+	if ping("h1", "10.66.0.12") {
+		t.Fatal("filtering bridge: h1 reaches h2 though the intra-zone action is deny")
+	}
+	if !ping("h1", "10.66.0.1") {
+		t.Fatal("filtering bridge: h1 cannot reach the bridge address")
+	}
+	pol2 := pol
+	pol2.AddressObjects = []policy.AddressObject{{Name: "h2", Type: policy.AddressPrefix, Values: []string{"10.66.0.12/32"}}}
+	pol2.ServiceObjects = []policy.ServiceObject{{Name: "ping", Protocol: policy.ProtoICMP}}
+	pol2.Rules = []policy.Rule{{ID: "1", Name: "ping h2", Enabled: true, From: []string{"lan"}, To: []string{"lan"}, Dst: []string{"h2"},
+		Services: []string{"ping"}, Action: policy.ActionAllow}}
+	filtering.Policy = &pol2
+	converge(&filtering)
+	if !ping("h1", "10.66.0.12") {
+		t.Fatal("filtering bridge: the rule does not let h1 ping h2")
+	}
+	if ping("h2", "10.66.0.11") {
+		t.Fatal("filtering bridge: h2 pings h1 though no rule allows it")
+	}
+	converge(bridged) // filtering off: switched freely again
+	if !ping("h2", "10.66.0.11") {
+		t.Fatal("h2 cannot reach h1 after filtering was turned off")
+	}
+
 	// Dissolve: the ports return to L3, and the hosts are no longer switched together.
 	routed := &appconfig.Config{}
 	routed.Network.Interfaces = []appconfig.Interface{{Name: "eth1", IPConfig: appconfig.IPConfig{Addresses: []string{"10.66.0.1/24"}}}, {Name: "eth2"}}
 	converge(routed)
+	// h1 learned the BVI's MAC for 10.66.0.1; eth1 answers with its own now.
+	if out, err := sh("ip -n h1 neigh flush all"); err != nil {
+		t.Fatalf("neigh flush: %v %s", err, out)
+	}
 	if ping("h1", "10.66.0.12") {
 		t.Fatal("h1 still reaches h2 after the bridge was removed")
 	}

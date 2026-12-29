@@ -1,0 +1,175 @@
+From 9fc952e24dae13a87f898a1e52240f5496855de7 Mon Sep 17 00:00:00 2001
+From: Gencore <dev@invalid>
+Date: Mon, 28 Dec 2026 14:36:00 +0000
+Subject: [PATCH] acl: session timeouts over the binary API
+
+Type: feature
+
+The ACL plugin's session timeouts (UDP idle, TCP idle, TCP transient)
+could only be set from the CLI ("set acl-plugin session timeout"). A
+management plane that reconciles VPP over the binary API could not set
+them or read them back. acl_plugin_session_timeouts_set sets them (0
+leaves one unchanged) and acl_plugin_session_timeouts_get returns them.
+The API version is 2.1.0; existing messages are unchanged.
+
+Change-Id: I0000000000000000000000000000000000000020
+Signed-off-by: Gencore <dev@invalid>
+---
+ src/plugins/acl/acl.api    | 44 +++++++++++++++++++++++++++++++++++++-
+ src/plugins/acl/acl.c      | 37 ++++++++++++++++++++++++++++++++
+ src/plugins/acl/acl_test.c | 22 +++++++++++++++++++
+ 3 files changed, 102 insertions(+), 1 deletion(-)
+
+diff --git a/src/plugins/acl/acl.api b/src/plugins/acl/acl.api
+index 404b512..1d75d8a 100644
+--- a/src/plugins/acl/acl.api
++++ b/src/plugins/acl/acl.api
+@@ -19,7 +19,7 @@
+     used to control the ACL plugin
+ */
+ 
+-option version = "2.0.1";
++option version = "2.1.0";
+ 
+ import "plugins/acl/acl_types.api";
+ import "vnet/interface_types.api";
+@@ -498,6 +498,48 @@ autoreply define acl_stats_intf_counters_enable
+   option vat_help = "[disable]";
+ };
+ 
++/** \brief Set the session idle timeouts (seconds), as "set acl-plugin session timeout" does
++    @param client_index - opaque cookie to identify the sender
++    @param context - sender context, to match reply w/ request
++    @param udp_idle - idle timeout of non-TCP sessions; 0 leaves it unchanged
++    @param tcp_idle - idle timeout of established TCP sessions; 0 leaves it unchanged
++    @param tcp_transient - timeout of TCP sessions being opened or closed; 0 leaves it unchanged
++*/
++autoreply define acl_plugin_session_timeouts_set
++{
++  u32 client_index;
++  u32 context;
++  u32 udp_idle;
++  u32 tcp_idle;
++  u32 tcp_transient;
++};
++
++/** \brief Get the session idle timeouts
++    @param client_index - opaque cookie to identify the sender
++    @param context - sender context, to match reply w/ request
++*/
++define acl_plugin_session_timeouts_get
++{
++  u32 client_index;
++  u32 context;
++};
++
++/** \brief The session idle timeouts (seconds)
++    @param context - returned sender context, to match reply w/ request
++    @param retval - return code
++    @param udp_idle - idle timeout of non-TCP sessions
++    @param tcp_idle - idle timeout of established TCP sessions
++    @param tcp_transient - timeout of TCP sessions being opened or closed
++*/
++define acl_plugin_session_timeouts_get_reply
++{
++  u32 context;
++  i32 retval;
++  u32 udp_idle;
++  u32 tcp_idle;
++  u32 tcp_transient;
++};
++
+ /** \brief Enable hash-based ACL lookups (default) or disable them (use linear search)
+     @param client_index - opaque cookie to identify the sender
+     @param context - sender context, to match reply w/ request
+diff --git a/src/plugins/acl/acl.c b/src/plugins/acl/acl.c
+index 6724f50..cd33d6c 100644
+--- a/src/plugins/acl/acl.c
++++ b/src/plugins/acl/acl.c
+@@ -2481,6 +2481,43 @@ acl_set_timeout_sec (int timeout_type, u32 value)
+     (u64) (((f64) value) / ct->seconds_per_clock);
+ }
+ 
++static void
++vl_api_acl_plugin_session_timeouts_set_t_handler (
++  vl_api_acl_plugin_session_timeouts_set_t *mp)
++{
++  acl_main_t *am = &acl_main;
++  vl_api_acl_plugin_session_timeouts_set_reply_t *rmp;
++  u32 udp = ntohl (mp->udp_idle), tcp = ntohl (mp->tcp_idle),
++      transient = ntohl (mp->tcp_transient);
++  int rv = 0;
++
++  if (udp)
++    acl_set_timeout_sec (ACL_TIMEOUT_UDP_IDLE, udp);
++  if (tcp)
++    acl_set_timeout_sec (ACL_TIMEOUT_TCP_IDLE, tcp);
++  if (transient)
++    acl_set_timeout_sec (ACL_TIMEOUT_TCP_TRANSIENT, transient);
++  REPLY_MACRO (VL_API_ACL_PLUGIN_SESSION_TIMEOUTS_SET_REPLY);
++}
++
++static void
++vl_api_acl_plugin_session_timeouts_get_t_handler (
++  vl_api_acl_plugin_session_timeouts_get_t *mp)
++{
++  acl_main_t *am = &acl_main;
++  vl_api_acl_plugin_session_timeouts_get_reply_t *rmp;
++  int rv = 0;
++
++  REPLY_MACRO2 (VL_API_ACL_PLUGIN_SESSION_TIMEOUTS_GET_REPLY, ({
++		  rmp->udp_idle =
++		    htonl (am->session_timeout_sec[ACL_TIMEOUT_UDP_IDLE]);
++		  rmp->tcp_idle =
++		    htonl (am->session_timeout_sec[ACL_TIMEOUT_TCP_IDLE]);
++		  rmp->tcp_transient = htonl (
++		    am->session_timeout_sec[ACL_TIMEOUT_TCP_TRANSIENT]);
++		}));
++}
++
+ static void
+ acl_set_session_max_entries (u32 value)
+ {
+diff --git a/src/plugins/acl/acl_test.c b/src/plugins/acl/acl_test.c
+index 96968a2..8c2d3d7 100644
+--- a/src/plugins/acl/acl_test.c
++++ b/src/plugins/acl/acl_test.c
+@@ -90,6 +90,16 @@ static void vl_api_acl_plugin_get_version_reply_t_handler
+         vam->result_ready = 1;
+     }
+ 
++    static void
++    vl_api_acl_plugin_session_timeouts_get_reply_t_handler (
++      vl_api_acl_plugin_session_timeouts_get_reply_t *mp)
++    {
++      vat_main_t *vam = acl_test_main.vat_main;
++      clib_warning ("ACL session timeouts: udp idle %u tcp idle %u tcp transient %u",
++		    ntohl (mp->udp_idle), ntohl (mp->tcp_idle), ntohl (mp->tcp_transient));
++      vam->result_ready = 1;
++    }
++
+     static void
+     vl_api_acl_plugin_use_hash_lookup_get_reply_t_handler (
+       vl_api_acl_plugin_use_hash_lookup_get_reply_t *mp)
+@@ -589,6 +599,18 @@ api_acl_plugin_use_hash_lookup_set (vat_main_t *vam)
+   return ret;
+ }
+ 
++static int
++api_acl_plugin_session_timeouts_set (vat_main_t *vam)
++{
++  return -1; /* not offered in VAT */
++}
++
++static int
++api_acl_plugin_session_timeouts_get (vat_main_t *vam)
++{
++  return -1; /* not offered in VAT */
++}
++
+ static int
+ api_acl_plugin_use_hash_lookup_get (vat_main_t *vam)
+ {
+-- 
+2.43.0
+

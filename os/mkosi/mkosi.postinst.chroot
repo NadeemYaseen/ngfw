@@ -5,6 +5,9 @@ set -e
 mkdir -p /efi
 systemctl enable gencore-boot-check.timer
 systemctl enable gencore-recovery-key.service
+# ADR-0174: CPU isolation at run time when Secure Boot keeps the isolation arguments off the
+# kernel command line.
+systemctl enable gencore-cpu-isolation.service
 # ADR-0131: the data partition is sealed to PCR 7 and the signed PCR 11 policy, not to a pcrlock
 # policy; systemd-pcrlock's units fail on boots with a TPM (the policy maker under Secure Boot,
 # the Secure Boot policy measurement without it).

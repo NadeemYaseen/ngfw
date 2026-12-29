@@ -1,6 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
+import { downloadCapture, findConnectionCaptures } from '../../api/captures'
+import type { CapturedSession } from '../../api/captures'
 import { analytics, firewall } from '../../api/endpoints'
+import { useAuth } from '../../auth/AuthProvider'
 import type { ZeekConfig } from '../../api/appconfig'
 import type { ZeekRecord, ZeekStatus } from '../../api/types'
 import {
@@ -185,9 +188,76 @@ export function ZeekView() {
                 </div>
               ))}
           </dl>
+          {detail.src && detail.dst && <ConnectionCapture record={detail} />}
         </Dialog>
       )}
     </>
+  )
+}
+
+/**
+ * The packets of a record's connection, when the appliance captured them: by a rule's capture
+ * profile or after an IDS alert (ADR-0060). Zeek's records only describe the connection.
+ */
+function ConnectionCapture({ record }: { record: ZeekRecord }) {
+  const can = useAuth().can('capture:read')
+  const [state, setState] = useState<{
+    busy?: boolean
+    found?: CapturedSession[]
+    error?: string
+  }>({})
+  if (!can) return null
+  const find = async () => {
+    setState({ busy: true })
+    try {
+      const r = await findConnectionCaptures({
+        src: record.src,
+        dst: record.dst,
+        dst_port: record.dst_port,
+        proto: record.fields.proto,
+        ts: record.ts,
+        durationSec: Number(record.fields.duration) || 0,
+      })
+      setState({ found: r.sessions })
+    } catch (e) {
+      setState({ error: errorMessage(e) })
+    }
+  }
+  const download = async (id: string) => {
+    try {
+      await downloadCapture(id)
+    } catch (e) {
+      setState((s) => ({ ...s, error: errorMessage(e) }))
+    }
+  }
+  return (
+    <div className="gc-stack">
+      <h4>{t('zeek.capture')}</h4>
+      {state.error && <Alert tone="danger">{state.error}</Alert>}
+      {!state.found && (
+        <div>
+          <Button size="sm" onClick={() => void find()} disabled={state.busy}>
+            {t('zeek.findCapture')}
+          </Button>
+        </div>
+      )}
+      {state.found && state.found.length === 0 && (
+        <p className="gc-note">{t('zeek.notCaptured')}</p>
+      )}
+      {state.found?.map((s) => (
+        <div key={s.session_id}>
+          <Button
+            size="sm"
+            variant="primary"
+            aria-label={t('capture.downloadNamed', { id: s.session_id })}
+            onClick={() => void download(s.session_id)}
+          >
+            pcap
+          </Button>{' '}
+          {t('zeek.captured', { packets: formatNumber(s.packets), trigger: s.trigger })}
+        </div>
+      ))}
+    </div>
   )
 }
 

@@ -154,6 +154,10 @@ func compileFirewall(cfg *appconfig.Config, st *State, o CompileOptions) appconf
 			st.Zones[n] = z
 		}
 	}
+	// The v1 firewall's sessions follow the policy's timeouts (ADR-0177): the ACL plugin has
+	// one idle timeout for every non-TCP session, the longer of UDP and ICMP.
+	t := pol.Defaults.SessionTimeouts.Resolved()
+	st.ACLTimeouts = [3]uint32{max(t.UDP, t.ICMP), t.TCPEstablished, t.TCPClosing}
 	c.zoneSets(cfg)
 	c.checkUnsupported()
 	c.checkApps(cfg)
@@ -164,10 +168,28 @@ func compileFirewall(cfg *appconfig.Config, st *State, o CompileOptions) appconf
 	if c.probs.HasErrors() {
 		return c.probs
 	}
+	filtering := map[string]bool{}
+	for k, b := range cfg.Network.Bridges {
+		if b.Filtering {
+			filtering[b.Name] = c.checkFilteringBridge(fmt.Sprintf("/network/bridges/%d", k), b)
+		}
+	}
+	if c.probs.HasErrors() {
+		return c.probs
+	}
 	for _, n := range st.ordered() {
 		i := st.Interfaces[n]
 		if i.l2() {
-			continue // switched within its bridge; the bridge's BVI carries the ACLs
+			// Switched within its bridge; the bridge's BVI carries the ACLs of routed traffic.
+			// A filtering bridge's members also judge the switched traffic (ADR-0176).
+			if filtering[i.Bridge] {
+				in, out, inOrigin, outOrigin := c.memberACLs(i)
+				i.InACL, i.OutACL = inTag(n), outTag(n)
+				st.ACLs[i.InACL], st.ACLs[i.OutACL] = in, out
+				st.ACLOrigins[i.InACL], st.ACLOrigins[i.OutACL] = inOrigin, outOrigin
+				st.Interfaces[n] = i
+			}
+			continue
 		}
 		in, out, inOrigin, outOrigin := c.interfaceACLs(i)
 		i.InACL, i.OutACL = inTag(n), outTag(n)

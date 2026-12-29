@@ -31,6 +31,7 @@ import type {
   CGNATStatus,
   CentralInfo,
   LicenseStatus,
+  BootSecurityStatus,
   ConfigDiff,
   ConfigDocument,
   ConfigStatus,
@@ -183,6 +184,11 @@ export const system = {
       body: { enabled, reason: reason || undefined },
     }),
   license: () => api<LicenseStatus>(`${base}/system/license`),
+  bootSecurity: () => api<BootSecurityStatus>(`${base}/system/boot-security`),
+  recoveryKey: () => api<{ key: string }>(`${base}/system/boot-security/recovery-key`),
+  confirmRecoveryKey: () =>
+    api<void>(`${base}/system/boot-security/recovery-key`, { method: 'DELETE' }),
+  updateESP: () => api<{ output: string }>(`${base}/system/boot-security/esp`, { method: 'POST' }),
   installLicense: (license: string) =>
     api<LicenseStatus>(`${base}/system/license`, { method: 'PUT', body: { license } }),
   removeLicense: () => api<LicenseStatus>(`${base}/system/license`, { method: 'DELETE' }),

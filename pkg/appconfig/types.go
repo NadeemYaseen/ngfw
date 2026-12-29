@@ -599,6 +599,9 @@ type Bond struct {
 type Bridge struct {
 	Name    string   `json:"name" jsonschema:"required,pattern=^[a-zA-Z][a-zA-Z0-9_-]{0\\,14}$"`
 	Members []string `json:"members" jsonschema:"required,minItems=1,description=Interface\\, VLAN or bond names"`
+	// Filtering applies the bridge's zone policy to traffic switched between its members
+	// (DP-05, ADR-0176): the zone's own rules (from and to the zone) and its intra-zone action.
+	Filtering bool `json:"filtering,omitempty" jsonschema:"description=Filter traffic switched between the members with the bridge zone's own rules and intra-zone action (a filtering bridge)"`
 	IPConfig
 }
 

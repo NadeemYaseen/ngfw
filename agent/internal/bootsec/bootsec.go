@@ -21,6 +21,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/gencore/ngfw/agent/internal/cpuiso"
 )
 
 // EFI variable GUIDs (UEFI 2.10 §3.3; shim's for the MOK list).
@@ -63,8 +65,37 @@ type Status struct {
 	ShimOnESP *bool    `json:"shim_on_esp,omitempty"`
 	TPM       TPM      `json:"tpm"`
 	Data      DataPart `json:"data"`
+	// CPUIsolation is how the data plane's worker CPUs are isolated on this boot (ADR-0174);
+	// absent when gencore-cpu-isolation has not run (software edition).
+	CPUIsolation *CPUIsolation `json:"cpu_isolation,omitempty"`
 	// Notes say what the administrator should do, if anything.
 	Notes []string `json:"notes,omitempty"`
+}
+
+// CPUIsolation is gencore-cpu-isolation's report.
+type CPUIsolation struct {
+	// Mode: kernel (isolcpus on the command line), runtime (Secure Boot: cpusets, interrupts and
+	// work queues at run time) or none (the layout does not isolate).
+	Mode         string `json:"mode" jsonschema:"enum=kernel,enum=runtime,enum=none"`
+	Isolated     string `json:"isolated,omitempty"`
+	Housekeeping string `json:"housekeeping,omitempty"`
+	// NotApplied lists the boot-only arguments run time cannot apply (nohz_full, rcu_nocbs).
+	NotApplied []string `json:"not_applied,omitempty"`
+}
+
+// CPUIsolationFile is gencore-cpu-isolation's status (cpuiso.Result.Status).
+const CPUIsolationFile = "/run/gencore-os/cpu-isolation"
+
+func (r Reader) cpuIsolation() *CPUIsolation {
+	mode, kv := cpuiso.ReadMode(r.path(CPUIsolationFile))
+	if mode == "" {
+		return nil
+	}
+	c := &CPUIsolation{Mode: string(mode), Isolated: kv["ISOLATED"], Housekeeping: kv["HOUSEKEEPING"]}
+	if v := kv["NOT_APPLIED"]; v != "" {
+		c.NotApplied = strings.Split(v, ",")
+	}
+	return c
 }
 
 // TPM is the TPM the kernel found.
@@ -147,6 +178,7 @@ func (r Reader) Status() Status {
 	st.TPM = r.tpm()
 	st.MOKEnrolled = r.mokEnrolled()
 	st.Data = r.data()
+	st.CPUIsolation = r.cpuIsolation()
 	if st.Data.Managed && st.UEFI {
 		if b, err := os.ReadFile(r.path(ESPLoader)); err == nil {
 			shim := isShim(b)
@@ -286,6 +318,13 @@ func notes(st Status) []string {
 	}
 	if st.SecureBoot != "on" && st.ShimOnESP != nil && !*st.ShimOnESP {
 		n = append(n, "The ESP's boot loaders predate Secure Boot support: replace them (POST /api/v1/system/boot-security/esp) before turning Secure Boot on.")
+	}
+	if c := st.CPUIsolation; c != nil && c.Mode == "runtime" {
+		note := fmt.Sprintf("Secure Boot fixes the kernel command line, so the data plane's worker CPUs (%s) are isolated at run time: services, interrupts and work queues run on %s.", c.Isolated, c.Housekeeping)
+		if len(c.NotApplied) > 0 {
+			note += fmt.Sprintf(" %s cannot be applied after boot, so throughput can be somewhat lower than without Secure Boot.", strings.Join(c.NotApplied, " and "))
+		}
+		n = append(n, note)
 	}
 	if st.SecureBoot != "on" && st.MOKEnrolled != nil && !*st.MOKEnrolled && d.Managed {
 		n = append(n, "To turn Secure Boot on: enrol the GencoreOS certificate (gencore/secureboot.der on the ESP) with MokManager at the console, then enable Secure Boot in the firmware or VM settings. An encrypted data partition asks for its recovery key once after the change.")

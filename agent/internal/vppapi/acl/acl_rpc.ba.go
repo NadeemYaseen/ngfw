@@ -24,6 +24,8 @@ type RPCService interface {
 	ACLPluginControlPing(ctx context.Context, in *ACLPluginControlPing) (*ACLPluginControlPingReply, error)
 	ACLPluginGetConnTableMaxEntries(ctx context.Context, in *ACLPluginGetConnTableMaxEntries) (*ACLPluginGetConnTableMaxEntriesReply, error)
 	ACLPluginGetVersion(ctx context.Context, in *ACLPluginGetVersion) (*ACLPluginGetVersionReply, error)
+	ACLPluginSessionTimeoutsGet(ctx context.Context, in *ACLPluginSessionTimeoutsGet) (*ACLPluginSessionTimeoutsGetReply, error)
+	ACLPluginSessionTimeoutsSet(ctx context.Context, in *ACLPluginSessionTimeoutsSet) (*ACLPluginSessionTimeoutsSetReply, error)
 	ACLPluginUseHashLookupGet(ctx context.Context, in *ACLPluginUseHashLookupGet) (*ACLPluginUseHashLookupGetReply, error)
 	ACLPluginUseHashLookupSet(ctx context.Context, in *ACLPluginUseHashLookupSet) (*ACLPluginUseHashLookupSetReply, error)
 	ACLStatsIntfCountersEnable(ctx context.Context, in *ACLStatsIntfCountersEnable) (*ACLStatsIntfCountersEnableReply, error)
@@ -243,6 +245,24 @@ func (c *serviceClient) ACLPluginGetVersion(ctx context.Context, in *ACLPluginGe
 		return nil, err
 	}
 	return out, nil
+}
+
+func (c *serviceClient) ACLPluginSessionTimeoutsGet(ctx context.Context, in *ACLPluginSessionTimeoutsGet) (*ACLPluginSessionTimeoutsGetReply, error) {
+	out := new(ACLPluginSessionTimeoutsGetReply)
+	err := c.conn.Invoke(ctx, in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, api.RetvalToVPPApiError(out.Retval)
+}
+
+func (c *serviceClient) ACLPluginSessionTimeoutsSet(ctx context.Context, in *ACLPluginSessionTimeoutsSet) (*ACLPluginSessionTimeoutsSetReply, error) {
+	out := new(ACLPluginSessionTimeoutsSetReply)
+	err := c.conn.Invoke(ctx, in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, api.RetvalToVPPApiError(out.Retval)
 }
 
 func (c *serviceClient) ACLPluginUseHashLookupGet(ctx context.Context, in *ACLPluginUseHashLookupGet) (*ACLPluginUseHashLookupGetReply, error) {

@@ -173,6 +173,21 @@ func TestCapdWritesSessionsAndPcap(t *testing.T) {
 	if got, _ := s.Sessions(Filter{Addr: "198.51.100.7"}); len(got) != 2 {
 		t.Fatalf("by address: %d", len(got))
 	}
+	// One connection, as a Zeek record names it (IDS-10): both addresses either way round.
+	for _, c := range []struct {
+		f    Filter
+		want int
+	}{
+		{Filter{Addr: "198.51.100.7", Peer: "10.0.0.2", Port: 53, Proto: 17}, 2},
+		{Filter{Addr: "10.0.0.2", Peer: "198.51.100.7", Port: 40000}, 2},
+		{Filter{Addr: "198.51.100.7", Peer: "10.0.0.3"}, 0},
+		{Filter{Addr: "198.51.100.7", Port: 54}, 0},
+		{Filter{Proto: 6}, 0},
+	} {
+		if got, _ := s.Sessions(c.f); len(got) != c.want {
+			t.Errorf("%+v: %d sessions, want %d", c.f, len(got), c.want)
+		}
+	}
 	if got, _ := s.Sessions(Filter{SessionID: 1 << 60}); len(got) != 1 || got[0].Trigger != "alert" || got[0].Stored != 64 {
 		t.Fatalf("by session: %+v", got)
 	}

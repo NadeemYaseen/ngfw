@@ -188,3 +188,18 @@ Built as decided, with these details settled in the code:
 
 Not done yet: the lab measurement on real NICs (the per-core rate bound in Consequences) and
 ECN marking instead of dropping.
+
+## Addendum 2026-12-28: ECN
+
+The CoDel stage marks packets of ECN-capable transports instead of dropping them, as FQ-CoDel
+and CAKE do by default (RFC 8290 §4.1, RFC 3168). The logic follows Linux's CoDel:
+
+- IPv4 ECT(0) or ECT(1) becomes CE, with the header checksum updated incrementally. In IPv6
+  the traffic class's two low bits are set.
+- In the dropping state, a mark ends the round and the next signal follows the control law.
+- Overflow drops (a full queue) are never replaced by marks.
+
+The per-tin counter is `ecn_marks`: in the API (gshape 0.2.0), `GET /api/v1/network/shapers`,
+`show gshape` and the UI. Marking is always on; there is no setting, as with CAKE's default.
+TestLiveShaping checks it with ECN-capable TCP, with 0 and 2 workers: about 580 marks and no
+CoDel drops; the rate stays within 5%.

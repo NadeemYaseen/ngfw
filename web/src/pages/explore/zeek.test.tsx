@@ -70,6 +70,29 @@ function routes(patches: unknown[], zeek: object | undefined) {
         log: url.searchParams.get('log') ?? 'conn',
         records: url.searchParams.get('log') === 'http' ? [httpRecord] : [],
       }),
+    'GET /api/v1/captures': ({ url }: { url: URL }) =>
+      json({
+        sessions:
+          url.searchParams.get('peer') === '10.0.2.2'
+            ? [
+                {
+                  session_id: '42',
+                  profile: 'web',
+                  profile_index: 0,
+                  trigger: 'policy',
+                  first: '2026-12-22T10:13:12Z',
+                  last: '2026-12-22T10:13:13Z',
+                  packets: 12,
+                  bytes: 4000,
+                  stored: 4000,
+                  proto: 6,
+                  src: '10.0.1.2:58366',
+                  dst: '10.0.2.2:8080',
+                  segments: 1,
+                },
+              ]
+            : [],
+      }),
     'GET /api/v1/config/status': () => json({ has_candidate: false }),
     'GET /api/v1/config/running': () =>
       json({
@@ -130,5 +153,14 @@ describe('Threats › Network logs (Zeek)', () => {
     await user.click(within(table).getAllByRole('button')[0])
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByText('gencore-e2e/1.0')).toBeInTheDocument()
+    // Its connection's packets, when the appliance captured them (IDS-10).
+    await user.click(within(dialog).getByRole('button', { name: 'Find packet capture' }))
+    expect(await within(dialog).findByRole('button', { name: /42/ })).toBeInTheDocument()
+    expect(within(dialog).getByText(/12 packets captured \(policy\)/)).toBeInTheDocument()
+    const find = calls.filter((c) => c.path === '/api/v1/captures').at(-1)
+    expect(find?.query.get('addr')).toBe('10.0.1.2')
+    expect(find?.query.get('peer')).toBe('10.0.2.2')
+    expect(find?.query.get('port')).toBe('8080')
+    expect(new Date(find?.query.get('since') ?? '').getTime()).toBe(httpRecord.ts - 60_000)
   })
 })

@@ -47,6 +47,7 @@ const (
 	OpEnableNAT64       OpKind = "enable-nat64"
 	OpSetURPF           OpKind = "set-urpf"
 	OpSetCoPP           OpKind = "set-copp"
+	OpSetACLTimeouts    OpKind = "set-acl-timeouts"
 	OpSetLLDP           OpKind = "set-lldp"
 	OpSetLLDPPort       OpKind = "set-lldp-port"
 	OpAddVRRP           OpKind = "add-vrrp"
@@ -187,6 +188,8 @@ type Op struct {
 	URPF string
 	// Rate is OpSetCoPP's packets per second (0 = off) and OpNATSessionLimit's sessions.
 	Rate uint32
+	// ACLTimeouts are OpSetACLTimeouts' timeouts (State.ACLTimeouts).
+	ACLTimeouts [3]uint32
 	// LLDPName is OpSetLLDP's system name; LLDPPort OpSetLLDPPort's announcement (with On).
 	LLDPName string
 	LLDPPort LLDPPort
@@ -394,6 +397,8 @@ func (o Op) String() string {
 		return fmt.Sprintf("%s %s (%s)", o.Kind, o.IKE.Conn, o.IKE.Name)
 	case OpSetCoPP:
 		return fmt.Sprintf("%s %d pps", o.Kind, o.Rate)
+	case OpSetACLTimeouts:
+		return fmt.Sprintf("%s udp %d tcp %d transient %d", o.Kind, o.ACLTimeouts[0], o.ACLTimeouts[1], o.ACLTimeouts[2])
 	case OpSetLLDP:
 		return fmt.Sprintf("%s %q", o.Kind, o.LLDPName)
 	case OpSetLLDPPort:
@@ -823,6 +828,10 @@ func Diff(cur, want *State) []Op {
 		if _, ok := cur.Tables[id]; !ok {
 			add(Op{Kind: OpAddTable, Table: id})
 		}
+	}
+	// 5a. The ACL plugin's session timeouts (ADR-0177), before sessions are made.
+	if want.ACLTimeouts != ([3]uint32{}) && want.ACLTimeouts != cur.ACLTimeouts {
+		add(Op{Kind: OpSetACLTimeouts, ACLTimeouts: want.ACLTimeouts})
 	}
 	// 5b. New or changed ACLs, replaced in place (atomic), before anything binds them.
 	for _, tag := range sortedACLs(want) {

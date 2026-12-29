@@ -84,6 +84,27 @@ func (s *Server) handleCaptures(_ http.ResponseWriter, r *http.Request, _ *Princ
 		}
 		f.Addr = a.String()
 	}
+	if v := q.Get("peer"); v != "" {
+		a, err := netip.ParseAddr(v)
+		if err != nil || f.Addr == "" {
+			return nil, errf(http.StatusBadRequest, "request.bad_addr", "peer: an IP address expected, with addr")
+		}
+		f.Peer = a.String()
+	}
+	if v := q.Get("port"); v != "" {
+		n, err := strconv.ParseUint(v, 10, 16)
+		if err != nil || n == 0 {
+			return nil, errf(http.StatusBadRequest, "request.bad_port", "port: 1-65535 expected")
+		}
+		f.Port = uint16(n)
+	}
+	if v := q.Get("proto"); v != "" {
+		n, ok := map[string]uint8{"tcp": 6, "udp": 17, "icmp": 1, "icmp6": 58}[v]
+		if !ok {
+			return nil, errf(http.StatusBadRequest, "request.bad_proto", "proto: tcp, udp, icmp or icmp6 expected")
+		}
+		f.Proto = n
+	}
 	if v := q.Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > 5000 {

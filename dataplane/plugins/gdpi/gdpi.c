@@ -28,10 +28,64 @@
 #include <vppinfra/bihash_16_8.h>
 #include <vppinfra/bihash_template.c>
 #include <vlib/handoff.h>
+#include <malloc.h>
+#include <unistd.h>
 
 #include <gdpi/gdpi.h>
 
 gdpi_main_t gdpi_main;
+
+/* nDPI's allocator (DPI-07, ADR-0175): libc's, as before, with what it holds counted. The size is
+ * glibc's usable size of the block on both sides, so the count needs no header and stays right
+ * even if nDPI frees a block it did not get from here. Installed in gdpi_init, before nDPI
+ * allocates anything (detection modules are made later, by the API). */
+static void *
+gdpi_ndpi_malloc (size_t n)
+{
+  void *p = malloc (n);
+  if (p)
+    clib_atomic_fetch_add_relax (&gdpi_main.ndpi_mem, (i64) malloc_usable_size (p));
+  return p;
+}
+
+static void
+gdpi_ndpi_free (void *p)
+{
+  if (!p)
+    return;
+  clib_atomic_fetch_sub_relax (&gdpi_main.ndpi_mem, (i64) malloc_usable_size (p));
+  free (p);
+}
+
+static void *
+gdpi_ndpi_calloc (size_t n, size_t size)
+{
+  void *p = calloc (n, size);
+  if (p)
+    clib_atomic_fetch_add_relax (&gdpi_main.ndpi_mem, (i64) malloc_usable_size (p));
+  return p;
+}
+
+static void *
+gdpi_ndpi_realloc (void *old, size_t n)
+{
+  i64 before = old ? (i64) malloc_usable_size (old) : 0;
+  void *p = realloc (old, n);
+  if (p)
+    clib_atomic_fetch_add_relax (&gdpi_main.ndpi_mem, (i64) malloc_usable_size (p) - before);
+  else if (!n && old) /* realloc (p, 0) freed it */
+    clib_atomic_fetch_sub_relax (&gdpi_main.ndpi_mem, before);
+  return p;
+}
+
+static void *
+gdpi_ndpi_aligned_malloc (size_t align, size_t n)
+{
+  void *p = aligned_alloc (align, (n + align - 1) / align * align);
+  if (p)
+    clib_atomic_fetch_add_relax (&gdpi_main.ndpi_mem, (i64) malloc_usable_size (p));
+  return p;
+}
 
 /* Per-flow buffers of the metadata extractors (ADR-0128), from the main heap. */
 static void *
@@ -472,6 +526,17 @@ gdpi_show_command_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command
 		   "  flows: %llu active (%llu inspecting), %llu created, %llu classified, "
 		   "%llu gave up, %llu expired, %llu not tracked (table full), %llu exported, %llu blocked",
 		   active, inspecting, created, classified, gave_up, expired, full, exported, blocked);
+  {
+    u64 capped = 0;
+    vec_foreach (pt, gm->per_thread)
+      capped += pt->mem_capped;
+    i64 used = clib_max (gm->ndpi_mem, 0);
+    if (gm->ndpi_mem_cap)
+      vlib_cli_output (vm, "  nDPI memory (ADR-0175): %.1f of %.0f MB; %llu flows not classified for want of it",
+		       (f64) used / (1 << 20), (f64) gm->ndpi_mem_cap / (1 << 20), capped);
+    else
+      vlib_cli_output (vm, "  nDPI memory (ADR-0175): %.1f MB, no budget", (f64) used / (1 << 20));
+  }
   u64 fw_sessions = 0;
   vec_foreach (pt, gm->per_thread)
     fw_sessions += pt->fw_sessions;
@@ -559,6 +624,8 @@ gdpi_config (vlib_main_t *vm, unformat_input_t *input)
 	;
       else if (unformat (input, "clients-per-thread %u", &gm->clients_per_thread))
 	;
+      else if (unformat (input, "memory-mb %llu", &gm->ndpi_mem_cap))
+	gm->ndpi_mem_cap = gm->ndpi_mem_cap ? gm->ndpi_mem_cap << 20 : ~0ULL; /* 0: no budget */
       else if (unformat (input, "pen %u", &gm->pen))
 	;
       else if (unformat (input, "no-export"))
@@ -597,6 +664,15 @@ gdpi_init (vlib_main_t *vm)
   if (!gm->pen)
     gm->pen = GDPI_LAB_PEN;
   gm->export_enabled = !gm->export_disabled_by_config;
+  if (!gm->ndpi_mem_cap)
+    {
+      u64 phys = (u64) sysconf (_SC_PHYS_PAGES) * (u64) sysconf (_SC_PAGESIZE);
+      gm->ndpi_mem_cap = clib_min (GDPI_MEM_CAP_MAX, clib_max (GDPI_MEM_CAP_MIN, phys / 8));
+    }
+  else if (gm->ndpi_mem_cap == ~0ULL)
+    gm->ndpi_mem_cap = 0;
+  ndpi_set_memory_alloction_functions (gdpi_ndpi_malloc, gdpi_ndpi_free, gdpi_ndpi_calloc, gdpi_ndpi_realloc,
+				       gdpi_ndpi_aligned_malloc, gdpi_ndpi_free, gdpi_ndpi_malloc, gdpi_ndpi_free);
   gm_alloc_fn = gdpi_meta_alloc;
   gm_free_fn = clib_mem_free;
   gm->blocked_addrs = hash_create (0, sizeof (uword));

@@ -167,3 +167,16 @@ boot) with a recovery key for when measurements change.
   physical TPMs, the product image under Secure Boot and the ESP replacement are not tested.
 - The ISO installer still boots its own unsigned GRUB: install with Secure Boot off, then turn it
   on (follow-up).
+
+## Addendum 2026-12-28
+
+Follow-ups done:
+
+- **§2 isolation:** CPU isolation under Secure Boot is applied at run time (ADR-0174).
+- **§7 bundle check:** an encrypted appliance refuses a GencoreOS bundle whose manifest lacks
+  `[meta.gencore] data-encryption=luks2-tpm2`. This covers both an upload (System › Updates)
+  and a Central rollout. The agent reads the bundle with `rauc info --output-format=shell`,
+  which verifies the signature first, before the slot is written.
+- **Installer ISO:** it boots under Secure Boot through shim (ADR-0174 §3).
+- **UI:** System › Boot security shows this report, the recovery key flow, the replacement of
+  the ESP's loaders and the CPU isolation mode.

@@ -24,8 +24,8 @@ const _ = api.GoVppAPIPackageIsVersion2
 
 const (
 	APIFile    = "gshape"
-	APIVersion = "0.1.0"
-	VersionCrc = 0x3d87b87f
+	APIVersion = "0.2.0"
+	VersionCrc = 0xb13193b1
 )
 
 // GshapeTin defines type 'gshape_tin'.
@@ -37,6 +37,7 @@ type GshapeTin struct {
 	BacklogPackets uint32 `binapi:"u32,name=backlog_packets" json:"backlog_packets,omitempty"`
 	BacklogBytes   uint32 `binapi:"u32,name=backlog_bytes" json:"backlog_bytes,omitempty"`
 	MaxDelayUs     uint32 `binapi:"u32,name=max_delay_us" json:"max_delay_us,omitempty"`
+	EcnMarks       uint64 `binapi:"u64,name=ecn_marks" json:"ecn_marks,omitempty"`
 }
 
 // A shaper. tins: voice, video, best effort, bulk.
@@ -54,7 +55,7 @@ type GshapeShaperDetails struct {
 
 func (m *GshapeShaperDetails) Reset()               { *m = GshapeShaperDetails{} }
 func (*GshapeShaperDetails) GetMessageName() string { return "gshape_shaper_details" }
-func (*GshapeShaperDetails) GetCrcString() string   { return "42c2f6eb" }
+func (*GshapeShaperDetails) GetCrcString() string   { return "b52c5c86" }
 func (*GshapeShaperDetails) GetMessageType() api.MessageType {
 	return api.ReplyMessage
 }
@@ -78,6 +79,7 @@ func (m *GshapeShaperDetails) Size() (size int) {
 		size += 4 // m.Tins[j1].BacklogPackets
 		size += 4 // m.Tins[j1].BacklogBytes
 		size += 4 // m.Tins[j1].MaxDelayUs
+		size += 8 // m.Tins[j1].EcnMarks
 	}
 	return size
 }
@@ -101,6 +103,7 @@ func (m *GshapeShaperDetails) Marshal(b []byte) ([]byte, error) {
 		buf.EncodeUint32(m.Tins[j0].BacklogPackets)
 		buf.EncodeUint32(m.Tins[j0].BacklogBytes)
 		buf.EncodeUint32(m.Tins[j0].MaxDelayUs)
+		buf.EncodeUint64(m.Tins[j0].EcnMarks)
 	}
 	return buf.Bytes(), nil
 }
@@ -121,6 +124,7 @@ func (m *GshapeShaperDetails) Unmarshal(b []byte) error {
 		m.Tins[j0].BacklogPackets = buf.DecodeUint32()
 		m.Tins[j0].BacklogBytes = buf.DecodeUint32()
 		m.Tins[j0].MaxDelayUs = buf.DecodeUint32()
+		m.Tins[j0].EcnMarks = buf.DecodeUint64()
 	}
 	return nil
 }
@@ -242,7 +246,7 @@ func (m *GshapeShaperSetReply) Unmarshal(b []byte) error {
 
 func init() { file_gshape_binapi_init() }
 func file_gshape_binapi_init() {
-	api.RegisterMessage((*GshapeShaperDetails)(nil), "gshape_shaper_details_42c2f6eb")
+	api.RegisterMessage((*GshapeShaperDetails)(nil), "gshape_shaper_details_b52c5c86")
 	api.RegisterMessage((*GshapeShaperDump)(nil), "gshape_shaper_dump_51077d14")
 	api.RegisterMessage((*GshapeShaperSet)(nil), "gshape_shaper_set_0a4b3477")
 	api.RegisterMessage((*GshapeShaperSetReply)(nil), "gshape_shaper_set_reply_e8d4e804")

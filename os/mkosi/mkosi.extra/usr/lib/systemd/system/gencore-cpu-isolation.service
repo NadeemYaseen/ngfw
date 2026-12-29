@@ -1,0 +1,19 @@
+# GencoreOS (OS-10, ADR-0174): under Secure Boot the signed kernel image's built-in command line
+# is used, so this machine's isolation arguments (/efi/gencore/cmdline, written by first boot) do
+# not reach the kernel. This applies what can be applied at run time, before VPP starts:
+# services, sessions and PID 1 on the housekeeping CPUs (cgroup cpusets), interrupts and unbound
+# work queues there too. With isolcpus on the command line it only records MODE=kernel.
+[Unit]
+Description=GencoreOS: isolate the data plane's worker CPUs at run time
+ConditionPathExists=/usr/local/bin/gencore-agent
+RequiresMountsFor=/efi
+After=local-fs.target
+Before=vpp.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/gencore-agent cpu-isolation
+
+[Install]
+WantedBy=multi-user.target

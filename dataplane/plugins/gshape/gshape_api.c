@@ -63,6 +63,7 @@ vl_api_gshape_shaper_dump_t_handler (vl_api_gshape_shaper_dump_t *mp)
 	  o->sent_bytes = clib_host_to_net_u64 (t->sent_bytes);
 	  o->codel_drops = clib_host_to_net_u64 (t->codel_drops);
 	  o->overflow_drops = clib_host_to_net_u64 (t->overflow_drops);
+	  o->ecn_marks = clib_host_to_net_u64 (t->ecn_marks);
 	  o->backlog_packets = htonl (t->backlog_pkts);
 	  o->backlog_bytes = htonl ((u32) t->backlog_bytes);
 	  o->max_delay_us = htonl ((u32) (t->max_delay * 1e6));

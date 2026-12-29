@@ -53,7 +53,7 @@ func run(root, media string) error {
 		mediaDisk = DiskOf(root, dev)
 	}
 	version := strings.TrimSpace(readTrim(filepath.Join(media, "gencore/version")))
-	fmt.Fprintf(out, "\nGencoreOS %s installer\n\n", version)
+	fmt.Fprintf(out, "\nGencoreOS %s installer (Secure Boot %s)\n\n", version, SecureBootState(root))
 
 	all, err := Disks(root, mediaDisk)
 	if err != nil {
@@ -252,4 +252,17 @@ func dnsError(s string) error {
 		}
 	}
 	return nil
+}
+
+// SecureBootState is "on", "off" or "not UEFI": the firmware's SecureBoot variable (attributes,
+// then one byte) under root's /sys. Support asks for it when media does not start (ADR-0174).
+func SecureBootState(root string) string {
+	if _, err := os.Stat(filepath.Join(root, "sys/firmware/efi")); err != nil {
+		return "not UEFI"
+	}
+	b, err := os.ReadFile(filepath.Join(root, "sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"))
+	if err == nil && len(b) == 5 && b[4] == 1 {
+		return "on"
+	}
+	return "off"
 }

@@ -248,6 +248,12 @@ type State struct {
 	Routes     map[RouteKey]Route
 	// ACLs are keyed by tag (gc:in:<interface>, gc:out:<interface>).
 	ACLs map[string][]ACLRule
+	// ACLTimeouts are the ACL plugin's session timeouts in seconds: idle of non-TCP sessions,
+	// idle of established TCP, TCP being opened or closed (policy.defaults.session_timeouts,
+	// FW-07, ADR-0177). Zero: not set. NoACLTimeouts is read back: VPP's ACL plugin has no
+	// timeout API (patch 0020).
+	ACLTimeouts   [3]uint32
+	NoACLTimeouts bool
 	// URPF is the reverse-path filtering mode per interface (strict, loose; FW-06).
 	URPF map[string]string
 	// CoPP is the control-plane policing rate in packets per second (0 = off; FW-06).
@@ -775,6 +781,7 @@ func (s *State) Clone() *State {
 	}
 	c.WAN, c.NoWAN = s.WAN.clone(), s.NoWAN
 	c.LLDP, c.LLDPName, c.NoLLDP = maps.Clone(s.LLDP), s.LLDPName, s.NoLLDP
+	c.ACLTimeouts, c.NoACLTimeouts = s.ACLTimeouts, s.NoACLTimeouts
 	if s.VRRP != nil {
 		c.VRRP = map[VRRPKey]VRRP{}
 		for k, v := range s.VRRP {

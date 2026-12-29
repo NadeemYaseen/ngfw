@@ -507,6 +507,10 @@
           "minItems": 1,
           "description": "Interface, VLAN or bond names"
         },
+        "filtering": {
+          "type": "boolean",
+          "description": "Filter traffic switched between the members with the bridge zone's own rules and intra-zone action (a filtering bridge)"
+        },
         "description": {
           "type": "string"
         },

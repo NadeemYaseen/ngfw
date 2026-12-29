@@ -288,9 +288,9 @@ gshape_show_command_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_comma
 	{
 	  gshape_tin_t *t = &s->tins[i];
 	  vlib_cli_output (vm, "  %-11s sent %lu pkts %lu bytes, drops codel %lu overflow %lu, "
-			       "backlog %u pkts, max delay %.2f ms",
+			       "ecn marks %lu, backlog %u pkts, max delay %.2f ms",
 			   gshape_tin_names[i], t->sent_pkts, t->sent_bytes, t->codel_drops,
-			   t->overflow_drops, t->backlog_pkts, t->max_delay * 1e3);
+			   t->overflow_drops, t->ecn_marks, t->backlog_pkts, t->max_delay * 1e3);
 	}
     }
   return 0;

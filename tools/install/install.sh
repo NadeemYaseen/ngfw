@@ -355,6 +355,16 @@ if [ "$firstboot" = 1 ]; then
     log "kernel arguments for this machine in $esp/gencore/cmdline.cfg"
     for a in $KERNEL_ARGS; do grep -qw -- "$a" /proc/cmdline || reboot_needed=1; done
     [ -z "$KERNEL_ARGS" ] && grep -qw isolcpus /proc/cmdline && reboot_needed=1
+    # Under Secure Boot the signed kernel image uses its built-in command line: a reboot would
+    # not apply the arguments. gencore-cpu-isolation applies the isolation at run time instead
+    # (ADR-0174), now and on every boot.
+    sb=/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c
+    if [ -r "$sb" ] && [ "$(od -An -tu1 -j4 -N1 "$sb" | tr -d ' ')" = 1 ]; then
+      reboot_needed=0
+      systemctl restart gencore-cpu-isolation.service 2>/dev/null ||
+        warn "Secure Boot: CPU isolation at run time failed (journalctl -u gencore-cpu-isolation)"
+      log "Secure Boot: CPU isolation applied at run time ($(grep '^MODE=' /run/gencore-os/cpu-isolation 2>/dev/null))"
+    fi
   else
     warn "no boot partition mounted: kernel arguments ($KERNEL_ARGS) not recorded"
   fi

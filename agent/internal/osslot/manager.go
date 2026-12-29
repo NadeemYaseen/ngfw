@@ -36,6 +36,8 @@ type Manager struct {
 	// Cmdline and BootID: the defaults' files, replaceable in tests.
 	Cmdline, BootID string
 	Now             func() time.Time
+	// Encrypted reports whether the data partition is encrypted (bootsec); nil: it is not.
+	Encrypted func() bool
 
 	mu         sync.Mutex
 	installing bool
@@ -234,17 +236,13 @@ func (m *Manager) Install(ctx context.Context, body io.Reader) (string, error) {
 		_ = os.Remove(file)
 		return fail(fmt.Errorf("upload: %w", err))
 	}
-	// The signature, compatible string and format, before the slot is touched.
-	out, err := runner.Or(m.Exec).Output(ctx, m.cmd(), "info", "--output-format=json", file)
+	// The signature, compatible string and format, before the slot is touched; on an encrypted
+	// appliance also that the release can open the data partition (ADR-0131 §7).
+	info, err := InspectBundle(ctx, m.Exec, m.cmd(), file, m.Encrypted != nil && m.Encrypted())
 	if err != nil {
 		_ = os.Remove(file)
-		return fail(fmt.Errorf("not a GencoreOS update for this appliance: %s", raucError(err)))
+		return fail(err)
 	}
-	var info struct {
-		Compatible string `json:"compatible"`
-		Version    string `json:"version"`
-	}
-	_ = json.Unmarshal(out, &info)
 	m.mu.Lock()
 	m.version = info.Version
 	m.mu.Unlock()

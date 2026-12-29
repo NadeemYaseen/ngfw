@@ -80,6 +80,9 @@ type Filter struct {
 	Since, Until time.Time // overlap with [Since, Until]; zero: open
 	SessionID    uint64    // 0: any
 	Addr         string    // an endpoint address (without port); empty: any
+	Peer         string    // with Addr: the other endpoint's address; empty: any
+	Port         uint16    // a port of either endpoint; 0: any
+	Proto        uint8     // IP protocol; 0: any
 	Limit        int       // most recent first; 0: 500
 }
 
@@ -144,6 +147,16 @@ func (s *Store) Sessions(f Filter) ([]CapturedSession, error) {
 		if f.Addr != "" && !endpointIs(m.Src, f.Addr) && !endpointIs(m.Dst, f.Addr) {
 			continue
 		}
+		// One connection (a Zeek record's, IDS-10): both addresses in either direction.
+		if f.Peer != "" && !isPair(m.Src, m.Dst, f.Addr, f.Peer) {
+			continue
+		}
+		if f.Port != 0 && endpointPort(m.Src) != f.Port && endpointPort(m.Dst) != f.Port {
+			continue
+		}
+		if f.Proto != 0 && m.Proto != f.Proto {
+			continue
+		}
 		m.Offset = 0 // per segment; meaningless merged
 		out = append(out, *m)
 	}
@@ -152,6 +165,19 @@ func (s *Store) Sessions(f Filter) ([]CapturedSession, error) {
 		out = out[:f.Limit]
 	}
 	return out, nil
+}
+
+// isPair: the endpoints src and dst are the addresses a and b, either way round.
+func isPair(src, dst, a, b string) bool {
+	return endpointIs(src, a) && endpointIs(dst, b) || endpointIs(src, b) && endpointIs(dst, a)
+}
+
+// endpointPort is an endpoint's port (0 when it has none).
+func endpointPort(ep string) uint16 {
+	if ap, err := netip.ParseAddrPort(ep); err == nil {
+		return ap.Port()
+	}
+	return 0
 }
 
 func endpointIs(ep, addr string) bool {

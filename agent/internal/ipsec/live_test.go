@@ -13,17 +13,11 @@ import (
 	"net"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
-	"go.fd.io/govpp/adapter/socketclient"
-	"go.fd.io/govpp/core"
-
-	"github.com/gencore/ngfw/agent/internal/hostroute"
-	"github.com/gencore/ngfw/agent/internal/vpprender"
 	"github.com/gencore/ngfw/pkg/appconfig"
 	"github.com/gencore/ngfw/pkg/policy"
 )
@@ -59,13 +53,6 @@ func TestLiveIPsec(t *testing.T) {
 	if _, err := sh("command -v charon-systemd && test -e /usr/lib/ipsec/plugins/libstrongswan-eap-identity.so"); err != nil {
 		t.Skip("strongSwan missing in the VPP container (rebuild tools/vpp-dev)")
 	}
-	pid, err := exec.Command("docker", "inspect", "-f", "{{.State.Pid}}", ctr).Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	nsPath := "/proc/" + strings.TrimSpace(string(pid)) + "/root/run/netns/dataplane"
-	runDir := filepath.Dir(sock) // the container's /run/vpp volume, seen from here
-
 	// Hosts: h1 on the LAN, h2 the Internet router, h3 the peer and road warrior behind it with
 	// the branch network 192.168.60.0/24.
 	t.Cleanup(func() {
@@ -92,36 +79,8 @@ func TestLiveIPsec(t *testing.T) {
 		ip netns exec h1 sh -c 'while :; do echo hi | nc -l -N -p 5000 >/dev/null 2>&1; done' >/dev/null 2>&1 &
 		true`)
 
-	// The appliance's charon: the shipped configuration, its VICI socket on the shared volume.
-	conf, err := os.ReadFile("../../../engines/strongswan/gencore.conf")
-	if err != nil {
-		t.Fatal(err)
-	}
-	appConf := strings.Replace(string(conf), "unix:///run/charon.vici", "unix:///run/vpp/charon.vici", 1)
-	// No journal in the container: log to a file.
-	appConf = strings.Replace(appConf, "  journal {", "  filelog {\n    app {\n      path = /srv/gc-ipsec/app/charon.log\n      flush_line = yes\n      default = 1\n      ike = 2\n      knl = 2\n    }\n  }\n  journal {", 1)
-	must("charon config", "mkdir -p /srv/gc-ipsec/app /srv/gc-ipsec/peer && cat > /srv/gc-ipsec/app/strongswan.conf <<'EOF'\n"+appConf+"\nEOF")
-	must("charon", `rm -f /run/vpp/charon.vici /srv/gc-ipsec/app/charon.log /srv/gc-ipsec/peer/charon.log; (ip netns exec dataplane env STRONGSWAN_CONF=/srv/gc-ipsec/app/strongswan.conf /usr/sbin/charon-systemd >/srv/gc-ipsec/app/log 2>&1 &)
-		for i in $(seq 50); do [ -S /run/vpp/charon.vici ] && break; sleep 0.1; done; [ -S /run/vpp/charon.vici ]`)
-
-	conn, err := core.Connect(socketclient.NewVppClient(sock))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(conn.Disconnect)
-	vpp, err := vpprender.NewGoVPP(ctx, conn)
-	if err != nil {
-		t.Fatal(err)
-	}
 	secrets := map[string]string{"secret://branch": "a-long-pre-shared-key-for-the-branch", "secret://alice": "Alice-Passw0rd",
 		"secret://bob": "Bob-Passw0rd", "secret://carol": "Carol-Passw0rd", "secret://nu-dora": "Dora-Passw0rd"}
-	r := vpprender.New(vpprender.Options{Ports: map[string]vpprender.Port{"eth1": {Host: "veth-a"}, "eth2": {Host: "veth-b"}},
-		Secret:    func(ref string) (string, error) { return secrets[ref], nil },
-		Dataplane: func() (vpprender.Dataplane, error) { return vpp, nil },
-		// charon's packets leave through the namespace's kernel routes (DP-14).
-		HostRoutes: func(want []hostroute.Route, rules []hostroute.Rule) error {
-			return hostroute.SyncNetns(nsPath, want, rules)
-		}})
 	cfg := &appconfig.Config{}
 	cfg.Network.Interfaces = []appconfig.Interface{
 		{Name: "eth1", IPConfig: appconfig.IPConfig{Addresses: []string{"10.0.1.1/24"}}},
@@ -148,21 +107,7 @@ func TestLiveIPsec(t *testing.T) {
 		NATRules: []policy.NATRule{{ID: "n1", Name: "masq", Enabled: true, Type: policy.NATSource,
 			Match: policy.NATMatch{FromZone: "lan", ToZone: "wan"}, Translate: policy.NATTranslate{Interface: "eth2"}}},
 		Defaults: policy.Defaults{InterZoneAction: policy.ActionDeny}}
-	t.Cleanup(func() { _ = r.Apply(context.Background(), &appconfig.Config{}, nil) })
-	if err := r.Apply(ctx, &appconfig.Config{}, nil); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.Apply(ctx, cfg, nil); err != nil {
-		t.Fatal(err)
-	}
-
-	store := memStore{}
-	svc := New(Options{Socket: filepath.Join(runDir, "charon.vici"), Kernel: XFRM{Netns: nsPath}, Plan: r.IPsec,
-		VPP: func() (Dataplane, error) { return vpp, nil }, Secrets: store, Interval: time.Second, Poll: 200 * time.Millisecond, Retry: 2 * time.Second})
-	sctx, stop := context.WithCancel(ctx)
-	done := make(chan struct{})
-	go func() { svc.Run(sctx); close(done) }()
-	t.Cleanup(func() { stop(); <-done })
+	vpp, r, svc, store := startAppliance(t, ctx, ctr, sock, must, secrets, cfg)
 
 	// The peer and road warrior: kernel IPsec in h3.
 	ca, err := CACert(store)

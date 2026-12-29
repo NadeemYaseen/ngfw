@@ -23,6 +23,56 @@ Update at the end of every working session. Newest entry first.
   unverified.
 - **Next:** see the newest log entry.
 
+## 2026-12-28: interop tests (QA-03), filtering bridge (DP-05), ACL session timeouts (FW-07), DPI memory budget (DPI-07), product documents (DOC-03)
+
+Scope set by the owner: build everything except TLS inspection (DPI-10) and what needs hardware.
+
+- **QA-03 is done (ADR-0178).** Interop against independent open-source implementations, each in
+  its own test image, run in CI's live workflow from the next push.
+  - `TestLiveIPsecInteropLibreswan` (Libreswan 5.2, kernel ESP, image
+    `tools/vpp-dev/ipsec-peer`): GCM/ECP-384 with PFS and CBC/SHA-256/MODP-2048, the appliance
+    initiating and both sides at once, traffic both ways, child and IKE rekeys by the peer.
+    Passes. The appliance side moved into `startAppliance`, shared with `TestLiveIPsec`, which
+    still passes and now runs in CI too.
+  - `TestLiveRoutingInteropBIRD` (BIRD 2.17, image `tools/vpp-dev/routing-interop`) runs the
+    frr.conf the agent renders inside the dev VPP's data-plane namespace. eBGP with TCP-MD5
+    and BFD: route in VPP after 0.3 s, withdrawn 0.9 to 1.2 s after a link failure. OSPF with
+    BFD and a passive LAN: converges in about 48 s. Passes.
+  - **Defect found and fixed** (in 0.0.2 too): routes learned over an interface stayed in VPP as
+    drop entries when the interface left the configuration. Deleting a linux-cp pair now
+    deletes linux-cp's routes that leave only through it (ADR-0048 addendum, release note).
+  - `docs/qa/interop-matrix.md`: tested peers, expected settings for Cisco, Fortinet, Palo Alto
+    and Juniper (unverified), to collect results reported from sites.
+  - Libreswan and BIRD are registered as test-only (GPL-2.0, separate processes, not shipped).
+- **FW-07: v1 firewall sessions follow the policy's timeouts (ADR-0177, VPP patch 0020).** New
+  ACL plugin API `acl_plugin_session_timeouts_set/_get` (2.1.0); the renderer sets UDP/ICMP, TCP
+  idle and TCP transient. `TestLiveConformanceTCPIdle` first waited 75 s for a 60 s timeout and
+  failed about one run in three: the ACL plugin checks each list every half timeout, so a silent
+  session goes between 1 and 1.5 timeouts after its last packet. The test waits 100 s now and
+  passed three of three on fresh VPPs; ADR, guide and test say so. The CI build carries 0020 from
+  the next dataplane run.
+- **DP-05: filtering bridges (ADR-0176).** `network.bridges[].filtering` judges traffic between a
+  bridge's members by the zone's rules. Also a 0.0.2 defect fixed: the ACL plugin's L2 features
+  ran on the BVI, so the appliance's own packets into a bridge were judged again; they are off
+  on BVIs now, and leaked features count as drift. Live bridge and conformance suites pass.
+- **DPI-07: nDPI memory budget (ADR-0175).** `gdpi { memory-mb N }` (default memory / 8, 256 MB to
+  4 GB); over it, new flows are forwarded but not classified (counter MEM_CAPPED). Verified live
+  with a 5 MB budget.
+- **IDS-10:** a Zeek record's "Find packet capture" lists the captures of its connection (filters
+  `peer`, `port`, `proto`).
+- **OS-10:** the ISO boots under Secure Boot (GRUB early config); the installer banner shows the
+  Secure Boot state. CPU isolation at run time (ADR-0174). DP-12: gshape ECN marking.
+- **Committed earlier today:** FW-11 (CGNAT lookups from the mapping history), SEC-07 (image package
+  scan at release: first run on v0.0.2-359 found nothing fixable), DOC-04 (evaluation period and
+  licence reminders, ADR-0173).
+- **DOC-03 is done:** `docs/product/` datasheet (VM-measured figures with their source, hardware
+  targets marked as targets), architecture whitepaper (each point with its ADR) and positioning
+  (landscape, differentiators, the limits sales must not claim past). Every feature claim was
+  checked against the task list; several first-draft claims were wrong and were removed.
+- **Next:** push, then watch the dataplane build (patch 0020) and the live workflow (new interop
+  step). Left outside TLS and hardware: SEC-07 triage of the high findings without a fix as
+  Debian fixes them; OS-09 Azure (netvsc); IDS-10 throughput; commercial VPN peers at a site.
+
 ## 2026-12-28: cloud images and first boot from cloud metadata, AF_XDP data ports (OS-09, ADR-0172)
 
 - **OS-09 is doing** (OPEN-Q11 answered by industry practice: cloud images from the main release).

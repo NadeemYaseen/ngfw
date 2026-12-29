@@ -99,6 +99,15 @@ jobs:
             GENCORE_CONFORMANCE_ENGINE=v2-shadow GENCORE_VPP_CONTAINER=gc-vpp GENCORE_VPP_SOCKET="$(sudo tools/vpp-dev/vpp-dev.sh socket)" \
             go test -count=1 -v -run 'TestLiveConformance' ./agent/internal/vpprender/ 2>&1 | grep -v 'level=' | tee conformance-v2.log
           grep -q '^ok' conformance-v2.log
+      - name: IPsec and routing live tests, interop with Libreswan and BIRD (QA-03, ADR-0178)
+        if: steps.gate.outputs.skip != 'true'
+        # The tests build their peers' images (tools/vpp-dev/ipsec-peer, routing-interop). One
+        # package at a time (-p 1): they share the VPP and its hosts.
+        run: |
+          sudo --preserve-env=PATH,HOME,GOPATH,GOMODCACHE,GOCACHE,GOFLAGS env \
+            GENCORE_VPP_CONTAINER=gc-vpp GENCORE_VPP_SOCKET="$(sudo tools/vpp-dev/vpp-dev.sh socket)" \
+            go test -p 1 -count=1 -timeout 20m -v -run 'TestLive' ./agent/internal/ipsec/ ./agent/internal/render/ 2>&1 | grep -v 'level=' | tee interop.log
+          ! grep -q '^FAIL' interop.log && grep -q '^ok.*internal/ipsec' interop.log && grep -q '^ok.*internal/render' interop.log
       - name: Plugin API and node tests (QA-02, ADR-0096)
         if: steps.gate.outputs.skip != 'true'
         run: |

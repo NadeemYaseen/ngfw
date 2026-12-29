@@ -149,6 +149,8 @@ func run(args []string, stdout, stderr *os.File) int {
 			return runSupportBundle(args[1:], stdout, stderr)
 		case "cloud-answers":
 			return runCloudAnswers(args[1:], stdout, stderr)
+		case "cpu-isolation":
+			return runCPUIsolation(args[1:], stdout, stderr)
 		}
 	}
 	fs := flag.NewFlagSet("gencore-agent", flag.ContinueOnError)
@@ -3139,7 +3141,8 @@ func setupUpdater(cfg agentcfg.Config, log *slog.Logger, src updateSource, dp *d
 		}
 	}
 	if _, err := exec.LookPath(uc.RAUCCommand); err == nil && compatible != "" {
-		installers[tufrepo.ClassOS] = updater.RAUC{Command: uc.RAUCCommand, Pending: osPendingFile(cfg), Exec: runnerFor(cfg)}
+		installers[tufrepo.ClassOS] = updater.RAUC{Command: uc.RAUCCommand, Pending: osPendingFile(cfg), Exec: runnerFor(cfg),
+			Encrypted: bootsec.Reader{}.Encrypted}
 	} else {
 		log.Info("RAUC not available; GencoreOS bundles will be refused", "rauc", uc.RAUCCommand, "compatible", compatible)
 	}
@@ -3169,7 +3172,7 @@ func prepareOS(cfg agentcfg.Config, log *slog.Logger) (*osslot.Manager, *osslot.
 	}
 	m := &osslot.Manager{
 		Command: cfg.Updates.RAUCCommand, Spool: filepath.Join(cfg.DataDir, "os-upload"), Pending: osPendingFile(cfg), Log: log,
-		Exec: runnerFor(cfg),
+		Exec: runnerFor(cfg), Encrypted: bootsec.Reader{}.Encrypted,
 		Reboot: func(ctx context.Context) error {
 			rc := cfg.Updates.RebootCommand
 			if len(rc) == 0 {
@@ -3743,7 +3746,7 @@ func shapersFor(fw api.FirewallSource) func(context.Context) (api.ShapersStatus,
 				Thread: s.Thread, LimitBytes: s.LimitBytes, Classes: []api.ShaperClass{}}
 			for _, t := range s.Tins {
 				st.Classes = append(st.Classes, api.ShaperClass{Class: string(t.Class), SentPackets: t.SentPackets, SentBytes: t.SentBytes,
-					CoDelDrops: t.CoDelDrops, OverflowDrops: t.OverflowDrops, BacklogPackets: t.BacklogPackets, BacklogBytes: t.BacklogBytes,
+					CoDelDrops: t.CoDelDrops, OverflowDrops: t.OverflowDrops, ECNMarks: t.ECNMarks, BacklogPackets: t.BacklogPackets, BacklogBytes: t.BacklogBytes,
 					MaxDelayMicros: t.MaxDelayMicros})
 			}
 			out.Shapers = append(out.Shapers, st)

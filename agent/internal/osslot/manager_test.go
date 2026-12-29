@@ -44,7 +44,8 @@ func fakeRAUC(t *testing.T, dir string) string {
 case "$1" in
 status) cat "` + dir + `/status.json" ;;
 info) head -c 4 "$3" | grep -q good || { echo "rauc-Message: signature verification failed" >&2; exit 1; }
-      echo '{"compatible":"gencore-ngfw-x86_64","version":"0.1.0"}' ;;
+      echo "RAUC_MF_COMPATIBLE='gencore-ngfw-x86_64'"; echo "RAUC_MF_VERSION='0.1.0'"
+      grep -q old "$3" || { echo "RAUC_META_GENCORE_BOOT='uki'"; echo "RAUC_META_GENCORE_DATA_ENCRYPTION='luks2-tpm2'"; } ;;
 install) while [ ! -e "` + dir + `/go" ]; do sleep 0.01; done; [ -e "` + dir + `/fail" ] && { echo "Installing failed: no space" >&2; exit 1; }; exit 0 ;;
 esac
 `
@@ -79,6 +80,13 @@ func TestManager(t *testing.T) {
 	if st := m.Status(ctx); st.Installing || !strings.Contains(st.Error, "signature") {
 		t.Fatalf("after a refused bundle %+v", st)
 	}
+	// ADR-0131 §7: on an encrypted appliance, a release without the meta is refused.
+	encrypted := true
+	m.Encrypted = func() bool { return encrypted }
+	if _, err := m.Install(ctx, strings.NewReader("good old bundle")); !errors.Is(err, ErrCannotOpenData) {
+		t.Fatalf("old release on an encrypted appliance: %v", err)
+	}
+	encrypted = false
 	v, err := m.Install(ctx, strings.NewReader("good bundle"))
 	if err != nil || v != "0.1.0" {
 		t.Fatalf("install: %q %v", v, err)
@@ -128,4 +136,12 @@ func waitFor(t *testing.T, ok func() bool) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatal("timed out")
+}
+
+func TestParseBundleInfo(t *testing.T) {
+	info := ParseBundleInfo([]byte("RAUC_MF_COMPATIBLE='gencore-ngfw-x86_64'\nRAUC_MF_VERSION='1.0'\nRAUC_MF_DESCRIPTION='it'\\''s'\n" +
+		"RAUC_META_GENCORE_DATA_ENCRYPTION='luks2-tpm2'\nRAUC_META_GENCORE_BOOT='uki'\nRAUC_IMAGE_NAME_1='root.img'\n"))
+	if info.Compatible != "gencore-ngfw-x86_64" || info.Version != "1.0" || info.Meta["gencore.data_encryption"] != DataEncryption || info.Meta["gencore.boot"] != "uki" || len(info.Meta) != 2 {
+		t.Fatalf("%+v", info)
+	}
 }

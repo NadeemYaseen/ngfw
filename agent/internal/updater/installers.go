@@ -36,6 +36,9 @@ type RAUC struct {
 	// Pending, when set, records the installed version and the slot booted now, so the agent
 	// can tell after the reboot whether the update took or was rolled back (osslot.Check).
 	Pending string
+	// Encrypted reports whether the data partition is encrypted (bootsec); a release that
+	// cannot open it is refused before the slot is written (ADR-0131 §7). nil: not encrypted.
+	Encrypted func() bool
 }
 
 // Install implements Installer.
@@ -43,6 +46,11 @@ func (r RAUC) Install(ctx context.Context, file string, t Target) (bool, error) 
 	cmd := r.Command
 	if cmd == "" {
 		cmd = "rauc"
+	}
+	if r.Encrypted != nil && r.Encrypted() {
+		if _, err := osslot.InspectBundle(ctx, r.Exec, cmd, file, true); err != nil {
+			return false, err
+		}
 	}
 	out, err := runner.Or(r.Exec).CombinedOutput(ctx, cmd, "install", file)
 	if err != nil {

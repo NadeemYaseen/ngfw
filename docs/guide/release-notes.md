@@ -4,6 +4,16 @@
 
 ### What is new and fixed
 
+- **Fixed: routes learned over an interface stayed in the data plane after the interface was
+  removed.** When an interface that BGP or OSPF routes used left the configuration (a VLAN or
+  port taken out, for example), the data plane kept those routes as unreachable entries, so
+  traffic to the networks behind them was dropped instead of following another route, until
+  the data plane restarted. The routes now leave with the interface.
+- **Fixed: on a bridge whose zone denies intra-zone traffic, hosts could not reach the bridge.**
+  Pings and connections from hosts on a bridge to the bridge's own address got no answer, and
+  new connections routed into the bridge (a port forward to a host on it, for example) were
+  dropped, when the bridge's zone had the intra-zone action deny. The appliance's packets into
+  the bridge were judged a second time as if they came from the bridge (ADR-0176).
 - **Fixed: clients that took their address from the appliance had no device on their page.**
   Clients › Devices listed them without an address, so their client page showed no DHCP host
   name, fingerprint or OS. The data plane does not see the replies of the appliance's own DHCP
@@ -324,13 +334,42 @@
   commit warns. Verified on a test data plane with a Kea server; not yet tested on an
   appliance or with a Windows DHCP server.
 
+- **Connection timeouts now also apply to the firewall's own connections (FW-07, ADR-0177).**
+  Policy › Defaults › Connection timeouts used to govern NAT only. Without NAT, an idle
+  connection stayed open in the firewall for 24 hours, and a UDP flow for 10 minutes. The
+  firewall now uses the same timeouts: by default 2 h 4 min for idle TCP, 4 minutes for closing
+  TCP, and 2 minutes for UDP and ICMP. This needs the data plane of this release (VPP patch
+  0020).
+- **Filtering bridges (DP-05, ADR-0176; guide 6.1, Network › Interfaces).** Traffic between the
+  ports of a bridge can now pass the firewall: **Filter traffic between members** on the bridge
+  applies the bridge zone's own rules and intra-zone action to it, as between two interfaces of
+  one zone. Replies pass; routed traffic is judged as before.
+- **A memory budget for application recognition (DPI-07, ADR-0175).** The data plane's
+  application recognition (nDPI) now has a memory budget: an eighth of the machine's memory,
+  at least 256 MB and at most 4 GB. When it is used up, new connections still pass and are
+  counted, but are not recognised (application rules do not apply to them) until memory is
+  freed. Before, a flood of new connections could grow the data plane until the system ran out
+  of memory. The data plane's error counter "nDPI memory budget used up" shows it
+  (`GET /api/v1/system/dataplane`, Prometheus `gencore_vpp_errors_total`).
+- **Shaping marks instead of dropping (DP-12, ADR-0059; guide 7.3).** On a shaped link, packets
+  of connections that support ECN are marked Congestion Experienced instead of dropped when
+  they have waited too long. The sender slows down as before, without losing the packet.
+  Network › Interfaces › Shaping shows the marks per class. Verified on a test data plane with
+  ECN-capable TCP: no CoDel drops beside about 580 marks, rate held.
 - **Secure Boot and an encrypted data partition for the GencoreOS image (OS-10, ADR-0131).**
   The image boots through Microsoft-signed shim, our signed GRUB and a signed kernel image per
   slot; with Secure Boot on, a changed kernel, initrd or command line is refused. On first boot
   with a TPM 2.0, the data partition becomes a LUKS2 volume sealed to the TPM, with a recovery
-  key you record from the web API (guide 4.7). Existing appliances keep booting as before;
-  nothing is encrypted by the update. The software edition (bundle on your Debian) is
-  unchanged and only reports the state. Not yet tested on VMware's vTPM or a physical TPM.
+  key you record on the new **System › Boot security** page (guide 4.7). Existing appliances
+  keep booting as before; nothing is encrypted by the update. The software edition (bundle on
+  your Debian) is unchanged and only reports the state. Not yet tested on VMware's vTPM or a
+  physical TPM.
+  - The installer ISO starts with Secure Boot on (enrol Gencore's key once in MokManager).
+  - Under Secure Boot the data plane's CPUs are isolated at run time, because the signed
+    kernel's command line cannot carry the machine's isolation arguments. The timer tick and
+    RCU settings are not applied; the throughput cost is not measured (ADR-0174).
+  - An encrypted appliance refuses a GencoreOS update from a release that could not open its
+    data partition, before anything is written.
 - **Session firewall v2, shadow mode (FW-08, ADR-0130).** A new setting, Security ›
   `firewall_engine: v2-shadow`, runs Gencore's session firewall (gfw v2, on VPP's session
   data path) beside the current one. It judges every connection once, by its source and
@@ -355,7 +394,9 @@
   handshake and file in the zones you choose, with Zeek's notices and weirds. Filter the logs by
   time, address, port and text, and follow one connection across them. The data plane sends
   Zeek a copy of the traffic; Zeek only watches and never blocks. Records are kept 30 days by
-  default (System › Data retention). Not yet tested on an appliance or for throughput.
+  default (System › Data retention). A record's details find its connection's packets when the
+  appliance captured them (a capture profile or an IDS alert) and download them as a pcap.
+  Throughput with Zeek on is not yet measured.
 
 - **High availability** (System › High availability; guide 6.5): two appliances as an
   active/passive pair sharing virtual addresses (VRRP), with:

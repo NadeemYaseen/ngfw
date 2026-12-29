@@ -246,3 +246,29 @@ func TestDialogue(t *testing.T) {
 		t.Fatalf("eof: %v", err)
 	}
 }
+
+func TestSecureBootState(t *testing.T) {
+	root := t.TempDir()
+	if got := SecureBootState(root); got != "not UEFI" {
+		t.Fatalf("no efi: %q", got)
+	}
+	vars := filepath.Join(root, "sys/firmware/efi/efivars")
+	if err := os.MkdirAll(vars, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := SecureBootState(root); got != "off" {
+		t.Fatalf("no variable: %q", got)
+	}
+	f := filepath.Join(vars, "SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c")
+	for _, c := range []struct {
+		b    []byte
+		want string
+	}{{[]byte{6, 0, 0, 0, 1}, "on"}, {[]byte{6, 0, 0, 0, 0}, "off"}} {
+		if err := os.WriteFile(f, c.b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got := SecureBootState(root); got != c.want {
+			t.Fatalf("%v: %q, want %q", c.b, got, c.want)
+		}
+	}
+}

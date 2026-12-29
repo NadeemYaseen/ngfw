@@ -31,6 +31,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/vppapi/det44"
 	"github.com/gencore/ngfw/agent/internal/vppapi/dhcp"
 	"github.com/gencore/ngfw/agent/internal/vppapi/ethernet_types"
+	"github.com/gencore/ngfw/agent/internal/vppapi/feature"
 	"github.com/gencore/ngfw/agent/internal/vppapi/fib"
 	"github.com/gencore/ngfw/agent/internal/vppapi/fib_types"
 	"github.com/gencore/ngfw/agent/internal/vppapi/flowprobe"
@@ -400,6 +401,9 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 	if _, err := g.dumpLLDP(ctx, st); err != nil {
 		return nil, err
 	}
+	if err := g.dumpACLTimeouts(ctx, st); err != nil {
+		return nil, err
+	}
 	if err := g.dumpNPT(ctx, st, names); err != nil {
 		return nil, err
 	}
@@ -545,6 +549,17 @@ func (g *GoVPP) Dump(ctx context.Context) (*State, error) {
 			i.Kind = KindBridge
 			if len(d.Mtu) > 0 {
 				i.MTU = d.Mtu[0]
+			}
+			// The ACL plugin's L2 features on a BVI are drift: the bindings are set again,
+			// which turns them off (bviL2ACL).
+			if i.InACL != "" || i.OutACL != "" {
+				leak, err := g.bviL2ACLOn(ctx, d.SwIfIndex)
+				if err != nil {
+					return nil, err
+				}
+				if leak {
+					i.InACL, i.OutACL = "", ""
+				}
 			}
 		case strings.HasPrefix(d.InterfaceName, "loop"):
 			i.Kind = KindLoopback
@@ -762,9 +777,24 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 		if op.Interface.Kind == KindPPPoE || op.Interface.Kind == KindWireGuard || op.Interface.Kind == KindIPsec || op.Interface.Kind == KindLoopback {
 			typ = lcp.LCP_API_ITF_HOST_TUN
 		}
+		// The routes linux-cp copied over the pair go with it (lcpRoutesVia).
+		var orphans []tableRoute
+		if op.Kind == OpDelLCP {
+			if orphans, err = g.lcpRoutesVia(ctx, uint32(sw)); err != nil {
+				return err
+			}
+		}
 		_, err = lcp.NewServiceClient(g.conn).LcpItfPairAddDelV2(ctx, &lcp.LcpItfPairAddDelV2{IsAdd: op.Kind == OpAddLCP, SwIfIndex: sw,
 			HostIfName: op.Interface.Name, HostIfType: typ})
-		return err
+		if err != nil {
+			return err
+		}
+		for _, o := range orphans {
+			if err := g.DeleteKernelRoute(ctx, o.table, o.route); err != nil {
+				return fmt.Errorf("route %s that linux-cp copied over %s: %w", o.route.Prefix, op.Interface.Name, err)
+			}
+		}
+		return nil
 	case OpAddPPPoESrvCP:
 		return g.addPPPoEServerCP(ctx, op.PPPoEServer)
 	case OpSetPPPoESrvCP:
@@ -839,6 +869,10 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 		return g.setURPF(ctx, op.Interface.Name, op.URPF)
 	case OpSetCoPP:
 		return g.setCoPP(ctx, op.Rate)
+	case OpSetACLTimeouts:
+		t := op.ACLTimeouts
+		_, err := acl.NewServiceClient(g.conn).ACLPluginSessionTimeoutsSet(ctx, &acl.ACLPluginSessionTimeoutsSet{UDPIdle: t[0], TCPIdle: t[1], TCPTransient: t[2]})
+		return err
 	case OpSetLLDP:
 		return g.setLLDP(ctx, op.LLDPName)
 	case OpSetLLDPPort:
@@ -1562,8 +1596,74 @@ func (g *GoVPP) bindACL(ctx context.Context, i Interface) error {
 			nIn = 1
 		}
 	}
-	_, err = acl.NewServiceClient(g.conn).ACLInterfaceSetACLList(ctx, &acl.ACLInterfaceSetACLList{SwIfIndex: sw, Count: uint8(len(list)), NInput: nIn, Acls: list})
-	return err
+	if i.Kind == KindBridge {
+		if err := g.bviL2ACL(ctx, sw, true); err != nil {
+			return err
+		}
+	}
+	if _, err = acl.NewServiceClient(g.conn).ACLInterfaceSetACLList(ctx, &acl.ACLInterfaceSetACLList{SwIfIndex: sw, Count: uint8(len(list)), NInput: nIn, Acls: list}); err != nil {
+		return err
+	}
+	if i.Kind == KindBridge {
+		return g.bviL2ACL(ctx, sw, false)
+	}
+	return nil
+}
+
+// The ACL plugin's features on the L2 path, by arc, with their L3 counterparts. Binding an ACL
+// turns on both. On a bridge's BVI the L2 path carries what the appliance sends into the bridge
+// (its own packets and routed traffic, which the BVI's output ACL has judged); the L2 input
+// feature would judge it again with the BVI's input ACL, as if it entered the appliance
+// (ADR-0176). So on a BVI they are turned off.
+var bviL2Features = []struct{ arc, feature, l3arc, l3feature string }{
+	{"l2-input-ip4", "acl-plugin-in-ip4-l2", "ip4-unicast", "acl-plugin-in-ip4-fa"},
+	{"l2-input-ip6", "acl-plugin-in-ip6-l2", "ip6-unicast", "acl-plugin-in-ip6-fa"},
+	{"l2-output-ip4", "acl-plugin-out-ip4-l2", "ip4-output", "acl-plugin-out-ip4-fa"},
+	{"l2-output-ip6", "acl-plugin-out-ip6-l2", "ip6-output", "acl-plugin-out-ip6-fa"},
+}
+
+func (g *GoVPP) featureOn(ctx context.Context, sw interface_types.InterfaceIndex, arc, name string) (bool, error) {
+	r, err := feature.NewServiceClient(g.conn).FeatureIsEnabled(ctx, &feature.FeatureIsEnabled{SwIfIndex: sw, ArcName: arc, FeatureName: name})
+	if err != nil {
+		return false, fmt.Errorf("feature_is_enabled %s %s: %w", arc, name, err)
+	}
+	return r.IsEnabled, nil
+}
+
+// bviL2ACL prepares a BVI for a binding (restore: the L2 features back where the ACL plugin
+// turned them on, so its own enable and disable stay paired) or finishes it (the L2 features
+// off).
+func (g *GoVPP) bviL2ACL(ctx context.Context, sw interface_types.InterfaceIndex, restore bool) error {
+	for _, f := range bviL2Features {
+		on, err := g.featureOn(ctx, sw, f.arc, f.feature)
+		if err != nil {
+			return err
+		}
+		want := false
+		if restore {
+			if want, err = g.featureOn(ctx, sw, f.l3arc, f.l3feature); err != nil {
+				return err
+			}
+		}
+		if on == want {
+			continue
+		}
+		if _, err := feature.NewServiceClient(g.conn).FeatureEnableDisable(ctx, &feature.FeatureEnableDisable{SwIfIndex: sw, Enable: want, ArcName: f.arc, FeatureName: f.feature}); err != nil {
+			return fmt.Errorf("feature_enable_disable %s %s: %w", f.arc, f.feature, err)
+		}
+	}
+	return nil
+}
+
+// bviL2ACLOn reports whether an ACL plugin feature is on on a BVI's L2 path.
+func (g *GoVPP) bviL2ACLOn(ctx context.Context, sw interface_types.InterfaceIndex) (bool, error) {
+	for _, f := range bviL2Features {
+		on, err := g.featureOn(ctx, sw, f.arc, f.feature)
+		if err != nil || on {
+			return on, err
+		}
+	}
+	return false, nil
 }
 
 // lcpPairs calls each for every linux-cp interface pair.
@@ -3913,4 +4013,19 @@ func (g *GoVPP) cutAddr(ctx context.Context, a netip.Addr, on bool, keep []netip
 		return ErrNoCut
 	}
 	return err
+}
+
+// dumpACLTimeouts reads the ACL plugin's session timeouts (ADR-0177); a plugin without the
+// timeout API (VPP without patch 0020) sets NoACLTimeouts.
+func (g *GoVPP) dumpACLTimeouts(ctx context.Context, st *State) error {
+	r, err := acl.NewServiceClient(g.conn).ACLPluginSessionTimeoutsGet(ctx, &acl.ACLPluginSessionTimeoutsGet{})
+	if isUnknownMsg(err) {
+		st.NoACLTimeouts = true
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("acl_plugin_session_timeouts_get: %w", err)
+	}
+	st.ACLTimeouts = [3]uint32{r.UDPIdle, r.TCPIdle, r.TCPTransient}
+	return nil
 }

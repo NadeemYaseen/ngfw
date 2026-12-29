@@ -89,6 +89,7 @@ typedef struct
   u64 backlog_bytes;
   /* counters, read by the main thread */
   u64 sent_pkts, sent_bytes, codel_drops, overflow_drops;
+  u64 ecn_marks; /* CoDel marked an ECN-capable packet Congestion Experienced instead of dropping it */
   f64 max_delay; /* the longest queueing delay of a sent packet since the last read */
 } gshape_tin_t;
 

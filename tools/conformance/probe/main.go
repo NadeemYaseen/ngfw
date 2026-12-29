@@ -12,6 +12,7 @@
 //	                                → "ok from …" (the second connection) | "refused" | "timeout"
 //	probe udp HOST:PORT [SRC] [MS]  → "ok from …" | "unreachable" | "timeout" (SRC: local port)
 //	probe hold HOST:PORT SECONDS    keep a TCP connection busy → "alive N" | "broken after N: ERR"
+//	probe idle HOST:PORT SECONDS    a TCP connection silent for SECONDS, then used → "alive" | "expired: ERR"
 //	probe ftp-serve PORT            a minimal FTP server: 220, then PASV (227, one data
 //	                                connection that receives "data") and PORT (200, connects
 //	                                back and sends "data")
@@ -31,6 +32,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -87,6 +89,9 @@ func main() {
 	case "hold":
 		secs, _ := strconv.Atoi(arg(3, "5"))
 		fmt.Println(hold(os.Args[2], time.Duration(secs)*time.Second))
+	case "idle":
+		secs, _ := strconv.Atoi(arg(3, "5"))
+		fmt.Println(idle(os.Args[2], time.Duration(secs)*time.Second))
 	default:
 		fmt.Fprintln(os.Stderr, "unknown command", os.Args[1])
 		os.Exit(2)
@@ -94,7 +99,8 @@ func main() {
 }
 
 func tcpServe(port string) {
-	l, err := net.Listen("tcp", ":"+port)
+	// No keepalives: an idle connection must be able to time out in the firewall (FW-07).
+	l, err := (&net.ListenConfig{KeepAlive: -1}).Listen(context.Background(), "tcp", ":"+port)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -388,6 +394,38 @@ func hold(addr string, d time.Duration) string {
 		time.Sleep(200 * time.Millisecond)
 	}
 	return fmt.Sprintf("alive %d", n)
+}
+
+// idle opens a connection, exchanges a line, stays silent for d and exchanges another: "alive"
+// when the firewall still holds the connection, "expired" when the second line gets no answer
+// (its session timed out, FW-07).
+func idle(addr string, d time.Duration) string {
+	// No keepalives: Go sends them every 15 s by default, and the connection would never idle.
+	c, err := (&net.Dialer{Timeout: 2 * time.Second, KeepAlive: -1}).Dial("tcp", addr)
+	if err != nil {
+		return "broken before: " + err.Error()
+	}
+	defer c.Close()
+	r := bufio.NewReader(c)
+	_ = c.SetDeadline(time.Now().Add(2 * time.Second))
+	if _, err := r.ReadString('\n'); err != nil { // the greeting
+		return "broken before: " + err.Error()
+	}
+	if _, err := fmt.Fprintf(c, "before\n"); err != nil {
+		return "broken before: " + err.Error()
+	}
+	if _, err := r.ReadString('\n'); err != nil {
+		return "broken before: " + err.Error()
+	}
+	time.Sleep(d)
+	_ = c.SetDeadline(time.Now().Add(3 * time.Second))
+	if _, err := fmt.Fprintf(c, "after\n"); err != nil {
+		return "expired: " + err.Error()
+	}
+	if _, err := r.ReadString('\n'); err != nil {
+		return "expired: " + err.Error()
+	}
+	return "alive"
 }
 
 func halfClose(addr string) string {

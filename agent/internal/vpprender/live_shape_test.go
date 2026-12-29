@@ -128,6 +128,35 @@ func TestLiveShaping(t *testing.T) {
 		t.Errorf("voice by rule priority lost %.1f%%", ruleLoss)
 	}
 
+	// ECN (RFC 8290 §4.1): with ECN-capable TCP the queue is kept short by marking, not
+	// dropping. h1's TCP asks for ECN; h2's accepts it (the kernel default).
+	marks := func() (m, d uint64) {
+		stats, _, _ := vpp.ShaperStats(ctx)
+		for _, s := range stats {
+			if s.Interface == "eth2" && s.Direction == "upload" {
+				m, d = s.Tins[2].ECNMarks, s.Tins[2].CoDelDrops
+			}
+		}
+		return m, d
+	}
+	m0, d0 := marks()
+	_ = sh("ip netns exec h1 sysctl -qw net.ipv4.tcp_ecn=1")
+	t.Cleanup(func() {
+		_ = exec.Command("docker", "exec", ctr, "ip", "netns", "exec", "h1", "sysctl", "-qw", "net.ipv4.tcp_ecn=2").Run()
+	})
+	ecnRate := iperf("-p 5202 -t 8 -O 2 -P 8").End.SumReceived.BitsPerSecond / 1000 * 1500 / 1448
+	m1, d1 := marks()
+	t.Logf("ECN-capable TCP: %.0f kbit/s, %d marked, %d dropped by CoDel", ecnRate, m1-m0, d1-d0)
+	if m1 == m0 {
+		t.Error("no packet of ECN-capable TCP was marked")
+	}
+	if d1-d0 > (m1-m0)/10 {
+		t.Errorf("CoDel dropped %d ECN-capable packets beside %d marks", d1-d0, m1-m0)
+	}
+	if ecnRate > up*1.05 {
+		t.Errorf("ECN-capable TCP at %.0f kbit/s, shaped at %d", ecnRate, up)
+	}
+
 	stats, ok, err := vpp.ShaperStats(ctx)
 	if err != nil || !ok || len(stats) != 2 {
 		t.Fatalf("stats: %+v %v %v", stats, ok, err)

@@ -14,7 +14,9 @@
  *     tins (weights = shares). Best effort has no guaranteed share; it gets what the others leave
  *     and its weight in the round robin;
  *   - inside a tin, FQ-CoDel: flow queues by 5-tuple hash, new flows first, deficit round robin
- *     with a quantum of one MTU, CoDel (RFC 8289) at dequeue;
+ *     with a quantum of one MTU, CoDel (RFC 8289) at dequeue. As in FQ-CoDel and CAKE (RFC 8290
+ *     §4.1), a packet of an ECN-capable transport is marked Congestion Experienced instead of
+ *     dropped;
  *   - over the queue limit, packets are dropped from the head of the longest flow queue.
  *
  * Copyright (c) 2026 Gencore. All rights reserved.
@@ -125,6 +127,41 @@ gshape_drop (vlib_main_t *vm, gshape_main_t *gm, gshape_t *s, u32 pi)
 {
   vec_add1 (gm->drops[vm->thread_index], s->pkts[pi].bi);
   gshape_pkt_free (s, pi);
+}
+
+/* RFC 3168: mark an ECN-capable packet Congestion Experienced. Returns 1 when the packet carries
+ * CE now (it was ECT(0) or ECT(1), or already CE), 0 when its transport is not ECN-capable. */
+static int
+gshape_ecn_mark (vlib_main_t *vm, gshape_t *s, u32 pi)
+{
+  vlib_buffer_t *b = vlib_get_buffer (vm, s->pkts[pi].bi);
+  u32 l2 = s->dir == GSHAPE_UPLOAD ? vnet_buffer (b)->ip.save_rewrite_length : 0;
+  u8 *l3 = (u8 *) vlib_buffer_get_current (b) + l2;
+  if ((l3[0] >> 4) == 4 && b->current_length >= l2 + sizeof (ip4_header_t))
+    {
+      ip4_header_t *ip = (ip4_header_t *) l3;
+      u8 tos = ip->tos;
+      if (!(tos & 3))
+	return 0;
+      if ((tos & 3) == 3)
+	return 1;
+      ip_csum_t sum = ip->checksum;
+      sum = ip_csum_update (sum, tos, tos | 3, ip4_header_t, tos);
+      ip->checksum = ip_csum_fold (sum);
+      ip->tos = tos | 3;
+      return 1;
+    }
+  if ((l3[0] >> 4) == 6 && b->current_length >= l2 + sizeof (ip6_header_t))
+    {
+      ip6_header_t *ip = (ip6_header_t *) l3;
+      u32 w = clib_net_to_host_u32 (ip->ip_version_traffic_class_and_flow_label);
+      u32 ecn = (w >> 20) & 3; /* the traffic class's low two bits */
+      if (!ecn)
+	return 0;
+      ip->ip_version_traffic_class_and_flow_label = clib_host_to_net_u32 (w | (3 << 20));
+      return 1;
+    }
+  return 0;
 }
 
 /* Over the limit: drop from the head of the longest flow queue, up to half of it (FQ-CoDel's
@@ -313,6 +350,15 @@ gshape_codel_dequeue (vlib_main_t *vm, gshape_main_t *gm, gshape_t *s, u32 fi, f
 	fl->dropping = 0;
       while (fl->dropping && now >= fl->drop_next && pi != ~0)
 	{
+	  /* An ECN-capable packet is marked and sent; the next signal follows the control law
+	   * (RFC 8289 §5.5, as Linux's CoDel). */
+	  if (gshape_ecn_mark (vm, s, pi))
+	    {
+	      fl->count++;
+	      t->ecn_marks++;
+	      fl->drop_next = gshape_control_law (s, fl->drop_next, fl->count);
+	      break;
+	    }
 	  gshape_drop (vm, gm, s, pi);
 	  n_dropped++;
 	  fl->count++;
@@ -325,9 +371,14 @@ gshape_codel_dequeue (vlib_main_t *vm, gshape_main_t *gm, gshape_t *s, u32 fi, f
     }
   else if (ok && pi != ~0)
     {
-      gshape_drop (vm, gm, s, pi);
-      n_dropped++;
-      pi = gshape_codel_pop (s, fi, now, &ok);
+      if (gshape_ecn_mark (vm, s, pi))
+	t->ecn_marks++;
+      else
+	{
+	  gshape_drop (vm, gm, s, pi);
+	  n_dropped++;
+	  pi = gshape_codel_pop (s, fi, now, &ok);
+	}
       fl->dropping = 1;
       u32 delta = fl->count - fl->lastcount;
       fl->count = 1;

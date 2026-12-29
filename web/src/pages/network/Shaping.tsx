@@ -34,6 +34,7 @@ export interface ShapersStatus {
       sent_bytes: number
       codel_drops: number
       overflow_drops: number
+      ecn_marks?: number
       backlog_packets: number
       backlog_bytes: number
       max_delay_us: number
@@ -243,6 +244,7 @@ function ClassTable({ status }: { status: ShapersStatus }) {
       header: t('shaper.drops'),
       accessor: (r) => r.cls.codel_drops + r.cls.overflow_drops,
     },
+    { id: 'ecn', header: t('shaper.ecnMarks'), accessor: (r) => r.cls.ecn_marks ?? 0 },
     {
       id: 'delay',
       header: t('shaper.delay'),

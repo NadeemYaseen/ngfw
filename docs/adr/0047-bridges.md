@@ -52,3 +52,10 @@ domains carry a tag, like ACLs and interfaces do.
   live firewall, NAT, bond and interface tests still pass.
 - No STP: a loop between two members (for example two ports cabled to the same switch) floods.
   The guide says so. LLDP is still open (DP-05).
+
+## Addendum 2026-12-28: filtering bridges (ADR-0176)
+
+Decision 3's later option is implemented: with `filtering` on, traffic between members is judged
+by the bridge zone's own rules and intra-zone action (ADR-0176). Turning that on found a defect:
+the ACL plugin's L2 features on the BVI judged what the appliance sends into the bridge with the
+BVI's input ACL. They are now off on every BVI (ADR-0176 §5).

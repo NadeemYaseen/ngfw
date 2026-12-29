@@ -95,3 +95,16 @@ patch:
 
 The guide's advice to set `ebgp-multihop 2` on the peer applies only until an appliance runs a
 data plane built with the patch (the CI build).
+
+## Addendum 2026-12-28: learned routes leave with their interface
+
+The routing interop test against BIRD (QA-03, ADR-0178) found routes left behind. When an
+interface carrying FRR's routes leaves the configuration, the renderer deletes its linux-cp pair.
+The kernel then drops its routes over the pair's tap, but linux-cp no longer knows the tap when
+those messages arrive. VPP kept its copies as unresolved entries that dropped the prefixes.
+
+Deleting a pair now also deletes linux-cp's routes, in every table, whose paths all leave
+through that interface (`lcpRoutesVia`, with linux-cp's FIB source, as `settleKernelRoutes`
+does). A route with a path through another interface is left to linux-cp, which still gets the
+kernel's update for it. `TestLiveRoutingInteropBIRD` removes the WAN interface while FRR holds an
+OSPF route over it and checks that the route leaves VPP.

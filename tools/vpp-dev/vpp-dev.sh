@@ -12,6 +12,7 @@
 # Gencore plugin packages (gencore-*.deb from dataplane/scripts/build-plugins.sh) in the deb dir
 # are installed too.
 # GC_VPP_WORKERS=<n> starts n worker threads (default: main thread only).
+# GC_VPP_STARTUP_EXTRA='<stanza>' appends a startup.conf stanza, e.g. 'gdpi { memory-mb 5 }'.
 # GC_VPP_PLUGIN_OVERRIDES=<dir> mounts each *_plugin.so in dir over the packaged plugin of the same
 # name: a patch built out of tree is tried before the CI build carries it.
 set -euo pipefail
@@ -35,6 +36,9 @@ if [ -n "${GC_VPP_WORKERS:-}" ]; then
   # Counters are per thread too: SFDP's tenant counters (gfw v2) outgrow the default stats
   # segment and VPP aborts out of memory; the product's startup.conf has 256M.
   sed -i "s|^statseg { socket-name /run/vpp/stats.sock }|statseg { socket-name /run/vpp/stats.sock size 256M }|" "$ctx/startup.conf"
+fi
+if [ -n "${GC_VPP_STARTUP_EXTRA:-}" ]; then
+  printf '%s\n' "$GC_VPP_STARTUP_EXTRA" >>"$ctx/startup.conf"
 fi
 cp "$debs"/libvppinfra_*.deb "$debs"/vpp_*.deb "$debs"/vpp-plugin-core_*.deb "$debs"/vpp-crypto-engines_*.deb "$ctx/"
 cp "$debs"/gencore-*.deb "$ctx/" 2>/dev/null || true

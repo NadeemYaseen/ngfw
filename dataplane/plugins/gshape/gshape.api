@@ -4,7 +4,7 @@
  *
  * Copyright (c) 2026 Gencore. All rights reserved.
  */
-option version = "0.1.0";
+option version = "0.2.0";
 
 import "vnet/interface_types.api";
 
@@ -31,7 +31,8 @@ define gshape_shaper_dump
 };
 
 /** \brief One tin's counters. max_delay_us is the longest queueing delay of a sent packet
-    since the last dump. */
+    since the last dump. ecn_marks: packets CoDel marked Congestion Experienced (RFC 3168)
+    instead of dropping them. */
 typedef gshape_tin
 {
   u64 sent_packets;
@@ -41,6 +42,7 @@ typedef gshape_tin
   u32 backlog_packets;
   u32 backlog_bytes;
   u32 max_delay_us;
+  u64 ecn_marks;
 };
 
 /** \brief A shaper. tins: voice, video, best effort, bulk. */

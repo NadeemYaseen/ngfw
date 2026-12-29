@@ -429,7 +429,11 @@ For a physical server (or a VM that should not be imported), boot the **installe
 
 **Requirements:**
 
-- UEFI firmware (the installer does not start in legacy BIOS mode).
+- UEFI firmware (the installer does not start in legacy BIOS mode). Secure Boot may be on: the
+  media start through Microsoft-signed shim. The first time, shim shows "Verification failed"
+  and MokManager. Choose *Enroll key from disk*, the media's boot partition, `gencore`,
+  `secureboot.der`, confirm, and *Reboot*. The installed appliance then starts without asking
+  again (section 4.7).
 - A disk of 16 GB or more. **The installer erases it.**
 - Three Ethernet ports or more.
 
@@ -679,7 +683,9 @@ Good to know:
 ### 4.7 Secure Boot and the encrypted data partition (GencoreOS image)
 
 Applies to appliances installed from the GencoreOS image or ISO, not to the bundle installed on
-your own Debian. `GET /api/v1/system/boot-security` shows the state (a web UI page follows).
+your own Debian. **System › Boot security** shows the state: firmware, Secure Boot, kernel
+lockdown, the TPM, the data partition and the CPU isolation
+(`GET /api/v1/system/boot-security`).
 
 **The data partition.** On first boot, when the machine has a TPM 2.0 (a vTPM in a VM), the
 appliance makes its data partition (configuration, logs, captures) a LUKS2 volume whose key is
@@ -687,9 +693,10 @@ sealed to the TPM. It opens by itself at every start. Without a TPM it is not en
 this off, put `DATA_ENCRYPTION=off` in the installer's answers. An existing partition is never
 encrypted by an update: back up, reinstall, restore.
 
-**The recovery key.** First boot also makes a recovery key (eight groups of eight letters). Show
-it once with an admin login (`GET /api/v1/system/boot-security/recovery-key`), store it away from
-the appliance, then confirm (`DELETE` on the same address); until then the boot-security report
+**The recovery key.** First boot also makes a recovery key (eight groups of eight letters). On
+**System › Boot security**, an admin clicks **Show recovery key**, stores it away from the
+appliance, then clicks **I have recorded it**, which deletes the appliance's copy (API:
+`GET`, then `DELETE`, on `/api/v1/system/boot-security/recovery-key`). Until then the page
 reminds you. When the TPM does not release the key (Secure Boot turned on or off, firmware or
 its keys changed, the disk moved to another machine, the TPM cleared), the appliance stops at
 start and asks for the recovery key on the console and the serial line. After the right key it
@@ -701,15 +708,26 @@ the configuration from a backup.
 usual keys (VMware, KVM, servers) are enough; Gencore's certificate is added once as a machine
 owner key:
 
-1. Appliances installed before this release: replace the ESP's boot loaders first
+1. Appliances installed before this release: replace the ESP's boot loaders first. **System ›
+   Boot security** offers **Replace boot loaders** while they are the old ones
    (`POST /api/v1/system/boot-security/esp`, admin).
 2. Have the recovery key at hand: the change of Secure Boot state makes the TPM refuse once.
 3. Enable Secure Boot (VMware: VM options › Boot options › Secure Boot) and start the VM with its
    console open. The appliance shows "Verification failed" and MokManager: choose *Enroll key
    from disk*, the ESP, `gencore`, `secureboot.der`, confirm, *Reboot*.
 4. Enter the recovery key when asked.
-Limits: under Secure Boot the per-machine CPU isolation arguments are not applied; install from
-the ISO with Secure Boot off, then turn it on.
+
+**CPU isolation under Secure Boot.** Under Secure Boot the kernel's command line is fixed by the
+signed kernel image, so the machine's isolation arguments (section 3.4) cannot reach it. The
+appliance isolates the data plane's CPUs at run time instead, on every start: services, logins,
+interrupts and kernel work queues stay on the housekeeping CPUs, and only VPP runs on the
+worker CPUs. Two boot-only settings, `nohz_full` and `rcu_nocbs`, cannot be applied that way.
+The workers still take the timer tick, so throughput can be somewhat lower than with Secure
+Boot off; this has not been measured. System › Boot security shows **At run time** for this.
+
+**Updates of an encrypted appliance.** An appliance whose data partition is encrypted refuses a
+GencoreOS update made before encryption support. Such a release could not open the partition.
+The refusal happens before anything is written, both for an upload and for a Central rollout.
 
 ## 5. How configuration changes work
 
@@ -766,9 +784,17 @@ partner* means the switch port is not configured as an LACP port channel.
 **Add bridge** joins ports, VLANs or bonds into one network segment, like the ports of a switch:
 devices on any member are in the same subnet. Give the bridge the addresses and put the bridge,
 not its members, in a zone. The DHCP server and DNS resolver serve it like any interface.
-Traffic between two members is switched and not filtered; traffic to other zones passes the
-policy as usual. A bridge does not run the spanning tree protocol: do not connect two members to
-the same switch, or frames will loop.
+Traffic between two members is switched and, by default, not filtered; traffic to other zones
+passes the policy as usual. A bridge does not run the spanning tree protocol: do not connect two
+members to the same switch, or frames will loop.
+
+To filter traffic between the members (a filtering bridge), **Edit** the bridge and tick
+**Filter traffic between members**. The bridge's zone then decides as it does between two
+interfaces of one zone: its own rules (from and to the zone, in order), then its intra-zone
+action. For example, set the zone's intra-zone action to deny and add a rule from the zone to
+itself that allows printing to the printer's address. A filtering bridge needs a zone and static
+addresses. Rules that name applications or an IPS profile apply there by addresses and services
+only, and traffic inside the bridge is not inspected or recorded as flows.
 
 ![Interfaces](img/03-interfaces.png)
 
@@ -1661,13 +1687,16 @@ Interfaces › Shaping** moves the queue into the appliance, where it is ordered
    - Inside each class, every connection gets an equal part, so one large download cannot
      crowd out the other connections.
    - Packets that wait too long (more than 5 ms for 100 ms) are dropped, so TCP slows down
-     before the queue grows.
+     before the queue grows. Packets of connections that support ECN (Explicit Congestion
+     Notification, RFC 3168; most current operating systems accept it, and many ask for it) are
+     marked instead of dropped. The sender slows down just the same, but nothing is lost.
 4. A rule's **Priority** puts its connections in a class without changing their DSCP, for
    example *Voice* for the rule that allows the SIP and RTP ports of the phone system, or
    *Bulk* for the backup server's rule. Like limits, it needs DPI; it applies to IPv4 and
    IPv6 connections.
 
-The card shows per class the packets sent and dropped and the longest time a packet waited.
+The card shows per class the packets sent, dropped and ECN-marked, and the longest time a
+packet waited.
 On a full link, voice should wait a few milliseconds; if best effort waits more than about
 100 ms, the rate is set above the line's.
 
@@ -2110,6 +2139,11 @@ Filter by time window, address, port or text (a query, host, URI, server name, n
 Every record of one connection carries the same **Connection** ID. Click it to see all of that
 connection's records across the logs. Click a record's time for all its fields.
 
+To get the packets of a record's connection, click **Find packet capture** in its details. If
+the appliance captured that connection, either because a rule's capture profile selected it or
+because an IDS alert named it (section 8.4), **pcap** downloads it for Wireshark. Zeek itself
+keeps no packets. You need the permission to read captures.
+
 Good to know:
 
 - Zeek runs as an unprivileged, sandboxed service with at most 1 GB of memory and a low CPU
@@ -2175,7 +2209,11 @@ minimums the NAT standards require (RFC 5382, 4787, 5508). Lower values remove c
 sooner, but applications that keep an idle connection open (SSH, databases, some VPNs) may
 lose it. A download that has finished in the browser is often
 still listed: browsers keep HTTPS connections open for reuse, and they really are open. Set
-the timeouts under **Policy › Defaults › Connection timeouts**.
+the timeouts under **Policy › Defaults › Connection timeouts**. They apply to the firewall's
+connections as well as to NAT, also on an appliance without NAT. The firewall has one timeout for
+UDP and ICMP together, the longer of the two. It checks for idle connections every half
+timeout, so a silent connection is removed between one and one and a half timeouts after its
+last packet.
 
 ![Live connections with their NAT translation](img/12-connections.png)
 
@@ -2991,8 +3029,9 @@ Known limits of this release, with work planned:
   The OpenVPN server carries IPv4 only (a full tunnel blocks the clients' IPv6), runs one
   server per appliance, and has no client certificates or fixed addresses per user yet.
 - **Bonds** (LACP, active-backup, static) are tested with the data plane but not yet against a
-  physical switch. **Bridges** do not run the spanning tree protocol, and traffic between two
-  ports of one bridge is not filtered.
+  physical switch. **Bridges** do not run the spanning tree protocol. Traffic between two ports
+  of one bridge is filtered only on a filtering bridge, and is neither inspected nor recorded as
+  flows.
 - **Dynamic routing** (BGP, OSPF) runs in the default routing table only. A zone that learns
   more than 1000 networks is treated as owning every address no other zone has.
 - **High availability** (6.5) is active/passive with two nodes. Connections and their NAT

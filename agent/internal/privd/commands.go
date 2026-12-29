@@ -35,7 +35,7 @@ var commandTemplates = [][]string{
 	{"systemctl", "reboot"},
 	// GencoreOS A/B updates (osslot, updater) and the ESP update (bootsec).
 	{"rauc", "status", "--detailed", "--output-format=json"},
-	{"rauc", "info", "--output-format=json", "{bundle}"},
+	{"rauc", "info", "--output-format=shell", "{bundle}"},
 	{"rauc", "install", "{bundle}"},
 	{"rauc", "status", "mark-good", "booted"},
 	{"touch", "/run/gencore-os/boot-good"}, // osslot.DefaultMarker, after mark-good (B4)

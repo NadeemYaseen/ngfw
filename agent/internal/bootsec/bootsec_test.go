@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -33,8 +34,15 @@ func TestStatusEncryptedSecureBoot(t *testing.T) {
 	write(t, root, DataEnv, []byte("STATE=encrypted\nUNLOCK=tpm2\nCREATED=yes\nPOLICY=auto\nTPM=yes\nRESEALED=no\nRECOVERY_KEY=new\nDETAIL=opened by the TPM\n"))
 	write(t, root, RecoveryKeyFile, []byte("cbdefghi-jklnrtuv\n"))
 	write(t, root, ESPLoader, []byte("MZ...sbat,1,SBAT Version\nshim,4,UEFI shim,shim,1\n"))
+	write(t, root, CPUIsolationFile, []byte("MODE=runtime\nISOLATED=2-5\nHOUSEKEEPING=0-1\nIRQS_MOVED=20\nIRQS_REFUSED=4\nNOT_APPLIED=nohz_full,rcu_nocbs\nERRORS=0\n"))
 	r := Reader{Root: root}
 	st := r.Status()
+	if c := st.CPUIsolation; c == nil || c.Mode != "runtime" || c.Isolated != "2-5" || len(c.NotApplied) != 2 {
+		t.Fatalf("cpu isolation: %+v", c)
+	}
+	if !strings.Contains(strings.Join(st.Notes, " "), "isolated at run time") {
+		t.Fatalf("no isolation note: %v", st.Notes)
+	}
 	if !st.UEFI || st.SecureBoot != "on" || st.Lockdown != "integrity" || !st.TPM.Present || st.TPM.Version != 2 {
 		t.Fatalf("platform: %+v", st)
 	}

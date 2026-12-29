@@ -1499,3 +1499,31 @@ export interface CGNATStatus {
   lookup?: CGNATBlock
   blocks?: CGNATBlock[]
 }
+
+/** GET /api/v1/system/boot-security (OS-10, ADR-0131). */
+export interface BootSecurityStatus {
+  uefi: boolean
+  secure_boot: 'on' | 'off' | 'setup' | 'unknown'
+  lockdown?: string
+  mok_enrolled?: boolean
+  shim_on_esp?: boolean
+  tpm: { present: boolean; version?: number }
+  data: {
+    managed: boolean
+    state?: 'encrypted' | 'plain'
+    unlock?: 'tpm2' | 'recovery-key' | 'none'
+    policy?: string
+    created_this_boot?: boolean
+    resealed?: string
+    recovery_key?: string
+    recovery_key_pending: boolean
+    detail?: string
+  }
+  cpu_isolation?: {
+    mode: 'kernel' | 'runtime' | 'none'
+    isolated?: string
+    housekeeping?: string
+    not_applied?: string[]
+  }
+  notes?: string[]
+}

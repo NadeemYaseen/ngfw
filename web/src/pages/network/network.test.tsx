@@ -220,6 +220,36 @@ describe('Network pages', () => {
     ])
   })
 
+  it('turns filtering on for a bridge', async () => {
+    const net = running.network as Record<string, unknown>
+    net.bridges = [{ name: 'br1', members: ['bond0.10'], addresses: ['10.40.0.1/24'] }]
+    try {
+      const { patches } = routes()
+      const user = userEvent.setup()
+      renderAt('/network')
+      await user.click(await screen.findByRole('button', { name: 'Edit br1' }))
+      const dialog = screen.getByRole('dialog')
+      await user.click(within(dialog).getByLabelText(/Filter traffic between members/))
+      await user.click(within(dialog).getByRole('button', { name: 'Save to candidate' }))
+      await waitFor(() => expect(patches).toHaveLength(1))
+      expect(patches[0].ops).toEqual([
+        { op: 'test', path: '/network/bridges/0/name', value: 'br1' },
+        {
+          op: 'replace',
+          path: '/network/bridges/0',
+          value: {
+            name: 'br1',
+            members: ['bond0.10'],
+            addresses: ['10.40.0.1/24'],
+            filtering: true,
+          },
+        },
+      ])
+    } finally {
+      delete net.bridges
+    }
+  })
+
   it('adds a static route once it has a target', async () => {
     const { patches } = routes()
     const user = userEvent.setup()
