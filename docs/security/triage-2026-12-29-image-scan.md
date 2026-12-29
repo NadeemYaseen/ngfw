@@ -119,8 +119,14 @@ By what they need, with the network-facing ones looked at one by one:
    2027-03-31.
 4. **Done the same day:** the installer's Python helpers are `gencore-agent setup` subcommands
    (`clickhouse-schema`, `agent-config`, `initial-config`), and the product image installs no
-   python3. This removes the 5 python3.13 findings, the critical CVE-2026-19445 among them, and
-   the high ones. The output matches the old Python's for the same answers, and both files are
-   now validated as the agent will read them. Checked by unit tests; a lab fresh install comes
-   with the next release candidate.
+   python3 interpreter. The output matches the old Python's for the same answers, and both files
+   are now validated as the agent will read them.
+   - The 0.0.3 image (rescanned the same day) still holds `libpython3.13`. Debian builds Unbound
+     with an optional Python module, so the library is a dependency.
+   - The module is loaded only by `module-config: python`, and the agent's Unbound
+     configuration never sets it: `respip`, `dns64`, `validator` and `iterator` only.
+   - CVE-2026-19445 stays excepted, and libpython's four high CVEs are not reachable for the
+     same reason.
+   - Rescan of the 0.0.3 image: 0 critical, 427 high. None of the high ones has a fix in Debian,
+     and the Go stdlib findings are gone.
 5. **Security owner:** approved 2026-12-29; reviewed again at the quarterly review, by 2027-03-31.
