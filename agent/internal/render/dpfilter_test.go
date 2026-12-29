@@ -248,3 +248,39 @@ func TestNetnsCheckWithoutRoot(t *testing.T) {
 		t.Fatalf("a configuration error: %v %q", err, run.calls)
 	}
 }
+
+// TestDPFilterTLSInspection: with TLS inspection, HTTPS arriving on the proxy's TAP is
+// redirected to the proxy's port, which accepts it from that interface only; nft accepts the
+// file (ADR-0181 §3).
+func TestDPFilterTLSInspection(t *testing.T) {
+	cfg := example(t)
+	cfg.Security.TLSInspection = appconfig.TLSInspection{Enabled: true, NoticeAccepted: true, Sources: []string{"10.0.1.0/24"}}
+	out, err := dpFilter().Render(&Context{Config: cfg, Net: NewNetInfo(cfg)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(out.Files[0].Content)
+	for _, want := range []string{
+		"\t\tiifname \"gc-tls\" tcp dport 8443 accept\n",
+		"\tchain tls-redirect {\n\t\ttype nat hook prerouting priority dstnat; policy accept;\n\t\tiifname \"gc-tls\" tcp dport 443 redirect to :8443\n\t}\n}\n",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("missing %q in\n%s", want, text)
+		}
+	}
+	cfg.Security.TLSInspection.Enabled = false
+	out, _ = dpFilter().Render(&Context{Config: cfg, Net: NewNetInfo(cfg)})
+	if strings.Contains(string(out.Files[0].Content), "gc-tls") {
+		t.Fatal("TLS rules without TLS inspection")
+	}
+	if _, err := exec.LookPath("nft"); err != nil || os.Geteuid() != 0 {
+		t.Skip("nft -c needs nft and root")
+	}
+	file := filepath.Join(t.TempDir(), "dataplane.nft")
+	if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := (DPFilter{Path: file}).Validate(t.Context(), ExecRunner{}, "", nil); err != nil {
+		t.Fatalf("nft -c: %v", err)
+	}
+}

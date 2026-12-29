@@ -61,17 +61,24 @@ const RulePriority = 1000
 // A rule by IIF instead takes what arrives on a device (OpenVPN's tun, ADR-0113 §3): to Table,
 // or, with Blackhole, nowhere (it comes after the table's rule, so a table without a usable
 // route never falls through to the main table).
+//
+// A rule by Mark takes what the namespace's sockets marked so (SO_MARK): the TLS inspection
+// proxy's replies to its clients, through its TAP into VPP (ADR-0181 §3).
 type Rule struct {
 	Src       netip.Addr
 	IIF       string
+	Mark      uint32
 	Table     uint32
 	Blackhole bool
 }
 
 func (r Rule) String() string {
 	from := "from " + r.Src.String()
-	if r.IIF != "" {
+	switch {
+	case r.IIF != "":
 		from = "iif " + r.IIF
+	case r.Mark != 0:
+		from = fmt.Sprintf("fwmark %#x", r.Mark)
 	}
 	if r.Blackhole {
 		return from + " blackhole"
@@ -100,7 +107,7 @@ func (r Rule) priority() int {
 }
 
 func compareRule(a, b Rule) int {
-	return cmp.Or(a.Src.Compare(b.Src), cmp.Compare(a.IIF, b.IIF), cmp.Compare(a.Table, b.Table), cmp.Compare(fmt.Sprint(a.Blackhole), fmt.Sprint(b.Blackhole)))
+	return cmp.Or(a.Src.Compare(b.Src), cmp.Compare(a.IIF, b.IIF), cmp.Compare(a.Mark, b.Mark), cmp.Compare(a.Table, b.Table), cmp.Compare(fmt.Sprint(a.Blackhole), fmt.Sprint(b.Blackhole)))
 }
 
 func compare(a, b Route) int {

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/gencore/ngfw/agent/internal/hostroute"
 	"github.com/gencore/ngfw/pkg/appconfig"
 )
 
@@ -59,6 +60,14 @@ func TestTLSSteer(t *testing.T) {
 		}
 		if multi && !slices.ContainsFunc(st.WAN.Routes[6:], func(r WANRoute) bool { return r.Table != NoTable && r.Table != TLSTable }) {
 			t.Fatalf("the operator's policy routes are gone: %v", st.WAN.Routes)
+		}
+		// The kernel side: the proxy's replies (its mark) go back through the TAP.
+		hr, hrules := wanHostRoutes(st)
+		if !slices.Contains(hrules, hostroute.Rule{Mark: TLSReplyMark, Table: TLSReplyTable}) ||
+			!slices.ContainsFunc(hr, func(r hostroute.Route) bool {
+				return r.Table == TLSReplyTable && r.Dev == TLSHostIf && r.Gateway == TLSVPPAddr.Addr() && r.Prefix.Bits() == 0
+			}) {
+			t.Fatalf("multi=%v: reply route %v rules %v", multi, hr, hrules)
 		}
 		// The proxy is not an Internet link: not monitored, not listed.
 		for _, w := range wanInfos(st, true) {

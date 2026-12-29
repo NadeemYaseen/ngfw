@@ -22,6 +22,10 @@ type DPFilter struct {
 	IPFIXInterface string
 	// Path is the rendered ruleset (default /etc/gencore/nftables/dataplane.nft).
 	Path string
+	// TLSInterface and TLSPort are the TLS inspection proxy's TAP end and port
+	// (vpprender.TLSHostIf, TLSProxyPort; ADR-0181 §3). Defaults gc-tls and 8443.
+	TLSInterface string
+	TLSPort      int
 }
 
 func (f DPFilter) Owns() []Owned { return []Owned{{Path: f.path()}} }
@@ -74,9 +78,35 @@ func (f DPFilter) Render(c *Context) (*Output, error) {
 			fmt.Sprintf("iifname %q oifname %q accept", tap, tun),
 		}
 	}
+	// TLS inspection (ADR-0181 §3): what VPP steers into the proxy's TAP is redirected to the
+	// proxy, and only from there.
+	var extra, chains []string
+	if t := c.Config.Security.TLSInspection; t.Enabled && !c.Config.Security.DPI.Disabled && len(t.Sources) > 0 {
+		tif, port := f.TLSInterface, f.TLSPort
+		if tif == "" {
+			tif = "gc-tls"
+		}
+		if port == 0 {
+			port = 8443
+		}
+		if !reIfname.MatchString(tif) || port < 1 || port > 65535 {
+			return nil, fmt.Errorf("dpfilter: TLS proxy interface %q or port %d is not valid", tif, port)
+		}
+		extra = []string{fmt.Sprintf("iifname %q tcp dport %d accept", tif, port)}
+		chains = []string{
+			"# TLS inspection (ADR-0181): the inspected clients' HTTPS, steered here by VPP, to the proxy.",
+			"chain tls-redirect {",
+			"\ttype nat hook prerouting priority dstnat; policy accept;",
+			fmt.Sprintf("\tiifname %q tcp dport 443 redirect to :%d", tif, port),
+			"}",
+		}
+	}
 	text, err := inputFilter("gencore", []string{
 		"The appliance's services in the data-plane namespace (ADR-0068): closed unless declared below.",
-	}, nil, exps, note, forward...)
+	}, extra, exps, note, forward...)
+	if err == nil && len(chains) > 0 {
+		text = appendChains(text, chains)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -221,4 +251,18 @@ func exposureRules(e Exposure) ([]string, error) {
 // Validate implements Engine: nft checks the staged ruleset without loading it.
 func (f DPFilter) Validate(ctx context.Context, run Runner, root string, _ *Output) error {
 	return nftCheck(ctx, run, filepath.Join(root, f.path()))
+}
+
+// appendChains adds chains (one statement per line, unindented) at the end of the table that
+// inputFilter wrote: before its closing brace.
+func appendChains(text []byte, chains []string) []byte {
+	s := strings.TrimSuffix(string(text), "}\n")
+	var b strings.Builder
+	b.WriteString(s)
+	b.WriteString("\n")
+	for _, l := range chains {
+		b.WriteString("\t" + l + "\n")
+	}
+	b.WriteString("}\n")
+	return []byte(b.String())
 }
