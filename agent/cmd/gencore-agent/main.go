@@ -153,6 +153,8 @@ func run(args []string, stdout, stderr *os.File) int {
 			return runCloudAnswers(args[1:], stdout, stderr)
 		case "cpu-isolation":
 			return runCPUIsolation(args[1:], stdout, stderr)
+		case "setup":
+			return runSetup(args[1:], stdout, stderr)
 		}
 	}
 	fs := flag.NewFlagSet("gencore-agent", flag.ContinueOnError)

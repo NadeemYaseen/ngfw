@@ -117,7 +117,10 @@ By what they need, with the network-facing ones looked at one by one:
    again (release step 5).
 3. **Exceptions** for the critical "not affected" CVEs are in `.grype.yaml`, expiring on
    2027-03-31.
-4. **Follow-up:** the installer's Python helpers move into `gencore-agent` subcommands, so the
-   image needs no Python. This is SEC-07's hardening item. It is not urgent: no Python runs as
-   a service.
+4. **Done the same day:** the installer's Python helpers are `gencore-agent setup` subcommands
+   (`clickhouse-schema`, `agent-config`, `initial-config`), and the product image installs no
+   python3. This removes the 5 python3.13 findings, the critical CVE-2026-19445 among them, and
+   the high ones. The output matches the old Python's for the same answers, and both files are
+   now validated as the agent will read them. Checked by unit tests; a lab fresh install comes
+   with the next release candidate.
 5. **Security owner:** confirm or change these decisions at the quarterly review.

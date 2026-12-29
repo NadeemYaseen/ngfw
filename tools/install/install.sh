@@ -264,7 +264,7 @@ echo 'DPkg::Lock::Timeout "600";' > /etc/apt/apt.conf.d/90gencore-lock-timeout
 wait_apt
 log "installing packages (Debian's dependencies come from the configured apt sources)"
 apt-get update -qq
-apt-get install -y -qq curl ca-certificates gnupg python3 driverctl pciutils iproute2 iputils-ping traceroute \
+apt-get install -y -qq curl ca-certificates gnupg driverctl pciutils iproute2 iputils-ping traceroute \
   kea-dhcp4-server kea-dhcp6-server unbound frr ppp pppoe nftables snmpd \
   charon-systemd strongswan-swanctl libcharon-extra-plugins libcharon-extauth-plugins openvpn tpm2-tools >/dev/null
 # vpp-dbg, vpp-dev and the dev headers are for building plugins, not for running.
@@ -482,7 +482,10 @@ else
 fi
 
 # --- VPP -----------------------------------------------------------------------------------
-nworkers=$(python3 -c "import sys; print(sum(int(b or a)-int(a)+1 for a,_,b in (p.partition('-') for p in sys.argv[1].split(','))))" "$VPP_WORKERS")
+# The workers in VPP_WORKERS, a CPU list such as 2-5,8.
+nworkers=0
+IFS=, read -ra cpu_ranges <<<"$VPP_WORKERS"
+for r in "${cpu_ranges[@]}"; do nworkers=$((nworkers + ${r#*-} - ${r%-*} + 1)); done
 # AF_XDP ports (ADR-0172): VPP's unit readies their kernel side before VPP starts, as the agent
 # has no CAP_NET_ADMIN: an XDP program a stopped VPP left would keep the sockets from binding, and
 # VPP does not bring the link up. The names are the kernel's, stable for a PCI device; networkd
@@ -650,32 +653,9 @@ fi
 if [ "$CLICKHOUSE" != none ]; then
   for _ in $(seq 60); do curl -sf "$ch_url/ping" >/dev/null && break; sleep 1; done
   curl -sf "$ch_url/ping" >/dev/null || die "ClickHouse at $ch_url does not answer"
-  for f in "$here"/clickhouse/schema/*.sql; do
-    # One statement per request: the HTTP interface runs a single query. Statements are split
-    # as Central's migrator does (pkg/chschema): comment lines dropped, a statement ends at a
-    # line ending with ';' (a ';' inside a trailing comment does not end it).
-    python3 - "$f" "$ch_url" <<'EOF'
-import sys, urllib.request
-stmts, cur = [], []
-for l in open(sys.argv[1]).read().split("\n"):
-    t = l.strip()
-    if t.startswith("--"):
-        continue
-    cur.append(l)
-    if t.endswith(";"):
-        stmts.append("\n".join(cur).strip()[:-1])
-        cur = []
-stmts.append("\n".join(cur))
-for stmt in [s.strip() for s in stmts if s.strip()]:
-    req = urllib.request.Request(sys.argv[2] + "/", data=stmt.encode(), method="POST")
-    try:
-        urllib.request.urlopen(req, timeout=60).read()
-    except urllib.error.HTTPError as e:
-        body = e.read().decode(errors="replace")
-        if "already exists" not in body:
-            sys.exit("schema %s: %s" % (sys.argv[1], body[:400]))
-EOF
-  done
+  # One statement per request: the HTTP interface runs a single query. Statements are split as
+  # Central's migrator does (pkg/chschema).
+  "$agent_bin" setup clickhouse-schema -url "$ch_url" "$here"/clickhouse/schema/*.sql || die "cannot apply the ClickHouse schema"
   # How long connection history is kept: flow records, the sessions built from them, and the
   # NAT log.
   for t in "flows ts $FLOW_RETENTION_DAYS" "sessions start_ts $SESSION_RETENTION_DAYS" "nat_events ts $NAT_RETENTION_DAYS"; do
@@ -709,28 +689,20 @@ if command -v sshd >/dev/null 2>&1; then
 else
   ssh_ports=0
 fi
-python3 - > /etc/gencore/agent.json <<EOF
-import json
-cfg = {
-  "data_dir": "$STATE", "listen_addr": "127.0.0.1:9090", "log_format": "text",
-  "vpp": {"api_socket": "/run/vpp/api.sock", "stats_socket": "/run/vpp/stats.sock"},
-  "api": {"listen_addr": "$MGMT_LISTEN", "host_filter": "$MGMT_FILTER", "ssh_ports": [$ssh_ports]},
-  "dataplane": {"enabled": True, "netns": "dataplane",
-                "ports": {n: ({"host": h, "driver": "af_xdp"} if $xdp else {"device": n})
-                          for n, h in [("lan", "${port_if[$LAN_PCI]:-}"), ("wan", "${port_if[$WAN_PCI]:-}")]
-                          + ([("dmz", "${port_if[${DMZ_PCI:-x}]:-}")] if "$DMZ_PCI" else [])},
-                # Flow records leave the data plane after FLOW_ACTIVE for long connections and
-                # FLOW_IDLE after the last packet: connection history lags by about that much.
-                "flows": {"active": "$FLOW_ACTIVE", "passive": "$FLOW_IDLE"},
-                "ips": {"transport": "tap"}},
-  "renderers": {"enabled": $( [ "$renderers" = true ] && echo True || echo False ),
-                "privsep": $( [ "$AGENT_PRIVSEP" = on ] && echo True || echo False ), "privd_user": "gencore-agent"},
-  "telemetry": {"disabled": $( [ "$CLICKHOUSE" = none ] && echo True || echo False ),
-                "clickhouse_url": "$ch_url", "eve_socket": "$STATE/eve.sock"},
-  "updates": {"disabled": True},
-}
-print(json.dumps(cfg, indent=2))
-EOF
+# Flow records leave the data plane after FLOW_ACTIVE for long connections and FLOW_IDLE after the
+# last packet: connection history lags by about that much.
+ports=(-port "lan=${port_if[$LAN_PCI]:-}" -port "wan=${port_if[$WAN_PCI]:-}")
+[ -n "$DMZ_PCI" ] && ports+=(-port "dmz=${port_if[$DMZ_PCI]:-}")
+agentcfg_flags=()
+[ "$xdp" = 1 ] && agentcfg_flags+=(-xdp)
+[ "$renderers" = true ] && agentcfg_flags+=(-renderers)
+[ "$AGENT_PRIVSEP" = on ] && agentcfg_flags+=(-privsep)
+[ "$CLICKHOUSE" = none ] && agentcfg_flags+=(-telemetry-off)
+"$agent_bin" setup agent-config -data-dir "$STATE" -mgmt-listen "$MGMT_LISTEN" -mgmt-filter "$MGMT_FILTER" \
+  -ssh-ports "$ssh_ports" "${ports[@]}" "${agentcfg_flags[@]}" -flow-active "$FLOW_ACTIVE" -flow-idle "$FLOW_IDLE" \
+  -clickhouse-url "$ch_url" -eve-socket "$STATE/eve.sock" > /etc/gencore/agent.json.tmp ||
+  die "cannot write the agent's configuration"
+mv -f /etc/gencore/agent.json.tmp /etc/gencore/agent.json
 chmod 0640 /etc/gencore/agent.json
 # The admin password, before the ownership below: set-password runs as root and creates the
 # agent's key-encryption key and its directory, which the agent must own.
@@ -802,70 +774,28 @@ fi
 # --- initial configuration (only over the factory configuration) ---------------------------
 API="https://127.0.0.1:$port"
 if [ "$mode" = install ]; then
-tok=$(curl -skf -H 'Content-Type: application/json' -d "$(python3 -c 'import json,sys; print(json.dumps({"username":"admin","password":sys.argv[1]}))' "$ADMIN_PASSWORD")" \
-  "$API/api/v1/auth/login" | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])') || die "cannot log in to the agent API"
-call() { curl -sk -H "Authorization: Bearer $tok" -H 'Content-Type: application/json' "$@"; }
-kind=$(call "$API/api/v1/config/status" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("running",{}).get("kind",""), d.get("running",{}).get("n",0))')
-if [ "${kind%% *}" != seed ] && [ "${kind%% *}" != reset ]; then
-  log "the appliance already has a configuration (version ${kind##* }): not overwritten"
-else
-  doc=$(python3 - <<EOF
-import json
-lan, wan, gw = "$LAN_ADDRESS", "$WAN_ADDRESS", "${WAN_GATEWAY:-}"
-dmz_pci, dmz = "$DMZ_PCI", "$DMZ_ADDRESS"
-ids, ips_mode, et = "$ids" == "1", "$IPS_MODE", "$ET_OPEN" == "yes"
-ifaces = [{"name": "lan", "description": "LAN", "addresses": [lan]}]
-w = {"name": "wan", "description": "Internet"}
-if wan == "dhcp":
-    w["dhcp_client"] = True
-else:
-    w["addresses"] = [wan]
-ifaces.append(w)
-zones = [{"name": "lan", "interfaces": ["lan"]}, {"name": "wan", "interfaces": ["wan"]}]
-if dmz_pci:
-    ifaces.append({"name": "dmz", "description": "DMZ", "addresses": [dmz]})
-    zones.append({"name": "dmz", "interfaces": ["dmz"]})
-inspect = ids and ips_mode != "off"
-rule = {"id": "0f0e0d0c-0b0a-4908-8706-050403020101", "name": "LAN to Internet", "enabled": True,
-        "from": ["lan"], "to": ["wan"], "action": "allow"}
-if inspect:
-    rule["ips_profile"] = "default"
-security = {"dpi": {}}
-if inspect:
-    security["ips_profiles"] = [{"name": "default", "mode": ips_mode, **({"drop_on_severity": 1} if ips_mode == "ips" else {})}]
-    if et:
-        security["feeds"] = [{"name": "et-open", "type": "suricata-rules",
-                              "url": "https://rules.emergingthreats.net/open/suricata-7.0.3/emerging.rules.tar.gz"}]
-print(json.dumps({
-  "schema_version": 1,
-  "system": {"hostname": "$HOSTNAME_FW", "timezone": "$TIMEZONE", "ntp": {"servers": "$NTP_SERVERS".split()},
-             "dns_client": {"servers": "$DNS_SERVERS".split()} if "$DNS_SERVERS" else {},
-             "api": {"https_port": int("$port")}, "logging": {},
-             "admin_users": [{"name": "admin", "role": "admin", "password_hash": "secret://admin-password"}]},
-  "network": {"interfaces": ifaces,
-              "static_routes": [{"prefix": "0.0.0.0/0", "next_hop": gw, "description": "default route"}] if gw else [],
-              "routing": {}, "dhcp": {}, "dns": {}},
-  "policy": {"schema_version": 1, "zones": zones,
-             "rules": [rule],
-             "nat_rules": [{"id": "0f0e0d0c-0b0a-4908-8706-050403020102", "name": "LAN to Internet (masquerade)", "enabled": True,
-                            "type": "snat", "match": {"from_zone": "lan", "to_zone": "wan"}, "translate": {"interface": "wan"}}],
-             "defaults": {"inter_zone_action": "deny"}},
-  "vpn": {}, "ha": {"mode": "standalone"},
-  "security": security,
-  "telemetry": {"flows": {}, "central": {},
-                "retention": {"flows_days": int("$FLOW_RETENTION_DAYS"), "alerts_days": 90, "captures_days": 7}},
-}))
-EOF
-)
-  out=$(call -X PUT --data "$doc" -w '\n%{http_code}' "$API/api/v1/config/candidate")
-  [ "${out##*$'\n'}" = 200 ] || die "the initial configuration was refused: ${out%$'\n'*}"
-  out=$(call -X POST --data '{"message":"installer: initial network and policy"}' -w '\n%{http_code}' "$API/api/v1/config/commit")
-  [ "${out##*$'\n'}" = 200 ] || die "committing the initial configuration failed: ${out%$'\n'*}"
-  log "initial configuration committed: lan $LAN_ADDRESS, wan $WAN_ADDRESS, LAN to Internet allowed with NAT"
-fi
+# Over the factory configuration only: an appliance that has one keeps it.
+initial_flags=()
+[ -n "$DMZ_PCI" ] && initial_flags+=(-dmz -dmz-address "$DMZ_ADDRESS")
+[ "$ids" = 1 ] && initial_flags+=(-ids)
+[ "$ET_OPEN" = yes ] && initial_flags+=(-et-open)
+umask 077
+printf '%s\n' "$ADMIN_PASSWORD" > /etc/gencore/admin.password
+rc=0
+out=$(/usr/local/bin/gencore-agent setup initial-config -api "$API" -password-file /etc/gencore/admin.password \
+  -hostname "$HOSTNAME_FW" -timezone "$TIMEZONE" -ntp "$NTP_SERVERS" -dns "$DNS_SERVERS" -https-port "$port" \
+  -lan "$LAN_ADDRESS" -wan "$WAN_ADDRESS" -gateway "${WAN_GATEWAY:-}" -ips-mode "$IPS_MODE" \
+  -flow-retention-days "$FLOW_RETENTION_DAYS" "${initial_flags[@]}") || rc=$?
+rm -f /etc/gencore/admin.password
+umask 022
+[ "$rc" = 0 ] || die "the initial configuration failed"
+case "$out" in
+  committed) log "initial configuration committed: lan $LAN_ADDRESS, wan $WAN_ADDRESS, LAN to Internet allowed with NAT" ;;
+  *) log "$out" ;;
+esac
 if [ "$temp_password" = 1 ]; then
-  # The temporary password goes: the web UI's first login chooses the admin password.
-  call -X POST "$API/api/v1/auth/logout" >/dev/null || true
+  # The temporary password goes: the web UI's first login chooses the admin password (the
+  # installer's session ended with initial-config).
   gencore-agent set-password -config /etc/gencore/agent.json -clear admin >/dev/null ||
     die "cannot remove the temporary admin password"
   own "$STATE" # set-password ran as root
