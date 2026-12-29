@@ -1,7 +1,6 @@
 # ADR-0181: TLS inspection
 
-- Status: proposed (the proxy is built; the data path in §3 is confirmed by a spike on the dev
-  VPP before it is accepted)
+- Status: accepted (2026-12-29, after the data path of §3 passed live on the dev VPP)
 - Date: 2026-12-29
 - Deciders: Gencore (product owner), Nadeem Yaseen (contractor), Claude
 
@@ -86,22 +85,34 @@ For each connection, before any decryption, the policy decides by client, server
   (169.254.45.1/30) and the host side is `gc-tls` (169.254.45.2/30) in the data-plane
   namespace, where the proxy runs.
 - **In the namespace:**
-  - **Interception:** nftables `tproxy` on `gc-tls` (TCP) to the proxy's port, with mark A. An
-    `ip rule` for mark A looks up a table holding `local 0.0.0.0/0 dev lo`.
-  - **Client leg:** the proxy listens with IP_TRANSPARENT, so each connection's local address
-    is the original server, which the proxy reads. It answers from that address. Its accepted
-    sockets carry SO_MARK B, and an `ip rule` for mark B routes by a table whose default route
-    is via 169.254.45.1 on `gc-tls`. Replies therefore go back through the TAP, and the firewall
-    sees both directions of the client's connection.
-  - **Server leg:** the proxy's own connections follow the namespace's routes, as the resolver's
-    and the portal's do. They use the WAN's address, through linux-cp.
+  - **Interception:** an nftables `redirect` on `gc-tls` (TCP 443) to the proxy's port.
+    Conntrack keeps the original server, which the proxy reads with `SO_ORIGINAL_DST`
+    (`tlsproxy.OriginalDst`). REDIRECT replaced the TPROXY of the first draft: in the spike, the
+    kernel dropped TPROXY'd packets without a counter, in a fresh namespace and on the host
+    alike. REDIRECT is also what Squid's intercept mode uses, and it needs no transparent
+    socket and no local-delivery route.
+  - **Client leg:** the proxy's listening socket carries SO_MARK 2, and so do the connections
+    it accepts. An `ip rule` for mark 2 routes by a table whose default route is via
+    169.254.45.1 on `gc-tls`. Replies therefore go back through the TAP and VPP, and conntrack
+    gives them the server's address.
+  - **Server leg:** the proxy's own connections follow the namespace's default route, VPP's
+    mirror, as the resolver's and the portal's do. They use the WAN's address through
+    linux-cp. A more specific kernel route must not be added: linux-cp would mirror it into
+    VPP, and gdpi pins only connections bound for the default route.
   - **Namespace filter:** dpfilter (ADR-0068) accepts TCP to the proxy's port from `gc-tls`
     only.
-- **To check in the spike:**
-  - gfw v2's view of the client leg (both directions, the TAP as an interface of no zone);
+- **Verified live (2026-12-29, `TestLiveTLSSteer`, dev VPP 26.10).** It ran under firewall
+  engines v1 and v2:
+  - curl on the LAN host trusts only the inspection CA, and got the server's page;
+  - the proxy recorded the full URL;
+  - gfw v2 judged the client's connection by its real zones (lan to wan, allowed by rule), and
+    the replies through the TAP matched that session.
+
+  The multi-WAN live tests pass with the tier-0 change.
+- **Still to check:**
   - the IDS copy of the decrypted traffic (the plain requests are in the proxy's records, not
     on the wire);
-  - throughput on the dev VPP.
+  - throughput on the lab appliance.
 - **QUIC.** The inspected clients' UDP 443 is dropped by gdpi: a policy route without fallback
   to a table that never exists (`TLSDropTable`). Browsers then fall back to TCP, which is
   inspected. Otherwise HTTP/3 would bypass inspection, as other vendors also note. The profile
@@ -158,12 +169,16 @@ For each connection, before any decryption, the policy decides by client, server
   - Stand-in certificates: lifetime bounded by the server's, wildcards copied, cached.
   - The CA round-trips through PEM, and a leaf is refused as a CA.
   - `FuzzPeekHello`: 505,000 executions in 30 s, no failure.
-- **Built (2026-12-29):** gdpi's tier-0 links (§3), unit-built, not yet run live.
+- **Built (2026-12-29):**
+  - gdpi's tier-0 links (§3);
+  - `security.tls_inspection` and the renderer's steering;
+  - the data path, verified live (§3).
 - **Left (DPI-10):**
-  - the data path of §3 and its spike;
-  - the agent's model: `security.tls_inspection` profiles on rules, CA management, the unit and
-    privd steps;
-  - the UI, the full-URL log table, the guide, and live tests on the dev VPP.
+  - the namespace side as product code: privd sets up the redirect, the mark rule and table,
+    and dpfilter's entry;
+  - the proxy's unit and sandbox, and its policy from the web categories and bypass settings;
+  - CA management (made or imported, sealed in the secret store, downloadable);
+  - the UI, the full-URL log table, the guide, and a lab run on the appliance.
 - **Limits** (in the guide when it ships):
   - sites that ask for a client certificate cannot be decrypted (bypass them);
   - Encrypted Client Hello is passed through;

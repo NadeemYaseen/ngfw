@@ -82,8 +82,8 @@ type Proxy struct {
 	Roots *x509.CertPool
 	// Dial reaches servers (nil: a net.Dialer). The proxy connects from its own address.
 	Dial func(ctx context.Context, network, addr string) (net.Conn, error)
-	// Destination is the connection's original server (nil: its local address, as TPROXY
-	// delivers it).
+	// Destination is the connection's original server (nil: conntrack's original destination
+	// of a redirected connection, else its local address).
 	Destination func(net.Conn) netip.AddrPort
 	// MaxConns bounds concurrent client connections (0: 10000).
 	MaxConns int
@@ -134,7 +134,12 @@ func (p *Proxy) init() {
 			p.Dial = d.DialContext
 		}
 		if p.Destination == nil {
-			p.Destination = func(c net.Conn) netip.AddrPort { return addrPort(c.LocalAddr()) }
+			p.Destination = func(c net.Conn) netip.AddrPort {
+				if d, err := OriginalDst(c); err == nil {
+					return d
+				}
+				return addrPort(c.LocalAddr())
+			}
 		}
 	})
 }

@@ -85,6 +85,9 @@ type replayConn struct {
 	r io.Reader
 }
 
+// NetConn returns the client's connection.
+func (r *replayConn) NetConn() net.Conn { return r.Conn }
+
 func (r *replayConn) Read(p []byte) (int, error) { return r.r.Read(p) }
 
 // CloseWrite half-closes the underlying TCP connection when it can.
