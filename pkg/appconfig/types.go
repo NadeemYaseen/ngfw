@@ -1173,6 +1173,15 @@ type TLSInspection struct {
 	LogURLs bool `json:"log_urls,omitempty" jsonschema:"description=Record the full URL of each decrypted request"`
 }
 
+// TLSBypassCategories are the web categories never decrypted: bypass_categories, else the
+// defaults.
+func (t TLSInspection) TLSBypassCategories() []string {
+	if len(t.BypassCategories) > 0 {
+		return t.BypassCategories
+	}
+	return DefaultTLSBypassCategories
+}
+
 // DefaultTLSBypassCategories are never decrypted unless bypass_categories says otherwise.
 // UT1 has no health or government category: those sites go in bypass_domains (or a domain
 // feed used as a category, ADR-0148).
