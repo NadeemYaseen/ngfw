@@ -6,10 +6,9 @@ Update at the end of every working session. Newest entry first.
 
 - **Releases:** 0.0.1 delivered 2026-12-02 (tag `v0.0.1`). 0.0.2 (tag `v0.0.2`, bundle
   sha256 `14eaff38…`) runs at the customer's site on a VMware VM (VMXNET3), installed on
-  2026-12-08/09 with two hand patches to the installer. The 0.0.3 candidate passed the
-  fresh-install and upgrade tests on the lab (2026-12-16); tagging and delivery wait for the
-  owner, and the release key ceremony (OPEN-Q23) is wanted first. Upgrade from the site's
-  hand-patched 0.0.2 on a VMware-like VM is still open (QA-04).
+  2026-12-08/09 with two hand patches to the installer. 0.0.3 is tagged
+  locally on `release-0.0.3` (owner decision 2026-12-29: unsigned with SHA-256; the key ceremony
+  waits for the first external shipment) and is in its third lab run (see 2026-12-29 later).
 - **Where the roadmap is:** M3 / 0.9 beta work is in progress (TEL-15 and CEN-03 done; FW-14,
   FW-15 and DP-20 built). M1 and M2 are largely built; most of their "doing" tasks wait for a
   lab check, a device run or hardware. M4 (session engine on SFDP) has not started. ADRs
@@ -22,6 +21,48 @@ Update at the end of every working session. Newest entry first.
   2026-12-15). Hardware performance numbers do not exist; KVM-lab numbers are marked
   unverified.
 - **Next:** see the newest log entry.
+
+## 2026-12-29 (later): 0.0.3 lab defects fixed, release branch; TLS inspection (DPI-10) started
+
+- **0.0.3 lab run 1** (bundle `1272d7af…`):
+  - **Upgrade from the hand-patched 0.0.2 on a VMware-like VM:** passed, rollback included.
+  - **Fresh install:** failed. Suricata's unit listed its MPM cache in `ReadWritePaths=`, and
+    systemd sets the namespace up for the `ExecStartPre=` step that creates it (status
+    226/NAMESPACE). Upgrades had the directory. Fixed with `-` (package 8.0.8-4). The GeoIP
+    unit had the same flaw and now uses `StateDirectory=`.
+    `TestWritablePathsExistOrAreOptional` guards both.
+  - **HA:** failed. On the 2 GB node the kernel's OOM killer took the agent, whose sessions
+    went with it (401). Cause: `pkg/authn` hashed an Argon2 dummy password at package init,
+    64 MB and 70 ms in every process of the binary (agent, privd, capd, setup). Now made on
+    first use: 94 MB to 29 MB per process.
+- **Lab run 2** (bundle `b73e2a3a…`): fresh install failed. `setup initial-config` logged in
+  before the agent's API listened (the health check answers first; the old curl had the same
+  race). It now retries for up to 90 s while the API cannot be reached.
+- **Release branch `release-0.0.3`** (worktree `/root/work/ngfw-rel`): df09290 plus the
+  setup fix (22ffcb5). master carries DPI-10 work, which must not ship half-built (its
+  `tls_inspection` setting would steer HTTPS to a proxy that does not run yet).
+  - The local tag `v0.0.3` is on 22ffcb5.
+  - Bundle `/root/work/release/gencore-ngfw-v0.0.3.tar.gz`, sha256 `e5c4da8c…dac`, built
+    with the CI plugins of 9a72662 and Suricata 8.0.8-4.
+  - Lab run 3 is running.
+- **DPI-10 TLS inspection (ADR-0181, proposed).** The owner asked for it to be planned and
+  started.
+  - **Proxy core:** `agent/internal/tlsproxy`, tested and fuzzed.
+  - **gdpi tier-0 links:** policy routes only, gdpi API 0.18.0. Built locally; not CI-built
+    yet.
+  - **`security.tls_inspection`:** configuration, validation and schema.
+  - **Renderer:** the proxy's TAP, table and route, gdpi's link, and the route entries.
+    Inspected clients' QUIC is dropped.
+  - **Not yet:**
+    - the namespace side (TPROXY, mark rules, dpfilter);
+    - the proxy's unit and sandbox, and CA management with the secret store and API;
+    - the live spike on the dev VPP, the UI, the URL log table and the guide.
+  - Open question for the spike: whether gfw v2 passes the client leg's replies coming back
+    through the TAP, or whether they should go through linux-cp.
+- **Next:**
+  - lab run 3: on a pass, ask the owner to push master, `release-0.0.3` and the tag;
+  - the DPI-10 namespace side and the live spike;
+  - the CI build of the gdpi change.
 
 ## 2026-12-29: VPP upgrade check (DP-10), gfw v2 UDP timeout fix, HA sync at scale (AGT-11, DP-22), Tor exit feed (ENG-05), image scan triage (SEC-07), HCL on the docs site (DOC-01)
 
