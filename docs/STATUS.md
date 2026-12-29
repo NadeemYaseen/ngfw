@@ -2,7 +2,7 @@
 
 Update at the end of every working session. Newest entry first.
 
-## Current snapshot (2026-12-24)
+## Current snapshot (2026-12-24; counts updated 2026-12-29)
 
 - **Releases:** 0.0.1 delivered 2026-12-02 (tag `v0.0.1`). 0.0.2 (tag `v0.0.2`, bundle
   sha256 `14eaff38…`) runs at the customer's site on a VMware VM (VMXNET3), installed on
@@ -14,7 +14,7 @@ Update at the end of every working session. Newest entry first.
   FW-15 and DP-20 built). M1 and M2 are largely built; most of their "doing" tasks wait for a
   lab check, a device run or hardware. M4 (session engine on SFDP) has not started. ADRs
   0001–0158.
-- **Task table** (`docs/plan/03-tasks.md`, 163 tasks): 62 done, 62 doing, 38 todo, 1 blocked
+- **Task table** (`docs/plan/03-tasks.md`, 166 tasks): 123 done, 30 doing, 12 todo, 1 blocked
   (LAB-01: no reference hardware will be bought, OPEN-Q2). What is left, by milestone, with an
   effort estimate: `docs/plan/12-remaining-work.md`. Order and gates:
   `docs/plan/11-delivery-plan.md`.
@@ -22,6 +22,64 @@ Update at the end of every working session. Newest entry first.
   2026-12-15). Hardware performance numbers do not exist; KVM-lab numbers are marked
   unverified.
 - **Next:** see the newest log entry.
+
+## 2026-12-29: VPP upgrade check (DP-10), gfw v2 UDP timeout fix, HA sync at scale (AGT-11, DP-22), Tor exit feed (ENG-05), image scan triage (SEC-07), HCL on the docs site (DOC-01)
+
+Scope as set by the owner: everything except TLS inspection (DPI-10) and what needs hardware.
+
+- **DP-10: VPP upgrade procedure** (`docs/plan/14-vpp-upgrades.md`) and
+  `tools/vpp-upgrade-check.sh`. The check applies our patches to a candidate tag, reads its
+  DPDK version and lists the bound APIs that changed.
+  - Against v26.10 (pinned): all 21 patches clean, no binding changes.
+  - Against VPP master: 11 of 20 patches conflict and 24 bound APIs changed. That is the work
+    of the next upgrade.
+- **gfw v2 defect fixed (FW-08, ADR-0130 addendum).** The tenant chain ran SFDP's TCP check on
+  UDP packets too. It read payload byte 5 as TCP flags, and a "FIN" there gave the session a
+  0 s timer. TCP sessions alone get the check now (`TestLiveGfwV2UDPTimeout`). v2 was not in
+  0.0.2, so there is no Fixed release note.
+- **AGT-11: HA session sync at scale (ADR-0180).**
+  - New connections come from a `since` filter (gfw.api 0.7.0), and a refresh pass is paced
+    over 30 s.
+  - Messages are packed: 62 B a connection instead of 224 B, after the peer's ack says it reads
+    them.
+  - Measured on the dev VPP (`TestLiveSessionSyncScale`): the new-connection query takes about
+    2.5 ms on 160,000 sessions.
+- **DP-22: NAT sessions synced the same way (VPP patch 0021, ADR-0180 addendum).**
+  - `nat44_ed_ha_session_v2_dump` pages by worker and index and filters on the creation time
+    nat44-ed already keeps.
+  - On 154,022 sessions: 1.8 ms for the new-session query and 0.9 ms a page, against 84 ms for
+    the whole dump.
+  - Verified with the nat plugin built out of tree. The CI VPP build carries 0021 from the next
+    dataplane run.
+  - The agent falls back to the whole export, paced, on a data plane without 0021.
+- **ENG-05: Tor exit addresses as a signed feed.**
+  - Source: Tor Metrics CollecTor's TorDNSEL exit lists, CC0. The bulk list on
+    check.torproject.org states no licence, so it is not used.
+  - The parser reads TorDNSEL format; `gencore-release feeds --tor-exits tor-exits` signs the
+    newest list.
+  - Checked on the real list: 1,344 addresses, as many as the bulk list.
+  - ADR-0088 addendum, licence register, guide 7.2.
+- **SEC-07: the first image scan triaged** (`docs/security/triage-2026-12-29-image-scan.md`).
+  - 63 critical and 447 high findings, none critical reachable on an appliance: unused kernel
+    filesystems, curl features nothing uses, no Perl or Python service, no kernel xfrm policies.
+  - GencoreOS now blocks the cifs, ksmbd, NFS, ntfs3, f2fs, ocfs2, ceph and Bluetooth modules
+    and turns MPTCP off.
+  - The four fixable highs are Go stdlib ones, fixed by the go1.27.5 toolchain.
+  - The critical exceptions in `.grype.yaml` expire on 2027-03-31; the rescan shows 0 critical.
+  - The owner confirms at the quarterly review.
+  - Follow-up, not done: move the installer's Python helpers into agent subcommands, so the
+    image needs no python3. It needs a lab install run to verify.
+- **DOC-01 done:** the hardware compatibility list is on the docs site, and `.md` links between
+  site pages become HTML links.
+- **CI:** for bb10032, ci, dataplane and both live runs passed. The commits since are not pushed
+  yet.
+- **Not run here:** `tools/lab/ha-failover.sh` with the new sync (no KVM on this host) is for
+  the lab host.
+- **Next:**
+  - push, then check the dataplane build with patch 0021 and the live run;
+  - the lab's HA failover test with the new sync;
+  - what remains needs hardware, the lab or the owner (release tag, key ceremony, SEC-02,
+    OPEN-Q24 licence key).
 
 ## 2026-12-28: interop tests (QA-03), filtering bridge (DP-05), ACL session timeouts (FW-07), DPI memory budget (DPI-07), product documents (DOC-03)
 

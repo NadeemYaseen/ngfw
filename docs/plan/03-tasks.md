@@ -296,7 +296,7 @@ Rules for ordering:
 
 | Task | Why now | State (2026-12-05) |
 | --- | --- | --- |
-| FW-07 conformance suite (stateful, NAT, users, schedules) | The firewall now carries a customer; regressions must be caught by tests, not by the field | built, in CI; packet-crafter cases open |
+| FW-07 conformance suite (stateful, NAT, users, schedules) | The firewall now carries a customer; regressions must be caught by tests, not by the field | done: in CI; packet-crafter cases added 2026-12-23 |
 | OS-11 software edition (upgrade path, boot tuning) | The customer runs it; the 0.0.1 → 0.0.2 upgrade must be safe (the configuration store issue found on 2026-12-02 shows why) | done |
 | PERF-05 soak in the virtual lab (72 h, session churn) | Leaks and crashes before load; the hardware run repeats it later | running (ends 2026-12-08) |
 | IDS-12 alert-driven blocking | Packet-flow step 8; builds on the EVE consumer and gsteer that exist | built; lab check after the soak |
