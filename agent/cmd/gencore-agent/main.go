@@ -137,6 +137,8 @@ func run(args []string, stdout, stderr *os.File) int {
 			return runGeoIPUpdate(args[1:], stdout, stderr)
 		case "hwlayout":
 			return runHWLayout(args[1:], stdout, stderr)
+		case "nics":
+			return runNICs(args[1:], stdout, stderr)
 		case "capd":
 			return runCapd(args[1:], stdout, stderr)
 		case "portal":

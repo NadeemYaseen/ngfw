@@ -187,7 +187,7 @@ func TestPlanNUMAAndCap(t *testing.T) {
 			t.Fatalf("worker %d not on the ports' node: %v", w, p.VPPWorkers)
 		}
 	}
-	if p.Devices[0].Driver != "rdma" || p.Devices[0].RxQueues != 4 || len(p.Devices) != 2 {
+	if p.Devices[0].Driver != "dpdk" || p.Devices[0].RxQueues != 4 || len(p.Devices) != 2 {
 		t.Fatalf("devices: %+v", p.Devices)
 	}
 	if len(p.Warnings) == 0 {
@@ -227,7 +227,7 @@ func TestRenderStartupFromRepoTemplate(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := Plan{MainCore: 1, VPPWorkers: []int{2, 3, 4, 5}, HugepageMB: 4096,
-		Devices: []DevicePlan{{PCI: "0000:3b:00.0", Driver: "dpdk", RxQueues: 4, TxQueues: 4}, {PCI: "0000:af:00.0", Driver: "rdma", RxQueues: 4, TxQueues: 4}}}
+		Devices: []DevicePlan{{PCI: "0000:3b:00.0", Driver: "dpdk", RxQueues: 4, TxQueues: 4}, {PCI: "0000:af:00.0", Driver: "af_xdp", RxQueues: 4, TxQueues: 4}}}
 	var buf bytes.Buffer
 	if err := RenderStartup(&buf, tmpl, p, plugins); err != nil {
 		t.Fatal(err)
@@ -239,7 +239,7 @@ func TestRenderStartupFromRepoTemplate(t *testing.T) {
 		}
 	}
 	if strings.Contains(out, "0000:af:00.0") {
-		t.Fatalf("rdma device must not be in dpdk stanza:\n%s", out)
+		t.Fatalf("an af_xdp device must not be in the dpdk stanza:\n%s", out)
 	}
 }
 

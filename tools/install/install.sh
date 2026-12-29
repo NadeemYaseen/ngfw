@@ -404,7 +404,28 @@ fi
 # anything is stopped.
 xdp=0
 [ "$PORT_DRIVER" = af_xdp ] && xdp=1
-if [ $xdp = 0 ] && { [ ! -d /sys/kernel/iommu_groups ] || [ -z "$(ls -A /sys/kernel/iommu_groups 2>/dev/null)" ]; }; then
+# How each port reaches DPDK (OS-07, ADR-0179: gencore-agent nics): vfio-pci; kernel, for
+# ConnectX, whose DPDK driver shares the port with mlx5_core and needs no IOMMU; or af_xdp, a
+# card without a DPDK driver in the build.
+declare -A port_bind
+need_iommu=0
+for pci in "$LAN_PCI" "$WAN_PCI" ${DMZ_PCI:+"$DMZ_PCI"}; do
+  port_bind[$pci]=$("$agent_bin" nics -binding "$pci") || die "cannot tell how to use port $pci (gencore-agent nics)"
+  [ "${port_bind[$pci]}" = kernel ] || need_iommu=1
+  if [ $xdp = 0 ] && [ "$PORT_DRIVER" = dpdk ] && [ "${port_bind[$pci]}" = af_xdp ]; then
+    die "port $pci ($(basename "$(readlink -f "/sys/bus/pci/devices/$pci/driver")")) has no DPDK driver in this release. Use another card, or set PORT_DRIVER=af_xdp (gencore-agent nics lists the cards)"
+  fi
+done
+if [ $xdp = 0 ] && [ "$PORT_DRIVER" = auto ]; then
+  for pci in "$LAN_PCI" "$WAN_PCI" ${DMZ_PCI:+"$DMZ_PCI"}; do
+    if [ "${port_bind[$pci]}" = af_xdp ]; then
+      xdp=1
+      warn "port $pci has no DPDK driver in this release: the data ports use AF_XDP on the kernel's drivers, at a lower packet rate (gencore-agent nics lists the cards)"
+      break
+    fi
+  done
+fi
+if [ $xdp = 0 ] && [ $need_iommu = 1 ] && { [ ! -d /sys/kernel/iommu_groups ] || [ -z "$(ls -A /sys/kernel/iommu_groups 2>/dev/null)" ]; }; then
   virt=$(systemd-detect-virt 2>/dev/null || true)
   if ! grep -qE 'intel_iommu=on|amd_iommu=on|iommu=pt' /proc/cmdline; then
     echo "*** System restart required (Gencore: kernel command line) ***" > /run/reboot-required
@@ -438,9 +459,18 @@ if [ $xdp = 1 ]; then
     log "port $pci: AF_XDP on ${port_if[$pci]} ($(basename "$(readlink -f "/sys/bus/pci/devices/$pci/driver")"))"
   done
 else
-  modprobe vfio-pci
-  echo vfio-pci > /etc/modules-load.d/vfio-pci.conf
+  if [ $need_iommu = 1 ]; then
+    modprobe vfio-pci
+    echo vfio-pci > /etc/modules-load.d/vfio-pci.conf
+  fi
   for pci in "$LAN_PCI" "$WAN_PCI" ${DMZ_PCI:+"$DMZ_PCI"}; do
+    if [ "${port_bind[$pci]}" = kernel ]; then
+      # ConnectX: DPDK's mlx5 driver opens the port through verbs beside mlx5_core.
+      modprobe ib_uverbs && modprobe mlx5_ib || die "port $pci: cannot load the verbs modules (ib_uverbs, mlx5_ib) that DPDK's mlx5 driver needs"
+      printf 'ib_uverbs\nmlx5_ib\n' > /etc/modules-load.d/gencore-mlx5.conf
+      log "port $pci stays on mlx5_core (DPDK's mlx5 driver shares it)"
+      continue
+    fi
     if [ "$(driverctl list-overrides 2>/dev/null | awk -v p="$pci" '$1 == p {print $2}')" = vfio-pci ] &&
       [ "$(basename "$(readlink -f "/sys/bus/pci/devices/$pci/driver")")" = vfio-pci ]; then
       log "port $pci already on vfio-pci"

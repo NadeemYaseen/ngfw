@@ -79,10 +79,14 @@ The data ports are taken over by the data plane: Linux no longer sees them. A se
 | BIOS | VT-d (Intel) or AMD-Vi enabled | |
 
 **Network cards.** The data ports must be supported by DPDK, the driver framework the data plane
-uses. Intel X710, XL710, E810, 82599/X520 and I350 cards are common choices; virtual machines can
-use virtio NICs. The management port can be any card Linux supports. Note: the software has been
-validated on virtio NICs in virtual machines; the physical cards above are supported by DPDK but
-not yet tested by Gencore (unverified).
+uses. Intel E810, X710, XL710, 82599/X520 and I350 and NVIDIA/Mellanox ConnectX cards are common
+choices; virtual machines can use virtio or VMXNET3 NICs. The management port can be any card
+Linux supports. Before installing, `gencore-agent nics` (in the bundle's `bin/`) lists the
+machine's cards and says how the data plane will use each. The full list, with what Gencore has
+tested, is in `docs/guide/hardware-compatibility.md`. Note: the software has been validated on
+virtio and VMXNET3 NICs in virtual machines; the physical cards are supported by DPDK but not yet
+tested by Gencore (unverified). A card without a DPDK driver still works with AF_XDP, at a lower
+packet rate.
 
 **Sizing notes, measured in a 4-core virtual machine** (physical hardware will be faster;
 unverified until measured on your server):

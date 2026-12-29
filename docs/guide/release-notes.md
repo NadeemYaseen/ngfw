@@ -4,6 +4,15 @@
 
 ### What is new and fixed
 
+- **Fixed: NVIDIA/Mellanox ConnectX data ports did not come up.** The installer bound every data
+  port to vfio-pci, which ConnectX cards cannot use with the data plane's driver. Their ports now
+  stay on the kernel's `mlx5_core` driver, which the data plane's driver shares; they need no
+  IOMMU. Not yet tested by Gencore on a ConnectX card.
+- **New: `gencore-agent nics` shows whether a machine's network cards can be data ports.** Run
+  it from the bundle's `bin/` before installing: it lists each card, how the data plane will use
+  it, and whether Gencore has tested it. A card without a DPDK driver now falls back to AF_XDP
+  with a warning instead of failing during installation. The list of cards is in the new
+  hardware compatibility page.
 - **Fixed: routes learned over an interface stayed in the data plane after the interface was
   removed.** When an interface that BGP or OSPF routes used left the configuration (a VLAN or
   port taken out, for example), the data plane kept those routes as unreachable entries, so

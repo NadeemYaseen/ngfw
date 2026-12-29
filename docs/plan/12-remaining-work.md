@@ -14,8 +14,8 @@ rather than edit it by hand next time.
 
 ## 1. Summary
 
-On 2026-12-28 the task table has **165 tasks: 117 done, 31 doing, 16 todo, 1 blocked**
-(LAB-01). The group table below is from the last regeneration (93 done, 53 doing) and has not
+On 2026-12-29 the task table has **165 tasks: 119 done, 31 doing, 14 todo, 1 blocked**
+(LAB-01; QA-03 and DOC-03 finished 2026-12-28). The group table below is from the last regeneration (93 done, 53 doing) and has not
 been redistributed since. Each task
 is placed in the milestone where `11-delivery-plan.md` names it. Tasks the plan does not name
 go by their phase column (0 → Phase 0, 1 → M1, 2 → M2, 3 → M3, 4 → M4, 5 → 5+). Step 0 is the
@@ -38,8 +38,8 @@ The groups add up to 164 tasks and 64 doing: one doing task in `03-tasks.md` is 
 
 Work has moved on to M3 (TEL-15 is done; FW-14, FW-15 and DP-20 are built), but no earlier
 milestone is closed. Most "doing" tasks in M1 and M2 are built. What they still need is a lab
-check, a hardware measurement or a short list of open items. The M3 work that has not started
-is docs (DOC-03); cloud images (OS-09) are built and tested on QEMU (2026-12-28); chaos testing (QA-05) is done, and the HA pair (AGT-10)
+check, a hardware measurement or a short list of open items. The M3 docs (DOC-03) are done
+except the hardware figures, which PERF-06 publishes; cloud images (OS-09) are built and tested on QEMU (2026-12-28); chaos testing (QA-05) is done, and the HA pair (AGT-10)
 passed its two-appliance lab failover on 2026-12-26. M4 has started: the session engine
 (FW-08..11, AGT-11) is built: v2 can enforce (FW-10), CGNAT (FW-11) and HA session sync
 (AGT-11) are built, and the HA lab failover with NAT session sync passed (2026-12-26); CGNAT at scale is left.
@@ -59,7 +59,6 @@ has not started.
 | DP-09 | VRRP with interface tracking | doing | S | Link-state tracking on DPDK NICs and VMware (lab) |
 | SEC-07 | Vulnerability disclosure policy, CVE monitoring SLA | doing | S | Owner's reporting address and PGP key; triage of the first findings (ClickHouse CVE-2026-111497) |
 | OS-09 | Cloud images (AWS, GCP; Azure later); own bootstrap, AF_XDP ports | doing | M | Real cloud runs need accounts; Azure; listings (owner) |
-| DOC-03 | Datasheet, whitepaper, positioning | todo | M | All; datasheet numbers need PERF-02 (hardware) |
 | IDS-10 | Optional Zeek sensor | doing | M | The sandboxed unit and the bundled package on an appliance; throughput (lab) |
 | CEN-10 | Central scale test (1,000 agents) | doing | M | Dedicated-hardware run, 200k flows/s ingest, with and without the JetStream buffer (ADR-0164; phase 3; not named in the plan) |
 
@@ -110,7 +109,6 @@ has not started.
 | AGT-03 | govpp renderer framework | doing | L | Lab run on DPDK NICs (LAB-01) |
 | INF-06 | Nightly performance CI on the physical lab | todo | M | All; hardware |
 | PERF-02 | Phase-1 targets validation | todo | M | All; hardware |
-| QA-03 | Conformance and VPN/routing interop | todo | L | All; needs third-party devices |
 | SEC-02 | Key ceremony and signing policy | doing | S | The ceremony itself (owner, Q23) |
 | DOC-01 | Docs site | doing | M | The HCL (OS-07, needs hardware); the versioned site and API reference done 2026-12-27 |
 
@@ -170,7 +168,7 @@ bought. These tasks have no path as written:
 **Third parties:**
 
 - SEC-06: external penetration test.
-- QA-03: interop with Cisco, Fortinet and other vendors' devices.
+- QA-03 follow-up: interop with Cisco, Fortinet and other vendors' devices at a site (`docs/qa/interop-matrix.md`); the open-source interop tests are done.
 
 **Product-owner decisions (OPEN-QUESTIONS):**
 

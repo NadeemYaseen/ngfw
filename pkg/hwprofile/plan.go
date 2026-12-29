@@ -161,11 +161,13 @@ func MakePlan(inv Inventory, tier Tier, ports []string, workers []int) (Plan, er
 	return p, nil
 }
 
-// chooseDriver maps a NIC to the VPP driver per ADR-0002.
+// chooseDriver maps a NIC to the VPP driver per ADR-0002 and ADR-0179: ConnectX ports go
+// through DPDK's mlx5 driver, which shares the port with mlx5_core (VPP's native rdma driver is
+// not used until a measurement on the cards favours it).
 func chooseDriver(d NetDevice) string {
 	switch d.Vendor {
 	case vendorMellanox:
-		return "rdma"
+		return "dpdk"
 	case vendorRedHat:
 		return "virtio"
 	case vendorIntel, vendorAmazon, vendorVMware:
