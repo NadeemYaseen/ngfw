@@ -102,8 +102,10 @@ For each connection, before any decryption, the policy decides by client, server
   - the IDS copy of the decrypted traffic (the plain requests are in the proxy's records, not
     on the wire);
   - throughput on the dev VPP.
-- **QUIC.** UDP 443 of inspected traffic is dropped, so browsers fall back to TCP. Otherwise
-  HTTP/3 would bypass inspection, as other vendors also note. The profile shows it.
+- **QUIC.** The inspected clients' UDP 443 is dropped by gdpi: a policy route without fallback
+  to a table that never exists (`TLSDropTable`). Browsers then fall back to TCP, which is
+  inspected. Otherwise HTTP/3 would bypass inspection, as other vendors also note. The profile
+  can allow it (`allow_quic`), uninspected.
 - **Failure.** When the proxy is not running, a profile either passes its traffic through
   uninspected (fail-open, the default) or drops it (fail-closed).
 

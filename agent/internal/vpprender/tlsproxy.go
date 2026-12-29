@@ -17,7 +17,10 @@ const (
 	TLSHostIf = "gc-tls"
 	// TLSTable is the proxy's table: its default route is via the proxy's end of the TAP.
 	TLSTable = uint32(appconfig.ReservedTableBase + 1)
-	tlsTapID = 4085
+	// TLSDropTable never exists: a policy route to it without fallback makes gdpi drop the
+	// connection (as for a route whose link is gone). The inspected clients' QUIC goes there.
+	TLSDropTable = uint32(appconfig.ReservedTableBase + 2)
+	tlsTapID     = 4085
 )
 
 var (
@@ -38,9 +41,8 @@ type TLSSteer struct {
 	// drops their HTTPS while the proxy is down. Compile output, not read back.
 	Sources, Exclude []netip.Prefix
 	FailClosed       bool
-	// QUIC: the clients' UDP 443 is not steered (security.tls_inspection.allow_quic). By default
-	// it is, and the namespace's filter answers it with port unreachable, so browsers fall back
-	// to TCP at once.
+	// QUIC: the clients' UDP 443 passes (security.tls_inspection.allow_quic). By default gdpi
+	// drops it, so browsers fall back to TCP, which is inspected.
 	QUIC bool
 }
 
@@ -85,15 +87,16 @@ func parsePrefixOrAddr(s string) (netip.Prefix, bool) {
 
 // tlsRouteRules are the first entries of the policy routes' ACL: the proxy's own address and
 // the excluded clients pin nothing; the inspected clients' TCP 443 goes to the proxy's table
-// (and their UDP 443, QUIC, unless allowed: the proxy's namespace refuses it, ADR-0181 §3).
+// (and their UDP 443, QUIC, is dropped unless allowed, ADR-0181 §3).
 func tlsRouteRules(st *State) ([]ACLRule, []WANRoute) {
 	s := st.TLS
 	if !s.Tap || len(s.Sources) == 0 {
 		return nil, nil
 	}
 	https := []service{{protoTCP, AnyPort, PortRange{443, 443}}}
+	quic := []service{{protoUDP, AnyPort, PortRange{443, 443}}}
 	if !s.QUIC {
-		https = append(https, service{protoUDP, AnyPort, PortRange{443, 443}})
+		https = append(https, quic...)
 	}
 	anyV4 := []netip.Prefix{netip.PrefixFrom(netip.IPv4Unspecified(), 0)}
 	var rules []ACLRule
@@ -104,9 +107,16 @@ func tlsRouteRules(st *State) ([]ACLRule, []WANRoute) {
 		routes = append(routes, WANRoute{Table: NoTable})
 	}
 	n := len(rules)
-	rules = emit(rules, ACLPermit, slices.Clone(s.Sources), anyV4, https)
+	rules = emit(rules, ACLPermit, slices.Clone(s.Sources), anyV4, https[:1])
 	for range len(rules) - n {
 		routes = append(routes, WANRoute{Table: TLSTable, NoFallback: s.FailClosed})
+	}
+	if !s.QUIC {
+		n = len(rules)
+		rules = emit(rules, ACLPermit, slices.Clone(s.Sources), anyV4, quic)
+		for range len(rules) - n {
+			routes = append(routes, WANRoute{Table: TLSDropTable, NoFallback: true})
+		}
 	}
 	return rules, routes
 }
