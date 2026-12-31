@@ -1,0 +1,163 @@
+#!/usr/bin/env bash
+# DPI-10 lab check (ADR-0181): TLS inspection end to end on the lab appliance. Run on the lab host:
+#   tools/lab/tls-inspection-check.sh [install.conf]
+# Setup (this check only):
+#   - the server VM gets 198.51.100.10/32 (an "Internet" address: gdpi steers only connections
+#     that follow the default route) and serves HTTPS on it with a lab CA's certificates for
+#     tls-test.lab and tls-bypass.lab; UDP 443 echo for the QUIC check;
+#   - the appliance gets a default route via the server, and TLS inspection for the client's
+#     network with tls-bypass.lab never decrypted and full URLs logged.
+# Checks:
+#   - gencore-tlsproxy runs as a dynamic user without capabilities;
+#   - the server's lab CA is not trusted by the appliance: the client gets the block page, signed
+#     by the inspection CA (the server is not reached with an unverified certificate);
+#   - with the lab CA trusted by the appliance: the client, trusting only the inspection CA, gets
+#     the page; the certificate it sees is issued by the inspection CA;
+#   - tls-bypass.lab is passed through: the client sees the server's own certificate;
+#   - QUIC (UDP 443) from the client is dropped, UDP to another port passes;
+#   - GET /api/v1/analytics/web/inspected lists the full URL with status 200, and the bypass.
+# Everything is restored at the end.
+# shellcheck disable=SC2029,SC2154 # commands for the VMs are built here; lab.env and api.sh set the variables
+set -uo pipefail
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck disable=SC1091
+source "$here/lab.env"
+# shellcheck disable=SC1091
+[ -f "$here/lab.env.local" ] && source "$here/lab.env.local"
+
+fail=0
+ok()  { printf '\e[1;32m  PASS\e[0m %s\n' "$*"; }
+bad() { printf '\e[1;31m  FAIL\e[0m %s\n' "$*"; fail=1; }
+# shellcheck disable=SC2086
+rsh() { local vm=$1; shift; local ipvar="IP_MGMT_$vm"; ssh $SSH_OPTS "gencore@${!ipvar}" "$@"; }
+# shellcheck disable=SC2086
+rcp() { local vm=$1 src=$2 dst=$3; local ipvar="IP_MGMT_$vm"; scp -q $SSH_OPTS "$src" "gencore@${!ipvar}:$dst"; }
+work=$(mktemp -d)
+# shellcheck disable=SC1091
+source "$here/api.sh"
+api_login "${1:-}" || exit 1
+commit() {
+  local r
+  r=$(api PUT /api/v1/config/candidate "$1")
+  if grep -qE '"error"|"status":[45][0-9][0-9]' <<<"$r"; then echo "candidate refused: $r" >&2; return 1; fi
+  printf '{"message":"%s"}' "$2" >"$work/commit.json"
+  r=$(api POST /api/v1/config/commit "$work/commit.json")
+  if grep -qE '"error"|"status":[45][0-9][0-9]' <<<"$r"; then echo "commit refused: $r" >&2; return 1; fi
+  sleep 8
+}
+SITE=198.51.100.10
+LANNET=${IP_LAN_client%.*}.0/24
+
+api GET /api/v1/config/running >"$work/running.json"
+python3 -I - "$work/running.json" "$work/base.json" "$work/tls.json" "$IP_WAN_server" "$LANNET" <<'EOF'
+import json, sys
+c = json.load(open(sys.argv[1]))["config"]
+json.dump(c, open(sys.argv[2], "w"))
+c["network"].setdefault("static_routes", []).append({"prefix": "0.0.0.0/0", "next_hop": sys.argv[4], "description": "tls-inspection-check"})
+c.setdefault("security", {})["tls_inspection"] = {"enabled": True, "notice_accepted": True, "sources": [sys.argv[5]],
+    "bypass_domains": ["tls-bypass.lab"], "log_urls": True}
+json.dump(c, open(sys.argv[3], "w"))
+EOF
+
+cleanup() {
+  echo "== restoring"
+  if commit "$work/base.json" "DPI-10 lab check: original configuration"; then echo "  original configuration committed"; else echo "  RESTORE FAILED: $work/base.json"; fi
+  rsh appliance "sudo rm -f /usr/local/share/ca-certificates/gencore-lab-tls.crt && sudo update-ca-certificates >/dev/null 2>&1" || true
+  rsh server "sudo pkill -f tls-lab-serve.py; sudo ip addr del $SITE/32 dev lo 2>/dev/null; rm -rf /tmp/tlslab" || true
+  rm -rf "$work"
+}
+trap cleanup EXIT
+
+echo "== server: lab CA, certificates and HTTPS on $SITE"
+rsh server "sudo ip addr add $SITE/32 dev lo 2>/dev/null; mkdir -p /tmp/tlslab && cd /tmp/tlslab &&
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 -subj '/CN=Gencore lab TLS CA' \
+    -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign -keyout ca.key -out ca.pem 2>/dev/null &&
+  for n in tls-test.lab tls-bypass.lab; do
+    openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj /CN=\$n -keyout \$n.key -out \$n.csr 2>/dev/null &&
+    printf 'subjectAltName=DNS:%s\nextendedKeyUsage=serverAuth\n' \$n >\$n.ext &&
+    openssl x509 -req -in \$n.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 2 -extfile \$n.ext -out \$n.pem 2>/dev/null || exit 1
+  done" || { bad "server setup"; exit 1; }
+cat >"$work/tls-lab-serve.py" <<'EOF'
+# HTTPS on 443 (certificate by SNI), UDP echo on 443 and 4433: the DPI-10 lab check's server.
+import http.server, socket, ssl, sys, threading
+site, d = sys.argv[1], "/tmp/tlslab"
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = b"tls-inspection-ok " + self.path.encode() + b"\n"
+        self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+    def log_message(self, *a): pass
+ctxs = {}
+for n in ("tls-test.lab", "tls-bypass.lab"):
+    c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain(f"{d}/{n}.pem", f"{d}/{n}.key"); ctxs[n] = c
+main = ctxs["tls-test.lab"]
+main.sni_callback = lambda s, name, _c: setattr(s, "context", ctxs.get(name, main))
+srv = http.server.ThreadingHTTPServer((site, 443), H)
+srv.socket = main.wrap_socket(srv.socket, server_side=True)
+def echo(port):
+    u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); u.bind((site, port))
+    while True:
+        b, a = u.recvfrom(2048); u.sendto(b, a)
+for p in (443, 4433):
+    threading.Thread(target=echo, args=(p,), daemon=True).start()
+srv.serve_forever()
+EOF
+rcp server "$work/tls-lab-serve.py" /tmp/tlslab/tls-lab-serve.py || { bad "copy server"; exit 1; }
+rsh server "sudo sh -c 'nohup python3 -I /tmp/tlslab/tls-lab-serve.py $SITE >/tmp/tlslab/serve.log 2>&1 &'"
+rsh server "cat /tmp/tlslab/ca.pem" >"$work/labca.pem"
+
+echo "== appliance: default route via the server and TLS inspection for $LANNET"
+commit "$work/tls.json" "DPI-10 lab check: TLS inspection" || exit 1
+active=""
+for _ in $(seq 1 30); do
+  if [ "$(rsh appliance "systemctl is-active gencore-tlsproxy")" = active ]; then active=1; break; fi
+  sleep 2
+done
+if [ -n "$active" ]; then ok "gencore-tlsproxy is running"; else bad "gencore-tlsproxy is not running: $(rsh appliance "sudo journalctl -u gencore-tlsproxy -n 5 --no-pager")"; fi
+pid=$(rsh appliance "systemctl show -p MainPID --value gencore-tlsproxy")
+caps=$(rsh appliance "grep -E '^(Uid|CapEff)' /proc/$pid/status 2>/dev/null | tr -s '\t ' ' '")
+if grep -q "CapEff: 0000000000000000" <<<"$caps" && ! grep -qE "Uid: 0 " <<<"$caps"; then ok "the proxy runs unprivileged ($(tr '\n' ' ' <<<"$caps"))"; else bad "the proxy's privileges: $caps"; fi
+
+api GET /api/v1/security/tls-inspection/ca >"$work/ca.json"
+python3 -I -c 'import json,sys; open(sys.argv[2],"w").write(json.load(open(sys.argv[1]))["pem"])' "$work/ca.json" "$work/insp.pem" || { bad "no inspection CA"; exit 1; }
+rcp client "$work/insp.pem" /tmp/insp.pem
+rcp client "$work/labca.pem" /tmp/labca.pem
+curl_site() { rsh client "curl -s -m 10 --cacert /tmp/$1 --resolve $2:443:$SITE -w ' http=%{http_code}' https://$2$3"; }
+
+echo "== the server's CA is not trusted by the appliance: block page"
+r=$(curl_site insp.pem tls-test.lab /inspected?q=1)
+if grep -q "This site is blocked" <<<"$r" && grep -q "http=403" <<<"$r"; then ok "unverified server refused with the block page"; else bad "unverified server: $r"; fi
+
+echo "== the lab CA trusted by the appliance"
+rcp appliance "$work/labca.pem" /tmp/gencore-lab-tls.crt
+rsh appliance "sudo install -m 0644 /tmp/gencore-lab-tls.crt /usr/local/share/ca-certificates/gencore-lab-tls.crt && sudo update-ca-certificates >/dev/null 2>&1 && sudo systemctl restart gencore-tlsproxy" || bad "trust the lab CA"
+sleep 3
+r=$(curl_site insp.pem tls-test.lab "/inspected?q=1")
+if grep -q "tls-inspection-ok /inspected?q=1" <<<"$r" && grep -q "http=200" <<<"$r"; then ok "decrypted: the page arrives, the client trusting only the inspection CA"; else bad "decrypted request: $r"; fi
+issuer=$(rsh client "echo | openssl s_client -connect $SITE:443 -servername tls-test.lab 2>/dev/null | openssl x509 -noout -issuer")
+if grep -q "TLS inspection CA" <<<"$issuer"; then ok "the client sees the inspection CA's certificate ($issuer)"; else bad "issuer seen by the client: $issuer"; fi
+r=$(curl_site labca.pem tls-bypass.lab /bypassed)
+if grep -q "tls-inspection-ok /bypassed" <<<"$r"; then ok "tls-bypass.lab passed through with the server's own certificate"; else bad "bypass: $r"; fi
+
+echo "== QUIC"
+q443=$(rsh client "python3 -I -c 'import socket,sys; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.settimeout(3); s.sendto(b\"q\",(sys.argv[1],int(sys.argv[2]))); print(s.recvfrom(64)[0])' $SITE 443 2>&1 | tail -1")
+q4433=$(rsh client "python3 -I -c 'import socket,sys; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.settimeout(3); s.sendto(b\"q\",(sys.argv[1],int(sys.argv[2]))); print(s.recvfrom(64)[0])' $SITE 4433 2>&1 | tail -1")
+if grep -q timed <<<"$q443" && grep -q "b'q'" <<<"$q4433"; then ok "UDP 443 dropped, UDP 4433 passes"; else bad "QUIC: 443 '$q443', 4433 '$q4433'"; fi
+
+echo "== the log"
+seen=""
+for _ in $(seq 1 20); do
+  api GET "/api/v1/analytics/web/inspected?window=1h&q=tls-" >"$work/log.json"
+  if python3 -I -c '
+import json,sys
+r=json.load(open(sys.argv[1])).get("recent") or []
+req=[x for x in r if x.get("url")=="https://tls-test.lab/inspected?q=1" and x.get("status")==200]
+byp=[x for x in r if x.get("sni")=="tls-bypass.lab" and x.get("action")=="bypass"]
+blk=[x for x in r if x.get("sni")=="tls-test.lab" and x.get("action")=="block"]
+sys.exit(0 if req and byp and blk else 1)' "$work/log.json"; then seen=1; break; fi
+  sleep 5
+done
+if [ -n "$seen" ]; then ok "the log has the request's full URL, the bypass and the refusal"; else bad "log: $(head -c 600 "$work/log.json")"; fi
+
+[ "$fail" = 0 ] && echo "TLS INSPECTION CHECK PASSED" || echo "TLS INSPECTION CHECK FAILED"
+exit "$fail"
