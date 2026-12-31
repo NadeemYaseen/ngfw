@@ -6220,6 +6220,142 @@
         "x-gencore-permission": "analytics:read"
       }
     },
+    "/api/v1/security/tls-inspection/ca": {
+      "get": {
+        "operationId": "security.tls_ca",
+        "summary": "The certificate clients install to trust TLS inspection",
+        "description": "Made on first use (ECDSA P-256, five years) unless an enterprise sub-CA was imported. Clients of security.tls_inspection.sources must trust it (Group Policy, a profile, the system store); its key never leaves the appliance (ADR-0181 §4).",
+        "tags": [
+          "firewall"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TLSInspectionCA"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:read"
+      },
+      "put": {
+        "operationId": "security.tls_ca_import",
+        "summary": "Import an enterprise sub-CA for TLS inspection",
+        "description": "A CA certificate allowed to sign, with its private key (PEM, unencrypted). It replaces the appliance's CA at once; clients that trust the enterprise root need nothing new.",
+        "tags": [
+          "firewall"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TLSCAImport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TLSInspectionCA"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:commit",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/security/tls-inspection/ca/renew": {
+      "post": {
+        "operationId": "security.tls_ca_renew",
+        "summary": "Make a new TLS inspection CA",
+        "description": "Replaces the CA (made or imported) with a new one at once: every client must install the new certificate, or inspected sites fail on them.",
+        "tags": [
+          "firewall"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TLSInspectionCA"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "config:commit",
+        "x-gencore-audited": true
+      }
+    },
     "/api/v1/security/url-categories": {
       "get": {
         "operationId": "security.url_categories",
@@ -17660,6 +17796,22 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "TLSCAImport": {
+        "properties": {
+          "cert_pem": {
+            "type": "string"
+          },
+          "key_pem": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "cert_pem",
+          "key_pem"
+        ]
+      },
       "TLSInspection": {
         "properties": {
           "enabled": {
@@ -17713,6 +17865,26 @@
           "log_urls": {
             "type": "boolean",
             "description": "Record the full URL of each decrypted request"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "TLSInspectionCA": {
+        "properties": {
+          "pem": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string",
+            "description": "Fingerprint of the certificate (hex)"
+          },
+          "expires": {
+            "type": "string",
+            "format": "date-time"
           }
         },
         "additionalProperties": false,

@@ -22,6 +22,7 @@ import { Vpn } from './pages/network/Vpn'
 import { PolicyLayout } from './pages/policy/common'
 import { Connections } from './pages/policy/Connections'
 import { Defaults } from './pages/policy/Defaults'
+import { TlsInspectionPage } from './pages/policy/TlsInspection'
 import { Users as PolicyUsers } from './pages/policy/Users'
 import { Nat } from './pages/policy/Nat'
 import { Profiles } from './pages/policy/Profiles'
@@ -87,6 +88,7 @@ export default function App() {
             <Route path="queues" element={<Queues />} />
             <Route path="wan-routes" element={<WanRoutes />} />
             <Route path="connections" element={<Connections />} />
+            <Route path="tls-inspection" element={<TlsInspectionPage />} />
             <Route path="defaults" element={<Defaults />} />
             <Route path="users" element={<PolicyUsers />} />
           </Route>

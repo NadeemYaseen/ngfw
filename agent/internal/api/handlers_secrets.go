@@ -77,12 +77,22 @@ type WireGuardKeyPair struct {
 
 // protectedSecret reports whether id holds authentication material: TOTP seeds and anything an
 // admin user's password_hash references in the running or candidate configuration.
-// applianceSecretPrefix marks the keys and certificates the appliance creates for itself (the
-// IPsec remote-access CA and server key, ADR-0077 §5): not listed, not writable through the API.
-const applianceSecretPrefix = "ipsec-ra-"
+// applianceSecretPrefixes mark the keys and certificates the appliance creates for itself (the
+// IPsec remote-access CA and server key, ADR-0077 §5; the TLS inspection CA, ADR-0181 §4): not
+// listed, not writable through the API.
+var applianceSecretPrefixes = []string{"ipsec-ra-", "tls-inspection-"}
+
+func applianceSecret(id string) bool {
+	for _, p := range applianceSecretPrefixes {
+		if strings.HasPrefix(id, p) {
+			return true
+		}
+	}
+	return false
+}
 
 func (s *Server) protectedSecret(id string) bool {
-	if strings.HasPrefix(id, "totp-") || strings.HasPrefix(id, applianceSecretPrefix) {
+	if strings.HasPrefix(id, "totp-") || applianceSecret(id) {
 		return true
 	}
 	for _, c := range s.configs() {
@@ -147,8 +157,8 @@ func (s *Server) secretID(r *http.Request) (string, error) {
 	if _, ok := secrets.ParseRef(secrets.Scheme + id); !ok {
 		return "", errf(http.StatusBadRequest, "request.bad_secret_id", "secret ids are 1-64 characters: letters, digits, '.', '_' and '-'")
 	}
-	if strings.HasPrefix(id, applianceSecretPrefix) {
-		return "", errf(http.StatusForbidden, "secrets.protected", "secret %q is the appliance's own IPsec remote-access certificate authority or key; it is managed by the appliance", id)
+	if applianceSecret(id) {
+		return "", errf(http.StatusForbidden, "secrets.protected", "secret %q is a certificate authority or key of the appliance's own (IPsec remote access, TLS inspection); it is managed by the appliance", id)
 	}
 	if s.protectedSecret(id) {
 		return "", errf(http.StatusForbidden, "secrets.protected", "secret %q holds authentication material; change passwords under System › Users and My account", id)

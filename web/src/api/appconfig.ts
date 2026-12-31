@@ -565,6 +565,8 @@ export interface ApplianceConfig {
     url_categories?: { source?: string; interval?: string; report?: string[] }
     /** Deep packet inspection: off switch and custom applications (ADR-0120). */
     dpi?: { disabled?: boolean; custom_apps?: CustomApp[] }
+    /** TLS inspection (DPI-10, ADR-0181). */
+    tls_inspection?: TLSInspection
     [k: string]: unknown
   }
   /** Identity sources and the network user directory (ADR-0050, ADR-0091). */
@@ -694,4 +696,19 @@ export interface LDAPSettings {
   user_filter?: string
   nested?: boolean
   refresh?: string
+}
+
+/** security.tls_inspection (DPI-10, ADR-0181): decrypt the listed clients' HTTPS. */
+export interface TLSInspection {
+  enabled?: boolean
+  /** Users are informed that their HTTPS is decrypted, as local law requires. */
+  notice_accepted?: boolean
+  sources?: string[]
+  exclude_clients?: string[]
+  /** Never decrypted; empty: bank and financial. */
+  bypass_categories?: string[]
+  bypass_domains?: string[]
+  fail_closed?: boolean
+  allow_quic?: boolean
+  log_urls?: boolean
 }

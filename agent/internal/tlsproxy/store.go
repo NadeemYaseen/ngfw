@@ -1,8 +1,11 @@
 package tlsproxy
 
 import (
+	"encoding/pem"
 	"errors"
 	"fmt"
+	"strings"
+	"sync"
 	"time"
 )
 
@@ -12,18 +15,39 @@ type SecretStore interface {
 	Set(id, value string) error
 }
 
-// The secret store's entries of the inspection CA.
-const (
-	CACertID = "tls-inspection-ca-cert"
-	CAKeyID  = "tls-inspection-ca-key"
-)
+// CAID is the secret store's entry of the inspection CA: its certificate and key, PEM, in one
+// entry so that a reader never sees one without the other.
+const CAID = "tls-inspection-ca"
 
-// StoredCA returns the inspection CA kept in store, making one for the appliance named name
-// the first time (ADR-0181 §4). An imported enterprise CA is stored with ImportCA.
+// storeMu serializes the agent's readers and writers of the entry: two first uses at once
+// would otherwise make two CAs.
+var storeMu sync.Mutex
+
+// splitPair returns the certificate and key blocks of a stored pair.
+func splitPair(v string) (certPEM, keyPEM string) {
+	rest := []byte(v)
+	for {
+		var b *pem.Block
+		b, rest = pem.Decode(rest)
+		if b == nil {
+			return certPEM, keyPEM
+		}
+		s := string(pem.EncodeToMemory(b))
+		if b.Type == "CERTIFICATE" {
+			certPEM += s
+		} else if strings.HasSuffix(b.Type, "PRIVATE KEY") {
+			keyPEM += s
+		}
+	}
+}
+
+// StoredCA returns the inspection CA kept in store, making one named name the first time
+// (ADR-0181 §4). An enterprise CA is stored with ImportCA.
 func StoredCA(store SecretStore, name string, now time.Time) (certPEM, keyPEM string, err error) {
-	c, err1 := store.Get(CACertID)
-	k, err2 := store.Get(CAKeyID)
-	if err1 == nil && err2 == nil {
+	storeMu.Lock()
+	defer storeMu.Unlock()
+	if v, err := store.Get(CAID); err == nil {
+		c, k := splitPair(v)
 		if _, err := LoadCA([]byte(c), []byte(k)); err == nil {
 			return c, k, nil
 		}
@@ -36,10 +60,7 @@ func StoredCA(store SecretStore, name string, now time.Time) (certPEM, keyPEM st
 	if err != nil {
 		return "", "", err
 	}
-	if err := store.Set(CAKeyID, string(kp)); err != nil {
-		return "", "", err
-	}
-	if err := store.Set(CACertID, string(cp)); err != nil {
+	if err := store.Set(CAID, string(cp)+string(kp)); err != nil {
 		return "", "", err
 	}
 	return string(cp), string(kp), nil
@@ -54,8 +75,8 @@ func ImportCA(store SecretStore, certPEM, keyPEM string) error {
 	if _, err := LoadCA([]byte(certPEM), []byte(keyPEM)); err != nil {
 		return fmt.Errorf("import: %w", err)
 	}
-	if err := store.Set(CAKeyID, keyPEM); err != nil {
-		return err
-	}
-	return store.Set(CACertID, certPEM)
+	c, k := splitPair(certPEM + "\n" + keyPEM)
+	storeMu.Lock()
+	defer storeMu.Unlock()
+	return store.Set(CAID, c+k)
 }

@@ -862,6 +862,7 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		HA:              haStatus,
 		LLDP:            lldpNeighbors,
 		IPsec:           ipsecCtl,
+		TLSInspection:   tlsControl{sec: sec, store: store},
 		Bonds:           bondsFor(firewall),
 		Links:           linksFor(firewall),
 		Shapers:         shapersFor(firewall),

@@ -2,7 +2,12 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -14,6 +19,8 @@ import (
 	"time"
 
 	"github.com/gencore/ngfw/agent/internal/access"
+	"github.com/gencore/ngfw/agent/internal/api"
+	"github.com/gencore/ngfw/agent/internal/configstore"
 	"github.com/gencore/ngfw/agent/internal/render"
 	"github.com/gencore/ngfw/agent/internal/tlsproxy"
 )
@@ -110,11 +117,16 @@ func hostOnly(s string) string {
 // tlsInspectionCA returns the inspection CA from the secret store, made the first time
 // (ADR-0181 §4).
 func tlsInspectionCA(sec tlsproxy.SecretStore) (string, string, error) {
+	return tlsproxy.StoredCA(sec, tlsCAName(), time.Now())
+}
+
+// tlsCAName is the subject of a CA the appliance makes.
+func tlsCAName() string {
 	name := "Gencore NGFW"
 	if h, err := os.Hostname(); err == nil && h != "" {
 		name += " " + h
 	}
-	return tlsproxy.StoredCA(sec, name+" TLS inspection CA", time.Now())
+	return name + " TLS inspection CA"
 }
 
 // serveTLSProxy answers the TLS inspection proxy: names' web categories and its records.
@@ -137,4 +149,64 @@ func (dp *dataplaneLink) tlsRecords(rs []tlsproxy.Record) {
 	if f := dp.tlsSink.Load(); f != nil {
 		(*f)(rs)
 	}
+}
+
+// tlsControl is the API's TLS inspection control: the CA in the secret store; a changed CA
+// commits the running document again so the proxy restarts with it.
+type tlsControl struct {
+	sec   tlsproxy.SecretStore
+	store *configstore.Store
+}
+
+func caInfo(certPEM string) (api.TLSInspectionCA, error) {
+	b, _ := pem.Decode([]byte(certPEM))
+	if b == nil {
+		return api.TLSInspectionCA{}, errors.New("the stored CA certificate is not PEM")
+	}
+	c, err := x509.ParseCertificate(b.Bytes)
+	if err != nil {
+		return api.TLSInspectionCA{}, err
+	}
+	sum := sha256.Sum256(c.Raw)
+	return api.TLSInspectionCA{PEM: certPEM, Subject: c.Subject.String(), SHA256: hex.EncodeToString(sum[:]), Expires: c.NotAfter.UTC()}, nil
+}
+
+func (t tlsControl) CA() (api.TLSInspectionCA, error) {
+	c, _, err := tlsInspectionCA(t.sec)
+	if err != nil {
+		return api.TLSInspectionCA{}, err
+	}
+	return caInfo(c)
+}
+
+// reapply re-renders while inspection is on (the proxy holds the CA only then).
+func (t tlsControl) reapply(ctx context.Context, message string) error {
+	doc, _ := t.store.Running()
+	if !render.TLSInspecting(doc) {
+		return nil
+	}
+	_, err := t.store.CommitDocument(ctx, doc, configstore.CommitOptions{Author: "api", Source: "system", Message: message})
+	return err
+}
+
+func (t tlsControl) Import(ctx context.Context, certPEM, keyPEM string) (api.TLSInspectionCA, error) {
+	if err := tlsproxy.ImportCA(t.sec, certPEM, keyPEM); err != nil {
+		return api.TLSInspectionCA{}, err
+	}
+	if err := t.reapply(ctx, "TLS inspection CA imported"); err != nil {
+		return api.TLSInspectionCA{}, fmt.Errorf("stored, but the proxy was not restarted: %w", err)
+	}
+	return caInfo(certPEM)
+}
+
+func (t tlsControl) Renew(ctx context.Context) (api.TLSInspectionCA, error) {
+	ca, err := tlsproxy.NewCA(tlsCAName(), time.Now())
+	if err != nil {
+		return api.TLSInspectionCA{}, err
+	}
+	c, k, err := ca.PEM()
+	if err != nil {
+		return api.TLSInspectionCA{}, err
+	}
+	return t.Import(ctx, string(c), string(k))
 }

@@ -24,6 +24,7 @@ const SECTIONS: Array<{ to: string; key: MessageKey; end?: boolean }> = [
   { to: '/policy/queues', key: 'policy.queues' },
   { to: '/policy/wan-routes', key: 'policy.wanRoutes' },
   { to: '/policy/connections', key: 'policy.connections' },
+  { to: '/policy/tls-inspection', key: 'tls.tab' },
   { to: '/policy/defaults', key: 'policy.defaults' },
 ]
 

@@ -149,6 +149,8 @@ type Options struct {
 	WANLinks func() WANLinksStatus
 	// IPsec manages strongSwan's remote-access CA and clients (ADR-0077); nil: unavailable.
 	IPsec IPsecControl
+	// TLSInspection manages the TLS inspection CA (ADR-0181); nil: unavailable.
+	TLSInspection TLSInspectionControl
 	// OpenVPN is the OpenVPN server (ADR-0113); nil: unavailable.
 	OpenVPN OpenVPNControl
 	// LLDP reports the LLDP neighbours (ENG-06); nil: unavailable.

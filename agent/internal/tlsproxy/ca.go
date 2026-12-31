@@ -40,6 +40,9 @@ type CA struct {
 	Key  crypto.Signer
 	// DER is Cert's encoding, sent after each minted leaf.
 	DER []byte
+	// Chain are the certificates above an imported sub-CA (DER), sent after it, so clients that
+	// trust only the enterprise root still build the path.
+	Chain [][]byte
 }
 
 // NewCA makes a CA for the appliance named name (ECDSA P-256, five years). Its key never leaves
@@ -98,7 +101,7 @@ func LoadCA(certPEM, keyPEM []byte) (*CA, error) {
 	if !ok {
 		return nil, errors.New("inspection CA: unsupported key")
 	}
-	return &CA{Cert: cert, Key: signer, DER: pair.Certificate[0]}, nil
+	return &CA{Cert: cert, Key: signer, DER: pair.Certificate[0], Chain: pair.Certificate[1:]}, nil
 }
 
 // PEM returns the CA certificate and key in PEM (the key as PKCS#8).
@@ -107,7 +110,11 @@ func (c *CA) PEM() (certPEM, keyPEM []byte, err error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: c.DER}),
+	certPEM = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: c.DER})
+	for _, d := range c.Chain {
+		certPEM = append(certPEM, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: d})...)
+	}
+	return certPEM,
 		pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: k}), nil
 }
 
@@ -204,7 +211,7 @@ func (m *Minter) Leaf(host string, upstream *x509.Certificate) (*tls.Certificate
 	if err != nil {
 		return nil, err
 	}
-	c := &tls.Certificate{Certificate: [][]byte{der, m.ca.DER}, PrivateKey: m.key, Leaf: leaf}
+	c := &tls.Certificate{Certificate: append([][]byte{der, m.ca.DER}, m.ca.Chain...), PrivateKey: m.key, Leaf: leaf}
 	m.mu.Lock()
 	m.cache[key] = m.lru.PushFront(&leafEntry{key: key, cert: c})
 	for m.lru.Len() > leafCache {

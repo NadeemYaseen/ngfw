@@ -375,6 +375,15 @@ export const secrets = {
       at: string
     }>(`${base}/vpn/status`),
   ipsecCA: () => api<{ pem: string }>(`${base}/vpn/ipsec/ca`),
+  /** The TLS inspection CA clients install (ADR-0181 §4); its key stays on the appliance. */
+  tlsCA: () => api<TLSInspectionCA>(`${base}/security/tls-inspection/ca`),
+  tlsCAImport: (certPem: string, keyPem: string) =>
+    api<TLSInspectionCA>(`${base}/security/tls-inspection/ca`, {
+      method: 'PUT',
+      body: { cert_pem: certPem, key_pem: keyPem },
+    }),
+  tlsCARenew: () =>
+    api<TLSInspectionCA>(`${base}/security/tls-inspection/ca/renew`, { method: 'POST' }),
   ipsecDisconnect: (user: string) =>
     api<void>(`${base}/vpn/ipsec/clients/${encodeURIComponent(user)}/disconnect`, {
       method: 'POST',
@@ -483,4 +492,12 @@ export const reports = {
       method: 'POST',
     }),
   status: () => api<{ reports: ReportDelivery[] }>(`${base}/reports/status`),
+}
+
+/** GET /api/v1/security/tls-inspection/ca. */
+export interface TLSInspectionCA {
+  pem: string
+  subject: string
+  sha256: string
+  expires: string
 }
