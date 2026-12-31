@@ -35,6 +35,11 @@ Update at the end of every working session. Newest entry first.
   only after `TestLiveTLSSteer`. That test's cleanup left h2's route to the LAN
   (`2001:db8:1::/64 via 2001:db8:64::1`), which took the conformance test's replies. Its
   cleanup now removes its routes. A test defect, not a product one.
+- **`TestLiveFloodProtection`, found in the local run of the live sequence:** it failed after
+  other tests, and on every back-to-back repeat. The sessions h1 still held counted, correctly,
+  against the 4-per-source limit. The test now closes h1's sessions before its first probe and
+  before the per-source burst, and wants exactly 4 of 8 (was 3 or 4). 10 of 10 repeats pass;
+  the whole `TestLive` sequence (65 tests) and the v2-shadow conformance pass on the dev VPP.
 - **CI watchers:** two of mine had a quoting error, retried until the public GitHub API's
   hourly limit was spent, and reported nothing. Polling now goes through a script file.
 

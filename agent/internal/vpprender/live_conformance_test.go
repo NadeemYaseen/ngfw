@@ -2,6 +2,7 @@ package vpprender
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/netip"
 	"os"
@@ -608,6 +609,9 @@ func TestLiveFloodProtection(t *testing.T) {
 	if ops, err := r.Resync(ctx); err != nil || len(ops) != 0 {
 		t.Fatalf("not idempotent: %v %v", ops, err)
 	}
+	// Sessions h1 still holds from an earlier test or run count against its new limit.
+	h1 := netip.MustParseAddr("10.0.1.2")
+	closeSessionsFrom(ctx, t, vpp, h1)
 	if got := probe("h1", "tcp", "10.0.2.2:5002"); !strings.HasPrefix(got, "ok") {
 		t.Fatalf("lan → wan before any flood: %q", got)
 	}
@@ -628,10 +632,13 @@ func TestLiveFloodProtection(t *testing.T) {
 	}
 	t.Logf("SYN flood: %d of %d through; dropped %d at random, %d over the maximum", k, n, wan.RedDrops[0], wan.MaxDrops[0])
 
-	// A lan source holds 4 sessions at most (the one above may still be closing).
+	// A lan source holds 4 sessions at most. h1's sessions so far (the probe above, and those
+	// of an earlier run, which count until SFDP removes them) are closed first, so the limit
+	// sees the burst alone.
+	closeSessionsFrom(ctx, t, vpp, h1)
 	got = probe("h1", "burst", "10.0.2.2:5003", "8", "1500")
-	if got != "ok 3 of 8" && got != "ok 4 of 8" {
-		t.Fatalf("per-source limit: %q, want 3 or 4 of 8", got)
+	if got != "ok 4 of 8" {
+		t.Fatalf("per-source limit: %q, want 4 of 8", got)
 	}
 	fs, _ = vpp.GfwV2Flood(ctx)
 	if fs[0].MaxPerSource != 4 || fs[0].SourceDrops < 4 {
@@ -903,5 +910,33 @@ func TestLiveGfwV2Import(t *testing.T) {
 	// An import into a zone that does not exist is refused.
 	if _, _, refused, err := vpp.GfwV2Import(ctx, []GfwV2Import{{Zone: 250, Proto: protoTCP, Src: src, Dst: dst, SrcPort: 1, DstPort: 2}}); err != nil || refused != 1 {
 		t.Errorf("unknown zone: refused %d, %v", refused, err)
+	}
+}
+
+// closeSessionsFrom closes the gfw v2 sessions src opened and waits until they are gone.
+func closeSessionsFrom(ctx context.Context, t *testing.T, vpp *GoVPP, src netip.Addr) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		sessions, err := vpp.GfwV2Sessions(ctx, 10000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		open := 0
+		for _, x := range sessions {
+			if x.Src == src {
+				open++
+				if err := vpp.GfwV2SessionClose(ctx, x.Index, x.SessionID); err != nil && !errors.Is(err, ErrSessionGone) {
+					t.Fatal(err)
+				}
+			}
+		}
+		if open == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d sessions from %s still open", open, src)
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 }
