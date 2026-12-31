@@ -8,9 +8,8 @@ Update at the end of every working session. Newest entry first.
   `14eaff38…`) runs at the customer's site on a VMware VM (VMXNET3), installed on
   2026-12-08/09 with two hand patches to the installer. 0.0.3 released 2026-12-31 (tag `v0.0.3`
   on `release-0.0.3`, bundle sha256 `e5c4da8c…`, unsigned with SHA-256 by the owner's decision
-  of 2026-12-29). **0.0.4**, the next candidate from master, adds TLS inspection (DPI-10); its
-  release notes, feature list and guide are written, and the release process is next
-  (`docs/plan/11-delivery-plan.md` §9).
+  of 2026-12-29). **0.0.4** (TLS inspection, DPI-10): tagged locally on 34d44e1, bundle sha256
+  `ce6c20ce…`, every lab run passed on 2026-12-31; the owner pushes the tag and delivers it.
 - **Where the roadmap is:** M1 to M3 are built, and most of M4's session engine too. What is
   left is mostly lab, device, cloud-account, hardware and third-party runs. ADRs 0001–0182.
 - **Task table** (`docs/plan/03-tasks.md`, 166 tasks): 124 done, 30 doing, 11 todo, 1 blocked
@@ -21,7 +20,23 @@ Update at the end of every working session. Newest entry first.
 - **Quality:** PERF-05 soak passed in the virtual lab (59.3 h re-soak on the 0.0.2 bundle,
   2026-12-15). CI green on 643af41 (ci and live). Hardware performance numbers do not exist;
   KVM-lab numbers are marked unverified.
-- **Next:** the 0.0.4 release process; then the runs listed in `12-remaining-work.md` §4.
+- **Next:** deliver 0.0.4; then the runs listed in `12-remaining-work.md` §4.
+
+## 2026-12-31 (release): 0.0.4 lab runs passed
+
+- **Bundle** `/root/work/release/gencore-ngfw-v0.0.4.tar.gz`, sha256
+  `ce6c20ce947eed423580f4617aeb6fc7a507bec13ef5a03a004238656958fdad`, built from 34d44e1
+  (local tag `v0.0.4`) with the VPP packages of 9a72662 and the CI plugins of f0e378e (no
+  data-plane change since), Suricata 8.0.8-4. No Zeek package, as in 0.0.3.
+- **Lab runs, all passed** (`/root/run-004.sh` on the lab host, logs `/root/r004-*.log`):
+  - fresh install with the smoke test (CPU isolation included);
+  - the feature checks;
+  - the TLS inspection check, the IDS/IPS section included;
+  - upgrade from 0.0.3, forced rollback included;
+  - upgrade from the site's hand-patched 0.0.2 on a VMware-like VM, forced rollback included;
+  - HA failover on two 2 GB nodes.
+- **CI:** green on da36c37 (ci and live) and 34d44e1 (ci; docs-only, no live run).
+- **Next:** the owner pushes the tag `v0.0.4` and delivers the bundle with its sha256.
 
 ## 2026-12-31 (late night): documents brought up to 0.0.4; roadmap regenerated
 
