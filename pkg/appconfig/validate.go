@@ -3159,10 +3159,16 @@ func (v *validator) tlsInspection() {
 	p := ptr("security", "tls_inspection")
 	prefixes := func(field string, list []string) {
 		for i, c := range list {
-			if _, err := netip.ParsePrefix(c); err != nil {
-				if _, err2 := netip.ParseAddr(c); err2 != nil {
-					v.err(fmt.Sprintf("%s/%s/%d", p, field, i), "sec.tls_address", "%q is not an address or network (CIDR)", c)
-				}
+			a := c
+			if pr, err := netip.ParsePrefix(c); err == nil {
+				a = pr.Addr().String()
+			}
+			ad, err := netip.ParseAddr(a)
+			switch {
+			case err != nil:
+				v.err(fmt.Sprintf("%s/%s/%d", p, field, i), "sec.tls_address", "%q is not an address or network (CIDR)", c)
+			case ad.Is6() && !ad.Is4In6() && field == "sources":
+				v.warn(fmt.Sprintf("%s/%s/%d", p, field, i), "sec.tls_ipv6", "%q is IPv6: TLS inspection covers IPv4 only for now, so these clients' HTTPS is not inspected", c)
 			}
 		}
 	}

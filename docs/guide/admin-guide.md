@@ -1897,6 +1897,86 @@ has no certificate that phones would trust for it.
   address on the same network gets in too, as with every MAC-based access control. Address
   conflict alerts (8.5) report such copies.
 
+### 7.6 TLS inspection: decrypting HTTPS
+
+Without TLS inspection, the appliance knows an HTTPS connection by the site's name (from the
+TLS handshake and from DNS). That is enough for application and web-category rules (7.2,
+7.3). With TLS inspection, the appliance decrypts the HTTPS of the clients you list. It then
+knows and logs each page's full address, and the decrypted requests can be checked. It is off
+by default.
+
+**How it works.** The appliance answers the client with a certificate it makes for the site,
+signed by its own inspection certificate authority (CA). It connects to the real site itself
+and checks that site's certificate as a browser would. A site whose certificate is not valid
+gets a block page, and the client never reaches it. The client must therefore trust the
+inspection CA. Otherwise every decrypted site shows a certificate error.
+
+**Before you turn it on:**
+
+1. **Tell the users.** Decrypting HTTPS shows what people read and type on websites. In many
+   countries the law requires notice or consent. The appliance does not let you turn it on
+   until you confirm that users are informed.
+2. **Install the CA on the clients.** In **Policy › TLS inspection**, under **Inspection
+   certificate authority**, choose **Download certificate**. Install it as a trusted root:
+   - Windows: by Group Policy, under *Trusted Root Certification Authorities*;
+   - macOS and iOS: with a configuration profile;
+   - Android: as a user CA (many Android apps do not trust user CAs: exclude such devices);
+   - Firefox: in its own certificate settings, unless it is set to use the system's.
+
+   Compare the SHA-256 fingerprint shown on the page with the one on the client.
+
+   If your company has its own PKI, choose **Import enterprise CA** instead. Give a sub-CA
+   that may sign certificates, with its private key (PEM, not encrypted). Put the
+   certificates above the sub-CA after it. Clients that already trust your root then need
+   nothing new.
+
+**Turning it on.** In **Policy › TLS inspection**, choose **Set up**, then set:
+
+- **Inspected clients**: the addresses or networks whose HTTPS is decrypted;
+- **Never inspected clients**: addresses inside those that are left alone, such as servers,
+  printers and devices that only accept their vendor's certificates;
+- **Categories never decrypted**: web categories (7.2). Empty means *bank* and *financial*.
+  The category lists have no health or government category: list such sites as domains;
+- **Domains never decrypted**, with their subdomains: for example `nhs.uk`. Sites that ask the
+  browser for a client certificate (some banks, some government services) cannot be decrypted
+  and must be listed here;
+- **While the proxy is down**: the inspected clients' HTTPS passes uninspected (the default),
+  or is dropped;
+- **QUIC (HTTP/3)**: blocked by default for inspected clients, so that browsers use HTTPS over
+  TCP, which can be inspected. If you allow it, those connections are not inspected;
+- **Log full URLs**: by default only the site's address (`https://site.example/`) is logged.
+  Full URLs can contain personal data, such as search terms and session tokens.
+
+Commit. Connections that are already open stay as they are; new ones are inspected.
+
+**What is never decrypted:**
+
+- connections without a site name;
+- connections to a listed domain or category;
+- clients outside the inspected list.
+
+An app that refuses the appliance's certificate (certificate pinning) is let through
+undecrypted for an hour, so it keeps working.
+
+**Changing the CA.** **Make a new CA** replaces it at once: every inspected client must install
+the new certificate. Until then, decrypted sites show certificate errors on that client. The CA
+made by the appliance lasts five years. Its private key never leaves the appliance; it is not
+part of the configuration or of Central's copy of it.
+
+**Logs.** Each connection and each decrypted request is recorded: the client, the site, what
+was done and why, and for requests the method, address, status and size. They are kept as
+long as the web data set (9.7).
+
+**Limits:**
+
+- Encrypted Client Hello (ECH) hides the site's name: such connections are not decrypted.
+- HTTPS over IPv6 is not inspected yet.
+- Decrypted connections are not carried over to the standby node of an HA pair. After a
+  failover the browser reconnects.
+- The decrypted traffic is not yet passed to the IDS/IPS (8.1). Its rules see the encrypted
+  connection, as before.
+- Throughput depends on the appliance's CPU. It has not been measured yet.
+
 ## 8. Intrusion detection and prevention
 
 Suricata inspects the traffic of every **allow rule that has an IPS profile**, and only that
@@ -3018,6 +3098,9 @@ Known limits of this release, with work planned:
 - **The captive portal is plain HTTP** (7.5), and phones find it through their connectivity
   check, not through DHCP option 114. Both wait for the appliance to hold a publicly trusted
   certificate. Sign-ins end after their set length, not when a device goes quiet.
+
+- **TLS inspection** (7.6) covers HTTPS over IPv4, not over IPv6, and does not pass the decrypted
+  requests to the IDS/IPS yet. Its throughput has not been measured.
 
 - **The rule shown for a connection is found by matching it against the firewall rules in force
   when its record arrived.** A connection that started just before a rule change can show the new
