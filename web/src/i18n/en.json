@@ -3533,5 +3533,18 @@
   "tls.caImportHint": "A sub-CA issued by your enterprise PKI, allowed to sign certificates, with its unencrypted private key (PEM). Add the certificates above it after the sub-CA's. Clients that already trust your root need nothing new.",
   "tls.caCert": "Certificate (PEM)",
   "tls.caKey": "Private key (PEM)",
-  "tls.caRenewWarning": "The current CA is replaced at once. Every inspected client must install the new certificate; until then, decrypted sites show certificate errors on it."
+  "tls.caRenewWarning": "The current CA is replaced at once. Every inspected client must install the new certificate; until then, decrypted sites show certificate errors on it.",
+  "tlsLog.title": "Inspected HTTPS",
+  "tlsLog.subtitle": "The last 24 hours: each connection TLS inspection decrypted, passed through (and why) or refused, and each decrypted request.",
+  "tlsLog.time": "Time",
+  "tlsLog.client": "Client",
+  "tlsLog.what": "Site or request",
+  "tlsLog.action": "Result",
+  "tlsLog.action.decrypt": "Decrypted",
+  "tlsLog.action.bypass": "Passed through",
+  "tlsLog.action.block": "Refused",
+  "tlsLog.search": "Site or URL contains",
+  "tlsLog.recent": "Latest records",
+  "tlsLog.none": "Nothing recorded in this period.",
+  "tlsLog.detailWindow": "Records are kept 30 days: only the last 30 days are shown."
 }

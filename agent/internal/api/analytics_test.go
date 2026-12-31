@@ -140,6 +140,10 @@ func (f *fakeAnalytics) WebReport(_ context.Context, w analytics.WebReportFilter
 	return out, nil
 }
 
+func (f *fakeAnalytics) WebRequests(_ context.Context, ip, window, _ string, _ int) (*analytics.WebRequests, error) {
+	return &analytics.WebRequests{Window: window, IP: ip, Recent: []analytics.WebRequest{{Client: "10.0.1.20", SNI: "test.example", Action: "decrypt", Method: "GET", URL: "https://test.example/", Status: 200}}}, nil
+}
+
 func (f *fakeAnalytics) DNSBlocks(_ context.Context, ip, window, text string, limit int) (*analytics.DNSBlocks, error) {
 	return &analytics.DNSBlocks{IP: ip, Window: window, Total: 1, Names: []analytics.DNSBlockCount{{Key: "x.bad.example", Blocks: 1, Clients: 1}},
 		Clients: []analytics.DNSBlockCount{}, Lists: []analytics.DNSBlockCount{}, Recent: []analytics.DNSBlock{}}, nil

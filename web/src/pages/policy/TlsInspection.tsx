@@ -9,6 +9,7 @@ import { errorMessage } from '../system/util'
 import { downloadCert } from '../network/vpnutil'
 import { problemsUnder, RowProblems, useCanEdit, useSave } from '../network/shared'
 import { usePolicy } from './common'
+import { WebInspected } from '../explore/WebInspected'
 
 import { TLS_PATH as PATH, tlsPatch } from './tlsutil'
 
@@ -82,6 +83,7 @@ export function TlsInspectionCard({
         {editing && <EditDialog config={config} ti={ti} onClose={() => setEditing(false)} />}
       </Card>
       <CACard canEdit={canEdit} />
+      {ti.enabled && <WebInspected window="24h" />}
     </>
   )
 }

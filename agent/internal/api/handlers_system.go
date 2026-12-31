@@ -544,6 +544,12 @@ func (s *Server) handleDNSBlocks(_ http.ResponseWriter, r *http.Request, _ *Prin
 	})
 }
 
+func (s *Server) handleWebRequests(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+	return s.explore(r, func(f analytics.Filter) (any, error) {
+		return s.opts.Analytics.WebRequests(r.Context(), f.IP, f.Window, f.Text, f.Limit)
+	})
+}
+
 // handleWebReport is the web activity of all clients (TEL-14) from the hourly site summary.
 func (s *Server) handleWebReport(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
 	return s.explore(r, func(f analytics.Filter) (any, error) {

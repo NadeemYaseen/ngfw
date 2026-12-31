@@ -311,6 +311,11 @@ export const analytics = {
     api<DNSBlocks>(`${base}/analytics/dns/blocks`, {
       query: { window, ip: ip || undefined, q: q || undefined },
     }),
+  /** What TLS inspection did (ADR-0181 §6); ip: one client. */
+  webInspected: (window: string, ip?: string, q?: string) =>
+    api<WebInspected>(`${base}/analytics/web/inspected`, {
+      query: { window, ip: ip || undefined, q: q || undefined },
+    }),
   /** Web activity of all clients (TEL-14); site: also list who visited it. */
   web: (query: Record<string, string | undefined>) =>
     api<WebReport>(`${base}/analytics/web`, { query }),
@@ -500,4 +505,36 @@ export interface TLSInspectionCA {
   subject: string
   sha256: string
   expires: string
+}
+
+/** A record of the TLS inspection proxy: a connection (method empty) or a decrypted request. */
+export interface WebInspectedRecord {
+  ts: number
+  client: string
+  server: string
+  sni: string
+  action: 'decrypt' | 'bypass' | 'block'
+  reason?: string
+  category?: string
+  method?: string
+  url?: string
+  status?: number
+  bytes?: number
+}
+
+export interface WebInspectedCount {
+  key: string
+  connections: number
+  requests: number
+}
+
+/** GET /api/v1/analytics/web/inspected. */
+export interface WebInspected {
+  window: string
+  ip?: string
+  sites: WebInspectedCount[]
+  clients: WebInspectedCount[]
+  actions: WebInspectedCount[]
+  recent: WebInspectedRecord[]
+  detail_window?: string
 }

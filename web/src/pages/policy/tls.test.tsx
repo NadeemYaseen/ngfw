@@ -48,7 +48,7 @@ const ca = {
   expires: '2031-12-29T00:00:00Z',
 }
 
-function routes() {
+function routes(cfg: object = config) {
   const patches: unknown[] = []
   const imports: unknown[] = []
   mockApi({
@@ -56,8 +56,36 @@ function routes() {
     'GET /api/v1/auth/session': () => json(adminSession),
     'GET /api/v1/config/status': () =>
       json({ running: version2, has_candidate: false, schema_version: 1, versions: 2 }),
-    'GET /api/v1/config/running': () => json({ version: version2, config }),
-    'GET /api/v1/config/candidate': () => json({ config, problems: [], base: 2 }),
+    'GET /api/v1/config/running': () => json({ version: version2, config: cfg }),
+    'GET /api/v1/config/candidate': () => json({ config: cfg, problems: [], base: 2 }),
+    'GET /api/v1/analytics/web/inspected': () =>
+      json({
+        window: '24h',
+        sites: [],
+        clients: [],
+        actions: [{ key: 'decrypt', connections: 1, requests: 1 }],
+        recent: [
+          {
+            ts: Date.now(),
+            client: '10.0.1.20',
+            server: '198.51.100.1',
+            sni: 'test.example',
+            action: 'decrypt',
+            method: 'GET',
+            url: 'https://test.example/inspected?q=1',
+            status: 200,
+          },
+          {
+            ts: Date.now() - 1000,
+            client: '10.0.1.21',
+            server: '198.51.100.2',
+            sni: 'mybank.test',
+            action: 'bypass',
+            reason: 'bypass category',
+            category: 'bank',
+          },
+        ],
+      }),
     'GET /api/v1/security/tls-inspection/ca': () => json(ca),
     'PUT /api/v1/security/tls-inspection/ca': ({ body }) => {
       imports.push(typeof body === 'string' ? JSON.parse(body) : body)
@@ -111,5 +139,19 @@ describe('TLS inspection', () => {
     await waitFor(() => expect(imports).toHaveLength(1))
     expect(imports[0]).toEqual({ cert_pem: 'CERT', key_pem: 'KEY' })
     expect(await screen.findByText('ef:01')).toBeInTheDocument()
+  })
+
+  it('shows the settings and the inspected requests when on', async () => {
+    routes({
+      ...config,
+      security: {
+        tls_inspection: { enabled: true, notice_accepted: true, sources: ['10.0.1.0/24'] },
+      },
+    })
+    renderAt('/policy/tls-inspection')
+    expect(await screen.findByText('GET https://test.example/inspected?q=1')).toBeInTheDocument()
+    expect(screen.getByText('10.0.1.0/24')).toBeInTheDocument()
+    expect(screen.getByText('bank, financial')).toBeInTheDocument()
+    expect(screen.getByText('Passed through')).toBeInTheDocument()
   })
 })

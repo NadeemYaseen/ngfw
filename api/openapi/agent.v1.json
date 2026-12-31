@@ -2085,6 +2085,85 @@
         "x-gencore-permission": "analytics:read"
       }
     },
+    "/api/v1/analytics/web/inspected": {
+      "get": {
+        "operationId": "analytics.web_inspected",
+        "summary": "What TLS inspection did: the sites and clients with the most connections, connections per action, and the latest records",
+        "description": "From the TLS inspection proxy (DPI-10, ADR-0181 §6): each connection it passed through (with why), refused or decrypted, and each decrypted request (method, URL, status, size). URLs are full only with security.tls_inspection.log_urls. Covers at most the 30 days records are kept.",
+        "tags": [
+          "analytics"
+        ],
+        "parameters": [
+          {
+            "description": "15m, 1h, 6h, 24h (default), 7d or 30d",
+            "in": "query",
+            "name": "window",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this client",
+            "in": "query",
+            "name": "ip",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Case-insensitive substring of the server name or URL",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Most recent records returned (default 100, max 1000)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebRequests"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "analytics:read"
+      }
+    },
     "/api/v1/analytics/zeek": {
       "get": {
         "operationId": "analytics.zeek",
@@ -19207,6 +19286,110 @@
           },
           "blocked": {
             "type": "number"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "WebRequest": {
+        "properties": {
+          "ts": {
+            "type": "integer"
+          },
+          "client": {
+            "type": "string"
+          },
+          "server": {
+            "type": "string"
+          },
+          "sni": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "decrypt",
+              "bypass",
+              "block"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string",
+            "description": "The full URL with log_urls, else the scheme and host"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "bytes": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "WebRequestCount": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "connections": {
+            "type": "integer",
+            "description": "Connections (passed through, refused or decrypted)"
+          },
+          "requests": {
+            "type": "integer",
+            "description": "Decrypted requests"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "WebRequests": {
+        "properties": {
+          "window": {
+            "type": "string"
+          },
+          "ip": {
+            "type": "string"
+          },
+          "sites": {
+            "items": {
+              "$ref": "#/components/schemas/WebRequestCount"
+            },
+            "type": "array",
+            "description": "Server names with the most connections"
+          },
+          "clients": {
+            "items": {
+              "$ref": "#/components/schemas/WebRequestCount"
+            },
+            "type": "array"
+          },
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/WebRequestCount"
+            },
+            "type": "array",
+            "description": "Connections per action (decrypt, bypass, block)"
+          },
+          "recent": {
+            "items": {
+              "$ref": "#/components/schemas/WebRequest"
+            },
+            "type": "array",
+            "description": "Latest records, newest first"
+          },
+          "detail_window": {
+            "type": "string"
           }
         },
         "additionalProperties": false,
