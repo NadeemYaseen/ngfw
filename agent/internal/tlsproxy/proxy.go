@@ -456,6 +456,7 @@ func (p *Proxy) handler(client, server netip.AddrPort, h *Hello, tr http.RoundTr
 			defer cw.copy.emit()
 		}
 		rp.ServeHTTP(cw, r)
+		cw.copy.drainRequest(w)
 		rec.Status, rec.Bytes = cw.status, cw.n
 		if rec.Status == 0 {
 			rec.Status = http.StatusOK

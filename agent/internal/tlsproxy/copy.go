@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/binary"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -402,33 +403,52 @@ func RenderResponse(status int, h http.Header, body []byte) []byte {
 	return append([]byte(b.String()), body...)
 }
 
-// capReader keeps the first CopyBodyLimit bytes read through it.
+// capReader keeps the first CopyBodyLimit bytes read through it. Close does not close the
+// client's body: the transport closes it when done with it, and the copy may still read what
+// the server did not take (drainRequest); the server closes it after the handler. Reads are
+// serialized: the transport's writer may still be reading when the handler drains.
 type capReader struct {
-	r   interface{ Read([]byte) (int, error) }
-	c   interface{ Close() error }
+	r   io.Reader
 	mu  sync.Mutex
 	buf []byte
+	eof bool
 }
 
 func (c *capReader) Read(p []byte) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.eof {
+		return 0, io.EOF
+	}
 	n, err := c.r.Read(p)
 	if n > 0 {
-		c.mu.Lock()
 		if room := CopyBodyLimit - len(c.buf); room > 0 {
 			c.buf = append(c.buf, p[:min(n, room)]...)
 		}
-		c.mu.Unlock()
+	}
+	if err != nil {
+		c.eof = true // EOF, or the body cannot be read any more
 	}
 	return n, err
 }
 
-func (c *capReader) Close() error { return c.c.Close() }
+func (c *capReader) Close() error { return nil }
 
 func (c *capReader) bytes() []byte {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return slices.Clone(c.buf)
 }
+
+func (c *capReader) full() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.eof || len(c.buf) >= CopyBodyLimit
+}
+
+// copyDrainTimeout bounds how long the handler waits for the rest of a request body the server
+// did not read.
+const copyDrainTimeout = 2 * time.Second
 
 // exchangeCopy collects one exchange for its stream: the request body as the proxy reads it,
 // the response's status and headers when they are written, and its body up to CopyBodyLimit.
@@ -447,10 +467,23 @@ type exchangeCopy struct {
 func newExchangeCopy(cs *CopyStream, r *http.Request) *exchangeCopy {
 	e := &exchangeCopy{cs: cs, r: r}
 	if r.Body != nil && r.Body != http.NoBody {
-		e.reqb = &capReader{r: r.Body, c: r.Body}
+		e.reqb = &capReader{r: r.Body}
 		r.Body = e.reqb
 	}
 	return e
+}
+
+// drainRequest reads what the client sent of the request body and the server did not take (a
+// server may answer before reading it), up to the copy's limit and copyDrainTimeout: the copy
+// then has the request as the client sent it.
+func (e *exchangeCopy) drainRequest(w http.ResponseWriter) {
+	if e == nil || e.reqb == nil || e.reqb.full() {
+		return
+	}
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Now().Add(copyDrainTimeout))
+	_, _ = io.Copy(io.Discard, io.LimitReader(e.reqb, CopyBodyLimit))
+	_ = rc.SetReadDeadline(time.Time{})
 }
 
 // header records the final status and headers; informational answers (100, 103) are not one.
