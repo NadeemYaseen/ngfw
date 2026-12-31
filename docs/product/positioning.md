@@ -71,5 +71,5 @@ Sales must not claim these until they are true:
 | --- | --- |
 | "Open source is not enterprise-grade." | The components are the ones carriers and cloud providers run (VPP, DPDK, Suricata, FRR, strongSwan). Gencore owns the integration, ships signed releases with an SBOM, and supports the whole stack. |
 | "Software firewalls are slow." | The data plane does not use the kernel's network stack; it polls the cards from user space and processes packets in batches on dedicated cores. The datasheet shows our measured figures and states where they come from. |
-| "We need TLS inspection." | Not in this release. Application identification and IPS work on TLS metadata; for traffic that must be decrypted, Gencore can sit beside an existing decryption point. |
+| "We need TLS inspection." | In the next release (after 0.0.3): the HTTPS of chosen clients is decrypted, IPv4 and IPv6, with full-URL logging, banking and financial sites never decrypted, and the appliance's own CA or the customer's sub-CA. Until then, application identification and IPS work on TLS metadata. Decrypted traffic does not reach the IPS yet. |
 | "Who supports it?" | Gencore, under Standard and Premium support with defined response times (`docs/plan/13-support-processes.md`). |

@@ -83,18 +83,22 @@ func runTLSProxy(args []string, _, stderr *os.File) int {
 		},
 		Logger: log,
 	}
-	// The address is on the proxy's TAP, which the agent creates with VPP: wait for it.
-	var l net.Listener
-	for {
-		if l, err = net.Listen("tcp4", pc.Listen); err == nil {
-			break
-		}
-		log.Warn("waiting for the proxy's address", "address", pc.Listen, "error", err)
-		select {
-		case <-ctx.Done():
-			return 0
-		case <-time.After(2 * time.Second):
-		}
+	// The addresses are on the proxy's TAP, which the agent creates with VPP: wait for them.
+	// IPv6 is served beside IPv4 once its address exists (ADR-0181 addendum 2026-12-31); an
+	// IPv4 failure stops the proxy, an IPv6 one is logged.
+	l := listenWhenUp(ctx, log, "tcp4", pc.Listen)
+	if l == nil {
+		return 0
+	}
+	if pc.Listen6 != "" {
+		go func() {
+			if l6 := listenWhenUp(ctx, log, "tcp6", pc.Listen6); l6 != nil {
+				log.Info("TLS inspection proxy listening", "address", pc.Listen6)
+				if err := p.Serve(ctx, l6); err != nil && ctx.Err() == nil {
+					log.Error("TLS inspection proxy stopped serving IPv6", "err", err)
+				}
+			}
+		}()
 	}
 	log.Info("TLS inspection proxy listening", "address", pc.Listen, "bypass_domains", len(pc.BypassDomains), "bypass_categories", pc.BypassCategories)
 	if err := p.Serve(ctx, l); err != nil && ctx.Err() == nil {
@@ -102,6 +106,23 @@ func runTLSProxy(args []string, _, stderr *os.File) int {
 		return exitRunFailed
 	}
 	return 0
+}
+
+// listenWhenUp listens on addr, retrying every 2 s while the address does not exist yet (an
+// IPv6 address is also unusable while duplicate address detection runs). nil: ctx ended.
+func listenWhenUp(ctx context.Context, log *slog.Logger, network, addr string) net.Listener {
+	for {
+		l, err := net.Listen(network, addr)
+		if err == nil {
+			return l
+		}
+		log.Warn("waiting for the proxy's address", "address", addr, "error", err)
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(2 * time.Second):
+		}
+	}
 }
 
 // hostOnly keeps a URL's scheme and host: the path and query can carry personal data, recorded

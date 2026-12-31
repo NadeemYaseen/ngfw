@@ -1970,7 +1970,8 @@ long as the web data set (9.7).
 **Limits:**
 
 - Encrypted Client Hello (ECH) hides the site's name: such connections are not decrypted.
-- HTTPS over IPv6 is not inspected yet.
+- IPv4 and IPv6 clients are both inspected. The appliance uses the IPv6 network
+  `fd67:6374:6c73::/126` internally for this; do not number your own network from it.
 - Decrypted connections are not carried over to the standby node of an HA pair. After a
   failover the browser reconnects.
 - The decrypted traffic is not yet passed to the IDS/IPS (8.1). Its rules see the encrypted
@@ -3099,8 +3100,8 @@ Known limits of this release, with work planned:
   check, not through DHCP option 114. Both wait for the appliance to hold a publicly trusted
   certificate. Sign-ins end after their set length, not when a device goes quiet.
 
-- **TLS inspection** (7.6) covers HTTPS over IPv4, not over IPv6, and does not pass the decrypted
-  requests to the IDS/IPS yet. Its throughput has not been measured.
+- **TLS inspection** (7.6) does not pass the decrypted requests to the IDS/IPS yet. Its
+  throughput has not been measured.
 
 - **The rule shown for a connection is found by matching it against the firewall rules in force
   when its record arrived.** A connection that started just before a rule change can show the new

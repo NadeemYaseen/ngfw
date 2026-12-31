@@ -1013,15 +1013,16 @@ func TestTLSInspectionValidation(t *testing.T) {
 	mustHave(t, ps, "sec.tls_address", "/security/tls_inspection/sources/0")
 	mustHave(t, ps, "sec.tls_domain", "/security/tls_inspection/bypass_domains/0")
 	mustHave(t, ps, "sec.tls_category", "/security/tls_inspection/bypass_categories/0")
-	// IPv6 sources are not steered yet: a warning, not an error.
-	c.Security.TLSInspection = TLSInspection{Enabled: true, NoticeAccepted: true, Sources: []string{"10.0.1.0/24", "2001:db8:1::/64"}}
-	ps = Validate(c)
-	mustHave(t, ps, "sec.tls_ipv6", "/security/tls_inspection/sources/1")
-	for _, p := range ps {
-		if p.Code == "sec.tls_ipv6" && p.Severity != SeverityWarning {
+	// IPv6 sources are inspected (ADR-0181 addendum 2026-12-31); IPv4-mapped ones are refused.
+	c.Security.TLSInspection = TLSInspection{Enabled: true, NoticeAccepted: true, Sources: []string{"10.0.1.0/24", "2001:db8:1::/64"},
+		ExcludeClients: []string{"2001:db8:1::9"}}
+	for _, p := range Validate(c) {
+		if strings.HasPrefix(p.Code, "sec.tls_") {
 			t.Fatalf("IPv6 source refused: %+v", p)
 		}
 	}
+	c.Security.TLSInspection.Sources = []string{"::ffff:10.0.1.0/120"}
+	mustHave(t, Validate(c), "sec.tls_address", "/security/tls_inspection/sources/0")
 	c.Security.TLSInspection = TLSInspection{Enabled: true, NoticeAccepted: true}
 	c.Security.DPI.Disabled = true
 	ps = Validate(c)

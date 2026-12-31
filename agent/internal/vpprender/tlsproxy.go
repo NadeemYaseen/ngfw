@@ -33,6 +33,11 @@ var (
 	// TLSVPPAddr is VPP's end of the proxy's TAP (main table), TLSHostAddr the proxy's.
 	TLSVPPAddr  = netip.MustParsePrefix("169.254.45.1/30")
 	TLSHostAddr = netip.MustParsePrefix("169.254.45.2/30")
+	// TLSVPPAddr6 and TLSHostAddr6 are the TAP's IPv6 ends (ADR-0181 addendum 2026-12-31): a
+	// fixed unique-local /126 ("gc" "tls" in hex), so the proxy has an address to listen on and
+	// to route its replies from that is not link-local.
+	TLSVPPAddr6  = netip.MustParsePrefix("fd67:6374:6c73::1/126")
+	TLSHostAddr6 = netip.MustParsePrefix("fd67:6374:6c73::2/126")
 )
 
 // TLSSteer is what the data plane needs of TLS inspection: compile output, and read back as
@@ -61,12 +66,12 @@ func compileTLSSteer(cfg *appconfig.Config, st *State, up func() bool) {
 	}
 	s := TLSSteer{Tap: true, Up: up == nil || up(), FailClosed: t.FailClosed, QUIC: t.AllowQUIC}
 	for _, c := range t.Sources {
-		if p, ok := parsePrefixOrAddr(c); ok && p.Addr().Is4() {
+		if p, ok := parsePrefixOrAddr(c); ok {
 			s.Sources = append(s.Sources, p)
 		}
 	}
 	for _, c := range t.ExcludeClients {
-		if p, ok := parsePrefixOrAddr(c); ok && p.Addr().Is4() {
+		if p, ok := parsePrefixOrAddr(c); ok {
 			s.Exclude = append(s.Exclude, p)
 		}
 	}
@@ -77,8 +82,12 @@ func compileTLSSteer(cfg *appconfig.Config, st *State, up func() bool) {
 	st.Tables[TLSTable] = "tls-inspection"
 	def := RouteKey{Table: TLSTable, Prefix: netip.PrefixFrom(netip.IPv4Unspecified(), 0), NextHop: TLSHostAddr.Addr(), ViaMain: true}
 	st.Routes[def] = Route{RouteKey: def, Preference: 1, Weight: 1}
+	// IPv6 (ADR-0181 addendum 2026-12-31): the table's IPv6 default route to the proxy's IPv6
+	// end, and the link carries IPv6 (Up6), so gdpi pins the IPv6 sources' HTTPS as well.
+	def6 := RouteKey{Table: TLSTable, Prefix: netip.PrefixFrom(netip.IPv6Unspecified(), 0), NextHop: TLSHostAddr6.Addr(), ViaMain: true}
+	st.Routes[def6] = Route{RouteKey: def6, Preference: 1, Weight: 1}
 	// No WAN.Meta: the proxy is not an Internet link (no health probes, not listed as one).
-	st.WAN.Links[TLSTable] = WANLink{Tier: 0, Up: s.Up}
+	st.WAN.Links[TLSTable] = WANLink{Tier: 0, Up: s.Up, Up6: s.Up}
 }
 
 func parsePrefixOrAddr(s string) (netip.Prefix, bool) {
@@ -104,22 +113,23 @@ func tlsRouteRules(st *State) ([]ACLRule, []WANRoute) {
 	if !s.QUIC {
 		https = append(https, quic...)
 	}
-	anyV4 := []netip.Prefix{netip.PrefixFrom(netip.IPv4Unspecified(), 0)}
+	// Both families: emit pairs each source with the destination of its own family.
+	anyDst := []netip.Prefix{netip.PrefixFrom(netip.IPv4Unspecified(), 0), netip.PrefixFrom(netip.IPv6Unspecified(), 0)}
 	var rules []ACLRule
 	var routes []WANRoute
-	none := append([]netip.Prefix{TLSHostAddr.Masked()}, s.Exclude...)
-	rules = emit(rules, ACLPermit, none, anyV4, https)
+	none := append([]netip.Prefix{TLSHostAddr.Masked(), TLSHostAddr6.Masked()}, s.Exclude...)
+	rules = emit(rules, ACLPermit, none, anyDst, https)
 	for range rules {
 		routes = append(routes, WANRoute{Table: NoTable})
 	}
 	n := len(rules)
-	rules = emit(rules, ACLPermit, slices.Clone(s.Sources), anyV4, https[:1])
+	rules = emit(rules, ACLPermit, slices.Clone(s.Sources), anyDst, https[:1])
 	for range len(rules) - n {
 		routes = append(routes, WANRoute{Table: TLSTable, NoFallback: s.FailClosed})
 	}
 	if !s.QUIC {
 		n = len(rules)
-		rules = emit(rules, ACLPermit, slices.Clone(s.Sources), anyV4, quic)
+		rules = emit(rules, ACLPermit, slices.Clone(s.Sources), anyDst, quic)
 		for range len(rules) - n {
 			routes = append(routes, WANRoute{Table: TLSDropTable, NoFallback: true})
 		}

@@ -17,8 +17,9 @@ import (
 type TLSProxy struct {
 	// CA returns the inspection CA (certificate and key, PEM), made and kept by the agent.
 	CA func() (cert, key string, err error)
-	// Listen is the proxy's address on its TAP (vpprender.TLSHostAddr, TLSProxyPort).
-	Listen string
+	// Listen is the proxy's address on its TAP (vpprender.TLSHostAddr, TLSProxyPort); Listen6
+	// its IPv6 one (vpprender.TLSHostAddr6, ADR-0181 addendum 2026-12-31; "": IPv4 only).
+	Listen, Listen6 string
 }
 
 // TLS inspection proxy files and paths.
@@ -32,7 +33,9 @@ const (
 // TLSProxyConfig is the proxy process's file. The CA comes as two credentials beside it.
 type TLSProxyConfig struct {
 	Listen string `json:"listen"`
-	Socket string `json:"socket"`
+	// Listen6 is the IPv6 address; the proxy serves it beside Listen once it exists.
+	Listen6 string `json:"listen6,omitempty"`
+	Socket  string `json:"socket"`
 	// BypassDomains and BypassCategories are never decrypted.
 	BypassDomains    []string `json:"bypass_domains,omitempty"`
 	BypassCategories []string `json:"bypass_categories,omitempty"`
@@ -67,7 +70,7 @@ func (e TLSProxy) Render(c *Context) (*Output, error) {
 		return nil, fmt.Errorf("tlsproxy: inspection CA: %w", err)
 	}
 	t := c.Config.Security.TLSInspection
-	pc := TLSProxyConfig{Listen: e.Listen, Socket: TLSProxySocket, BypassCategories: t.TLSBypassCategories(), LogURLs: t.LogURLs}
+	pc := TLSProxyConfig{Listen: e.Listen, Listen6: e.Listen6, Socket: TLSProxySocket, BypassCategories: t.TLSBypassCategories(), LogURLs: t.LogURLs}
 	for _, d := range t.BypassDomains {
 		pc.BypassDomains = append(pc.BypassDomains, strings.TrimSuffix(strings.ToLower(d), "."))
 	}

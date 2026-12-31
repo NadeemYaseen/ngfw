@@ -290,9 +290,9 @@ func (t *handleTable) Del(r Route) error {
 	return t.h.RouteDel(nr)
 }
 
-// Rules are the agent's rules (its Protocol), IPv4.
+// Rules are the agent's rules (its Protocol): IPv4, and IPv6 source rules.
 func (t *handleTable) Rules() ([]Rule, error) {
-	rs, err := t.h.RuleList(netlink.FAMILY_V4)
+	rs, err := t.h.RuleList(netlink.FAMILY_ALL)
 	if err != nil {
 		return nil, err
 	}
@@ -320,6 +320,9 @@ func (t *handleTable) rule(r Rule) *netlink.Rule {
 	switch {
 	case r.IIF != "":
 		nr.IifName = r.IIF
+	case r.Src.Is6():
+		nr.Family = unix.AF_INET6
+		nr.Src = &net.IPNet{IP: r.Src.AsSlice(), Mask: net.CIDRMask(128, 128)}
 	default:
 		nr.Src = &net.IPNet{IP: r.Src.AsSlice(), Mask: net.CIDRMask(32, 32)}
 	}

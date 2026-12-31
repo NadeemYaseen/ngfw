@@ -9,7 +9,7 @@ Update at the end of every working session. Newest entry first.
   2026-12-08/09 with two hand patches to the installer. 0.0.3 is tagged
   locally on `release-0.0.3` (owner decision 2026-12-29: unsigned with SHA-256; the key ceremony
   waits for the first external shipment); its lab runs all passed on 2026-12-31 (bundle sha256
-  `e5c4da8c…`), and it waits for the owner's push.
+  `e5c4da8c…`). The owner pushed `release-0.0.3` and the tag `v0.0.3` on 2026-12-31.
 - **Where the roadmap is:** M3 / 0.9 beta work is in progress (TEL-15 and CEN-03 done; FW-14,
   FW-15 and DP-20 built). M1 and M2 are largely built; most of their "doing" tasks wait for a
   lab check, a device run or hardware. M4 (session engine on SFDP) has not started. ADRs
@@ -22,6 +22,38 @@ Update at the end of every working session. Newest entry first.
   2026-12-15). Hardware performance numbers do not exist; KVM-lab numbers are marked
   unverified.
 - **Next:** see the newest log entry.
+
+## 2026-12-31 (later): pushed; TLS inspection over IPv6
+
+- **Pushed by the owner:** master (to f0e378e), `release-0.0.3` and the tag `v0.0.3`. CI for
+  f0e378e (dataplane, engines, ci, live) was queued at the time of this entry; no result yet.
+  No workflow run was listed for the tag's commit.
+- **DPI-10 follow-up: IPv6** (ADR-0181 addendum 2026-12-31):
+  - the TAP gets a fixed unique-local /126 (`fd67:6374:6c73::1` VPP, `::2` the proxy);
+  - the proxy's table gets an IPv6 default route, and gdpi's tier-0 link carries IPv6;
+  - the policy routes pair each source with its own family;
+  - the namespace translates IPv6 with `dnat ip6 to [fd67:6374:6c73::2]:8443` (a redirect could
+    pick the link-local address), and the replies get their IPv6 source rule. The agent's
+    kernel rules now include IPv6 source rules;
+  - router advertisements are suppressed on the TAP. VPP sent none in four minutes on the dev
+    VPP, so this is a guard; it uses the new `ip6_nd` binding;
+  - the proxy listens on both addresses and reads the IPv6 original destination;
+  - validation accepts IPv6 sources (the warning `sec.tls_ipv6` is gone) and refuses
+    IPv4-mapped ones.
+- **Checked:**
+  - unit tests, lint, gofmt, schema and markdownlint pass;
+  - live on the dev VPP (CI VPP 9a72662 with the local plugins): `TestLiveTLSSteer` v1 and v2
+    decrypt over IPv4 and over IPv6 with no default route through the TAP. `TestLiveWAN*`
+    (IPv4 and IPv6) and `TestLiveOpenVPN` pass with the IPv6-capable rule code;
+  - not run on the lab appliance yet (its check script covers IPv4 only).
+- **Mistake in this session, repaired:** a nested heredoc ran fragments of a test script on the
+  dev box's host. It added an IPv6 rule `from fd67:6374:6c73::2 lookup 102` and an nft table
+  `inet gctls`, both inert here. Both were removed, and the host routes were unchanged. Edit
+  scripts now go into files first.
+- **Next:**
+  - the CI results of f0e378e; then `dataplane/out` goes back to CI-built plugins;
+  - DPI-10 follow-ups: the decrypted requests to the IDS/IPS (needs an ADR: the proxy has no
+    capabilities, and Suricata captures a mirror TAP or VPP's memif); a throughput measurement.
 
 ## 2026-12-31: 0.0.3 lab runs passed; TLS inspection (DPI-10) finished and passed on the lab appliance
 

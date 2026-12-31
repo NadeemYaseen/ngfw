@@ -26,6 +26,10 @@ type DPFilter struct {
 	// (vpprender.TLSHostIf, TLSProxyPort; ADR-0181 §3). Defaults gc-tls and 8443.
 	TLSInterface string
 	TLSPort      int
+	// TLSAddr6 is the proxy's IPv6 address on the TAP (vpprender.TLSHostAddr6); IPv6 is
+	// translated to it explicitly, since a redirect would pick any of the TAP's addresses,
+	// the link-local one included (ADR-0181 addendum 2026-12-31). Invalid: IPv6 not redirected.
+	TLSAddr6 netip.Addr
 }
 
 func (f DPFilter) Owns() []Owned { return []Owned{{Path: f.path()}} }
@@ -97,9 +101,12 @@ func (f DPFilter) Render(c *Context) (*Output, error) {
 			"# TLS inspection (ADR-0181): the inspected clients' HTTPS, steered here by VPP, to the proxy.",
 			"chain tls-redirect {",
 			"\ttype nat hook prerouting priority dstnat; policy accept;",
-			fmt.Sprintf("\tiifname %q tcp dport 443 redirect to :%d", tif, port),
-			"}",
+			fmt.Sprintf("\tiifname %q meta nfproto ipv4 tcp dport 443 redirect to :%d", tif, port),
 		}
+		if a := f.TLSAddr6; a.Is6() && !a.Is4In6() {
+			chains = append(chains, fmt.Sprintf("\tiifname %q meta nfproto ipv6 tcp dport 443 dnat ip6 to [%s]:%d", tif, a, port))
+		}
+		chains = append(chains, "}")
 	}
 	text, err := inputFilter("gencore", []string{
 		"The appliance's services in the data-plane namespace (ADR-0068): closed unless declared below.",

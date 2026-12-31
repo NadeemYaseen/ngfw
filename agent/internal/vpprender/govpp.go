@@ -42,6 +42,7 @@ import (
 	interfaces "github.com/gencore/ngfw/agent/internal/vppapi/interface"
 	"github.com/gencore/ngfw/agent/internal/vppapi/interface_types"
 	"github.com/gencore/ngfw/agent/internal/vppapi/ip"
+	"github.com/gencore/ngfw/agent/internal/vppapi/ip6_nd"
 	"github.com/gencore/ngfw/agent/internal/vppapi/ip_types"
 	"github.com/gencore/ngfw/agent/internal/vppapi/ipfix_export"
 	"github.com/gencore/ngfw/agent/internal/vppapi/ipip"
@@ -4118,18 +4119,26 @@ func (g *GoVPP) addTLSTap(ctx context.Context) error {
 	if g.hasTLS {
 		return nil
 	}
-	h := TLSHostAddr
+	h, h6 := TLSHostAddr, TLSHostAddr6
 	r, err := tapv2.NewServiceClient(g.conn).TapCreateV3(ctx, &tapv2.TapCreateV3{ID: tlsTapID, UseRandomMac: true, NumRxQueues: 1, NumTxQueues: 1,
 		TxRingSz: 1024, RxRingSz: 1024, HostNamespaceSet: true, HostNamespace: g.Netns, HostIfNameSet: true, HostIfName: TLSHostIf,
-		HostIP4PrefixSet: true, HostIP4Prefix: ip_types.IP4AddressWithPrefix{Address: h.Addr().As4(), Len: uint8(h.Bits())}, Tag: TLSTag})
+		HostIP4PrefixSet: true, HostIP4Prefix: ip_types.IP4AddressWithPrefix{Address: h.Addr().As4(), Len: uint8(h.Bits())},
+		HostIP6PrefixSet: true, HostIP6Prefix: ip_types.IP6AddressWithPrefix{Address: h6.Addr().As16(), Len: uint8(h6.Bits())}, Tag: TLSTag})
 	if err != nil {
 		return fmt.Errorf("tls tap: %w", err)
 	}
 	g.tlsIdx, g.hasTLS = r.SwIfIndex, true
 	ic := interfaces.NewServiceClient(g.conn)
-	if _, err := ic.SwInterfaceAddDelAddress(ctx, &interfaces.SwInterfaceAddDelAddress{SwIfIndex: r.SwIfIndex, IsAdd: true,
-		Prefix: ip_types.AddressWithPrefix(toPrefix(TLSVPPAddr))}); err != nil {
-		return err
+	for _, a := range []netip.Prefix{TLSVPPAddr, TLSVPPAddr6} {
+		if _, err := ic.SwInterfaceAddDelAddress(ctx, &interfaces.SwInterfaceAddDelAddress{SwIfIndex: r.SwIfIndex, IsAdd: true,
+			Prefix: ip_types.AddressWithPrefix(toPrefix(a))}); err != nil {
+			return err
+		}
+	}
+	// No router advertisements into the namespace: its kernel would take VPP's end of the TAP
+	// as a default router, and the proxy's own connections would follow it back into VPP.
+	if _, err := ip6_nd.NewServiceClient(g.conn).SwInterfaceIP6ndRaConfig(ctx, &ip6_nd.SwInterfaceIP6ndRaConfig{SwIfIndex: r.SwIfIndex, Suppress: 1}); err != nil {
+		return fmt.Errorf("tls tap: router advertisements: %w", err)
 	}
 	_, err = ic.SwInterfaceSetFlags(ctx, &interfaces.SwInterfaceSetFlags{SwIfIndex: r.SwIfIndex, Flags: interface_types.IF_STATUS_API_FLAG_ADMIN_UP})
 	return err

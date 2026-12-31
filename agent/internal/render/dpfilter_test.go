@@ -251,18 +251,22 @@ func TestNetnsCheckWithoutRoot(t *testing.T) {
 
 // TestDPFilterTLSInspection: with TLS inspection, HTTPS arriving on the proxy's TAP is
 // redirected to the proxy's port, which accepts it from that interface only; nft accepts the
-// file (ADR-0181 §3).
+// file (ADR-0181 §3). IPv6 is translated to the proxy's IPv6 address (addendum 2026-12-31).
 func TestDPFilterTLSInspection(t *testing.T) {
 	cfg := example(t)
 	cfg.Security.TLSInspection = appconfig.TLSInspection{Enabled: true, NoticeAccepted: true, Sources: []string{"10.0.1.0/24"}}
-	out, err := dpFilter().Render(&Context{Config: cfg, Net: NewNetInfo(cfg)})
+	f := dpFilter()
+	f.TLSAddr6 = netip.MustParseAddr("fd67:6374:6c73::2")
+	out, err := f.Render(&Context{Config: cfg, Net: NewNetInfo(cfg)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	text := string(out.Files[0].Content)
 	for _, want := range []string{
 		"\t\tiifname \"gc-tls\" tcp dport 8443 accept\n",
-		"\tchain tls-redirect {\n\t\ttype nat hook prerouting priority dstnat; policy accept;\n\t\tiifname \"gc-tls\" tcp dport 443 redirect to :8443\n\t}\n}\n",
+		"\tchain tls-redirect {\n\t\ttype nat hook prerouting priority dstnat; policy accept;\n" +
+			"\t\tiifname \"gc-tls\" meta nfproto ipv4 tcp dport 443 redirect to :8443\n" +
+			"\t\tiifname \"gc-tls\" meta nfproto ipv6 tcp dport 443 dnat ip6 to [fd67:6374:6c73::2]:8443\n\t}\n}\n",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q in\n%s", want, text)

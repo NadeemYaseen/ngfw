@@ -211,3 +211,39 @@ For each connection, before any decryption, the policy decides by client, server
   - Encrypted Client Hello is passed through;
   - throughput is bounded by the proxy's CPU (to be measured, unverified until then);
   - HA nodes do not sync decrypted connections, so they reconnect after a failover.
+
+## Addendum 2026-12-31: IPv6
+
+IPv6 sources are inspected the way IPv4 ones are (§3), with these additions.
+
+- **The TAP's IPv6 ends:** a fixed unique-local /126, `fd67:6374:6c73::1` (VPP, main table) and
+  `::2` (the proxy, in the dataplane namespace). The hex spells "gc" "tls". It is not
+  link-local, so the proxy can listen on it and the kernel can route its replies by it. A site
+  that numbers its own network from exactly this /126 would clash; that is unlikely enough to
+  accept and is noted in the guide.
+- **Steering:** the proxy's table gets an IPv6 default route to `::2`, and gdpi's tier-0 link
+  carries IPv6 (`up6`, ADR-0171). The policy routes' first entries pair each source with the
+  default route of its own family. As for IPv4, only connections that follow the main table's
+  IPv6 default route are pinned.
+- **The namespace side:**
+  - IPv4 keeps the redirect;
+  - IPv6 is translated with `dnat ip6 to [fd67:6374:6c73::2]:8443`, because a redirect takes
+    an address of the incoming interface and could pick the link-local one;
+  - the replies get a rule `from fd67:6374:6c73::2 lookup 0x544c53`, with an IPv6 default
+    route via `::1` dev gc-tls in that table. The agent's kernel rules now cover IPv6 source
+    rules.
+- **No router advertisements on the TAP:** VPP's neighbour discovery shows advertisements
+  configured on such an interface (every 200 s). On the dev VPP none was sent in four minutes,
+  and no solicitation reached it. Had one arrived, the namespace's kernel (forwarding off,
+  `accept_ra` 1) would take VPP's end as a default router, and the proxy's own connections
+  would loop back into VPP. The agent therefore suppresses them when it creates the TAP
+  (`sw_interface_ip6nd_ra_config`; binding `ip6_nd` added to `tools/gen-binapi.sh`).
+- **The proxy** listens on both addresses. A failure on the IPv6 address is logged and does not
+  stop the IPv4 listener. The original destination is read with `IP6T_SO_ORIGINAL_DST`.
+- **Validation:** IPv6 sources and exclusions are accepted; IPv4-mapped addresses are refused,
+  since they would match no client.
+- **Tests:**
+  - `TestTLSSteer` covers both families;
+  - `TestDPFilterTLSInspection` checks the rendered rules with `nft -c`;
+  - `TestLiveTLSSteer` (v1 and v2 engines) decrypts a request over IPv4 and one over IPv6 on
+    the dev VPP, and checks that the namespace has no default route through the TAP.

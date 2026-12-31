@@ -2443,7 +2443,7 @@ func applianceEngines(cfg agentcfg.Config, ids idsHooks, pppoeServer render.PPPo
 		// closed before it stops (ADR-0068). Every engine serving the data-plane namespace is
 		// listed here; one that is not is unreachable.
 		render.DPFilter{Services: []render.Exposer{frr, kea, kea6, unbound, render.StrongSwan{}, render.Portal{}, ovpn, render.HASync{}}, IPFIXInterface: vpprender.ExportHostIf,
-			TLSInterface: vpprender.TLSHostIf, TLSPort: vpprender.TLSProxyPort},
+			TLSInterface: vpprender.TLSHostIf, TLSPort: vpprender.TLSProxyPort, TLSAddr6: vpprender.TLSHostAddr6.Addr()},
 		// The host's own services (ADR-0070).
 		render.MgmtFilter{Off: cfg.API.HostFilter == "off", APIPort: apiPort, SSHPorts: sshPorts},
 		frr,
@@ -2455,7 +2455,8 @@ func applianceEngines(cfg agentcfg.Config, ids idsHooks, pppoeServer render.PPPo
 		// The captive portal of network access control (FW-15, ADR-0112).
 		render.Portal{},
 		// The TLS inspection proxy, on its TAP's address (DPI-10, ADR-0181).
-		render.TLSProxy{CA: tlsCA, Listen: netip.AddrPortFrom(vpprender.TLSHostAddr.Addr(), vpprender.TLSProxyPort).String()},
+		render.TLSProxy{CA: tlsCA, Listen: netip.AddrPortFrom(vpprender.TLSHostAddr.Addr(), vpprender.TLSProxyPort).String(),
+			Listen6: netip.AddrPortFrom(vpprender.TLSHostAddr6.Addr(), vpprender.TLSProxyPort).String()},
 		// Read-only SNMP in the host's namespace; IF-MIB comes from the agent (ADR-0080).
 		render.SNMPD{Product: "Gencore NGFW " + version.Version, EngineSeed: machineID()},
 		// pppd dials on the control tap the VPP renderer creates (ADR-0051).

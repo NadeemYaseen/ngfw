@@ -90,6 +90,10 @@ func wanHostRoutes(st *State) ([]hostroute.Route, []hostroute.Rule) {
 		routes = append(routes, hostroute.Route{Table: TLSReplyTable, Prefix: netip.PrefixFrom(netip.IPv4Unspecified(), 0),
 			Gateway: TLSVPPAddr.Addr(), Dev: TLSHostIf, Metric: 1})
 		rules = append(rules, hostroute.Rule{Src: TLSHostAddr.Addr(), Table: TLSReplyTable})
+		// IPv6 the same way (ADR-0181 addendum 2026-12-31).
+		routes = append(routes, hostroute.Route{Table: TLSReplyTable, Prefix: netip.PrefixFrom(netip.IPv6Unspecified(), 0),
+			Gateway: TLSVPPAddr6.Addr(), Dev: TLSHostIf, Metric: 1})
+		rules = append(rules, hostroute.Rule{Src: TLSHostAddr6.Addr(), Table: TLSReplyTable})
 	}
 	return routes, rules
 }

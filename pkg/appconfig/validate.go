@@ -3167,8 +3167,10 @@ func (v *validator) tlsInspection() {
 			switch {
 			case err != nil:
 				v.err(fmt.Sprintf("%s/%s/%d", p, field, i), "sec.tls_address", "%q is not an address or network (CIDR)", c)
-			case ad.Is6() && !ad.Is4In6() && field == "sources":
-				v.warn(fmt.Sprintf("%s/%s/%d", p, field, i), "sec.tls_ipv6", "%q is IPv6: TLS inspection covers IPv4 only for now, so these clients' HTTPS is not inspected", c)
+			case ad.Is4In6():
+				// IPv6 sources are steered as IPv6 (ADR-0181 addendum 2026-12-31): a mapped
+				// address would match no IPv4 client.
+				v.err(fmt.Sprintf("%s/%s/%d", p, field, i), "sec.tls_address", "%q is an IPv4-mapped IPv6 address: write it as IPv4", c)
 			}
 		}
 	}
