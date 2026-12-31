@@ -1967,6 +1967,22 @@ part of the configuration or of Central's copy of it.
 was done and why, and for requests the method, address, status and size. They are kept as
 long as the web data set (9.7).
 
+**The IDS/IPS sees inside.** When an allow rule with an IPS profile (8.1) has the inspected
+clients' zone as its source, each decrypted request and its response also go to Suricata.
+Its HTTP rules and file hashes then work on HTTPS as on plain HTTP. The copy is inspected
+just after the exchange, not before it:
+
+- an alert is recorded with the connection's real addresses and port 443, with the action
+  *allowed*, and tagged `gencore_source: tls-inspection` in its details;
+- blocking on alerts (8.3) applies as usual: it ends the connection, and blocks the address
+  when the profile says so;
+- a *drop* rule ends the connection, whatever the profile's blocking settings. The request
+  that matched has already been answered; what follows on that connection is not;
+- each body is passed up to its first 256 KiB, more than Suricata inspects (100 KiB);
+- the Web log (above) keeps the requests; Suricata's own HTTP records of them are not stored.
+  When full URLs are not logged, the alerts and file records of decrypted traffic keep only
+  the site's name too.
+
 **Limits:**
 
 - Encrypted Client Hello (ECH) hides the site's name: such connections are not decrypted.
@@ -1974,11 +1990,13 @@ long as the web data set (9.7).
   `fd67:6374:6c73::/126` internally for this; do not number your own network from it.
 - Decrypted connections are not carried over to the standby node of an HA pair. After a
   failover the browser reconnects.
-- The decrypted traffic is not yet passed to the IDS/IPS (8.1). Its rules see the encrypted
-  connection, as before.
+- With the memif IPS transport (`dataplane.ips.transport: memif` in the agent's
+  configuration), the decrypted traffic does not go to the IDS/IPS. The default transport
+  passes it.
 - Throughput depends on the appliance's CPU. On a 2-vCPU virtual machine in the lab (not
-  a hardware figure): about 3.3 Gbit/s decrypted, against 4.9 Gbit/s without inspection,
-  and about 650 new decrypted connections a second.
+  a hardware figure), with the IDS/IPS inspecting the decrypted traffic: about 3.2 Gbit/s
+  decrypted, against 4.9 to 6 Gbit/s without inspection, and about 470 new decrypted
+  connections a second.
 - HTTPS over IPv6 is slower: the appliance's own connections to IPv6 servers count against
   control-plane protection (7.1, Policy › Defaults). Raise its rate if inspected IPv6 traffic is
   heavy.
@@ -3107,8 +3125,9 @@ Known limits of this release, with work planned:
   check, not through DHCP option 114. Both wait for the appliance to hold a publicly trusted
   certificate. Sign-ins end after their set length, not when a device goes quiet.
 
-- **TLS inspection** (7.6) does not pass the decrypted requests to the IDS/IPS yet. Its
-  throughput was measured on a lab virtual machine only.
+- **TLS inspection** (7.6) passes decrypted traffic to the IDS/IPS just after each exchange,
+  not inline: a drop rule ends the connection after the request that matched. Not with the
+  memif IPS transport. Its throughput was measured on a lab virtual machine only.
 
 - **The rule shown for a connection is found by matching it against the firewall rules in force
   when its record arrived.** A connection that started just before a rule change can show the new

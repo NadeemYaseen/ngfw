@@ -181,22 +181,27 @@ if [ -n "$seen" ]; then ok "the log has the request's full URL, the bypass and t
 # on the same client connection then gets no answer, while one after the alert-only match does.
 if [ "$(rsh appliance "systemctl is-active gencore-suricata")" = active ]; then
   echo "== the IDS/IPS sees the decrypted traffic"
-  if rsh appliance "sudo grep -q '\"ids_copy\"' /etc/gencore/tlsproxy/tlsproxy.json && sudo grep -q 'interface: gc-tlscopy' /etc/gencore/suricata/suricata.yaml && ip -n dataplane link show gc-tlscopy >/dev/null"; then
+  if rsh appliance "sudo grep -q '\"ids_copy\"' /etc/gencore/tlsproxy/tlsproxy.json && sudo grep -q 'interface: gc-tlscopy' /etc/gencore/suricata/suricata.yaml && sudo ip -n dataplane link show gc-tlscopy >/dev/null"; then
     ok "the copy is configured: proxy, Suricata's capture and gc-tlscopy"
   else
-    bad "copy not configured: $(rsh appliance "sudo grep -o '\"ids_[a-z]*\": *[^,]*' /etc/gencore/tlsproxy/tlsproxy.json; sudo grep 'interface:' /etc/gencore/suricata/suricata.yaml; ip -n dataplane -br link show gc-tlscopy" 2>&1 | tr '\n' ' ')"
+    bad "copy not configured: $(rsh appliance "sudo grep -o '\"ids_[a-z]*\": *[^,]*' /etc/gencore/tlsproxy/tlsproxy.json; sudo grep 'interface:' /etc/gencore/suricata/suricata.yaml; sudo ip -n dataplane -br link show gc-tlscopy" 2>&1 | tr '\n' ' ')"
   fi
   lr=/var/lib/gencore/suricata/rules/local.rules
   restore_rules=1
+  started_ms=$(($(date +%s) * 1000))
+  # Only a reload message after this line counts (an earlier run's restore left one).
+  logn=$(rsh appliance "sudo wc -l < /var/log/gencore-suricata/suricata.log")
   rsh appliance "sudo cp -a $lr /tmp/local.rules.tlscheck && printf '%s\n' \
     'alert http any any -> any any (msg:\"gencore lab decrypted copy alert\"; flow:to_server,established; http.uri; content:\"/gencore-ids-copy-alert\"; sid:9018291; rev:1;)' \
     'drop http any any -> any any (msg:\"gencore lab decrypted copy drop\"; flow:to_server,established; http.uri; content:\"/gencore-ids-copy-drop\"; sid:9018292; rev:1;)' \
     | sudo tee -a $lr >/dev/null && sudo systemctl reload gencore-suricata" || bad "add the lab rules"
   # A reload of the full ruleset takes a while; Suricata logs when it is done.
-  for _ in $(seq 1 60); do
-    rsh appliance "sudo tail -n 50 /var/log/gencore-suricata/suricata.log | grep -q 'rule reload complete'" && break
+  reloaded=""
+  for _ in $(seq 1 90); do
+    if rsh appliance "sudo tail -n +$((logn + 1)) /var/log/gencore-suricata/suricata.log | grep -q 'rule reload complete'"; then reloaded=1; break; fi
     sleep 2
   done
+  [ -n "$reloaded" ] || bad "Suricata did not report the rule reload"
   cat >"$work/two.py" <<'EOF'
 # Two requests on one TLS connection, the second after a pause: "second: <status line>" or
 # "second: none (<error>)".
@@ -231,8 +236,8 @@ EOF
 import json,sys
 a=json.load(open(sys.argv[1])).get("alerts") or []
 want={9018291, 9018292}
-got={x.get("sid") for x in a if x.get("dst_port")==443 and x.get("action")=="allowed"}
-sys.exit(0 if want <= got else 1)' "$work/alerts.json"; then seen=1; break; fi
+got={x.get("sid") for x in a if x.get("dst_port")==443 and x.get("action")=="allowed" and x.get("ts",0)>=int(sys.argv[2])}
+sys.exit(0 if want <= got else 1)' "$work/alerts.json" "$started_ms"; then seen=1; break; fi
     sleep 5
   done
   if [ -n "$seen" ]; then ok "both alerts are in the analytics, server port 443, action allowed"; else bad "alerts: $(head -c 700 "$work/alerts.json")"; fi

@@ -1,6 +1,6 @@
 # ADR-0182: Decrypted traffic to the IDS/IPS
 
-- Status: proposed
+- Status: accepted (2026-12-31, after TestLiveTLSCopySuricata and the lab check passed)
 - Date: 2026-12-31
 - Deciders: Gencore (product owner), Nadeem Yaseen (contractor), Claude
 
@@ -165,6 +165,29 @@ follows:
   connection (TCP evasion, segmentation) are not in it. Suricata still sees the encrypted
   connection for those.
 - **Cost:** CPU in the proxy to render and send the copy, and in Suricata to inspect it. Both
-  are bounded by the 256 KiB body limit. To be measured on the lab (DPI-10).
+  are bounded by the 256 KiB body limit. On the lab VM (2 vCPU, Suricata inline with ET Open,
+  2026-12-31): decrypted bulk 3,159 Mbit/s against 3,331 without the copy; new decrypted
+  connections 470/s against 654, as Suricata shares the two CPUs with the proxy. Whether the
+  proxy dropped copies under that load was not measured (its counters are logged every
+  5 minutes, and the check restarts it).
 - **Interface names, port and MAC are fixed:** `gc-tlscopy`, `gc-tlssink`, 4789 on
   127.0.0.1.
+
+## Verification (2026-12-31)
+
+- **TestLiveTLSCopySuricata** runs the packaged Suricata 8.0.8 on the rendered configuration
+  and the devices the agent makes, in the mirror and gsteer TAP transports, over IPv4 and
+  IPv6. Request rules and response-body rules alert on `gc-tlscopy` with the real client
+  address and port, and the response's file is hashed. A drop rule alerts with action
+  `blocked` in IPS mode. The stream stays intact after a body cut at the limit.
+- Two fixes came from that test:
+  - the receiving side now acknowledges every four segments. Without that, Suricata
+    ignored data past the 64 KiB window;
+  - a drop rule ends Suricata's inspection of the flow (§4).
+- **The lab check** (`tools/lab/tls-inspection-check.sh`, lab appliance with dev bundle
+  v0.0.2-400-g42e3347, Suricata inline with ET Open), passed twice:
+  - the proxy's file, Suricata's capture and `gc-tlscopy` are in place;
+  - a decrypted request matching an alert rule reaches the analytics with server port 443
+    and action `allowed`, and the connection keeps working;
+  - a decrypted request matching a drop rule ends the real connection: the next request on
+    it gets no answer.

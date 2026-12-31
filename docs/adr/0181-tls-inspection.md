@@ -288,3 +288,9 @@ IPv6 sources are inspected the way IPv4 ones are (§3), with these additions.
   - `TestTLSSteerV2Zone`;
   - `TestLiveTLSSteer` (v1 and v2) connects to the server from 169.254.45.2 through VPP, as
     the agent decides.
+
+## Addendum 2026-12-31 (later still): decrypted traffic to the IDS/IPS
+
+The follow-up "the decrypted requests to the IDS/IPS" is decided in ADR-0182 and done. The proxy
+sends Suricata a synthesized HTTP/1.1 copy of each exchange, just after it, through a kernel
+VXLAN device in the data-plane namespace. A drop rule on the copy ends the real connection.

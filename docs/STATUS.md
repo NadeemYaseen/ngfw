@@ -23,6 +23,50 @@ Update at the end of every working session. Newest entry first.
   unverified.
 - **Next:** see the newest log entry.
 
+## 2026-12-31 (evening): decrypted HTTPS to the IDS/IPS (DPI-10's last follow-up, ADR-0182)
+
+- **What it does:** the proxy sends Suricata a copy of each decrypted exchange, just after it.
+  - The copy is plain HTTP/1.1 on a synthesized TCP connection, with the client's real address
+    and port and the server's address, on port 80.
+  - It travels as VXLAN over loopback to `gc-tlscopy`, a kernel device in the data-plane
+    namespace that Suricata captures. The frames are addressed to another MAC, so the kernel
+    drops them after the capture point and they never reach the network.
+  - The proxy needs no new privilege. The agent keeps the device, and a dummy `gc-tlssink`,
+    with the proxy's TAP.
+  - Suricata captures it in the mirror transport (IDS) and the gsteer TAP pair (an IPS pair
+    echoing into `gc-tlssink`). Not with memif, where the proxy sends nothing. Suricata now
+    restarts when its capture interfaces change, as a reload does not reopen them.
+  - The agent restores port 443 on the copy's events. Alerts are recorded as allowed and
+    tagged `gencore_source: tls-inspection`. Suricata's HTTP records of the copy are not
+    stored (the proxy logs them), and without `log_urls` URLs, file names and payloads go.
+  - A drop rule on the copy ends the real connection through alert-driven blocking (gdpi),
+    whatever the profile's block policy.
+- **Checked:**
+  - unit tests (frames, TCP, rendering, the proxy over HTTP/1.1 and HTTP/2, records, blocking,
+    devices as root), lint, gofmt, schema, markdownlint;
+  - `TestLiveTLSCopySuricata`: the packaged Suricata 8.0.8, mirror and gsteer, IPv4 and IPv6.
+    It found two defects, fixed before the commit: the copy needs ACKs within the 64 KiB
+    window, and a drop rule ends Suricata's inspection of the flow, so the test's drop went
+    last;
+  - the lab appliance on dev bundle v0.0.2-400-g42e3347 (Suricata inline, ET Open, 53,333
+    rules): the TLS check with its new IDS section passed twice. A decrypted request matching
+    a lab alert rule reached the analytics with port 443 and action allowed, and a drop rule
+    ended the real connection. The first attempt failed on the script, not the product
+    (`ip -n` without sudo, then a reload wait that matched an earlier run's log line), and
+    the script was fixed;
+  - throughput with the copy on (lab VM, 2 vCPU): 3,159 Mbit/s decrypted (3,331 without the
+    copy), 470 new decrypted connections/s (654), no errors. Whether the proxy dropped any
+    copies under that load was not measured.
+- **Also:** the `dataplane/out` switch to the CI plugins of f0e378e (0a582b5), and HANDOVER's
+  next-free ADR number (0183).
+- **Commits:** cef4eee, b385875, bc56847, 0a582b5, 42e3347 and this entry's docs commit, all
+  unpushed.
+- **Next:**
+  - TLS inspection is complete apart from two smaller follow-ups: the IPv6 upstream on the
+    policed host path (no NAT66) and the copy with the memif transport;
+  - the lab appliance runs dev bundle v0.0.2-400-g42e3347 with its original configuration;
+  - the dev VPP container `gc-vpp` (CI plugins) is still up.
+
 ## 2026-12-31 (later): pushed; TLS inspection over IPv6, throughput measured and fixed
 
 - **Pushed by the owner:** master (to f0e378e), `release-0.0.3` and the tag `v0.0.3`. CI for
