@@ -69,7 +69,7 @@ For each connection, before any decryption, the policy decides by client, server
 - **Not TLS on an inspected port:** passed through and logged. The firewall, IDS and DPI still
   see it.
 
-### 3. Data path (to be confirmed by the spike)
+### 3. Data path
 
 - **Steering in VPP.** gdpi pins flows per connection already (multi-WAN, ADR-0073). A link of
   **tier 0** (gdpi API 0.18.0) is reached by policy routes only, never by the weighted choice:
@@ -91,10 +91,11 @@ For each connection, before any decryption, the policy decides by client, server
     kernel dropped TPROXY'd packets without a counter, in a fresh namespace and on the host
     alike. REDIRECT is also what Squid's intercept mode uses, and it needs no transparent
     socket and no local-delivery route.
-  - **Client leg:** the proxy's listening socket carries SO_MARK 2, and so do the connections
-    it accepts. An `ip rule` for mark 2 routes by a table whose default route is via
-    169.254.45.1 on `gc-tls`. Replies therefore go back through the TAP and VPP, and conntrack
-    gives them the server's address.
+  - **Client leg:** the proxy listens on its address on the TAP (169.254.45.2:8443), where the
+    redirect delivers. An `ip rule` for that source address routes by a table whose default
+    route is via 169.254.45.1 on `gc-tls`. Replies therefore go back through the TAP and VPP,
+    and conntrack gives them the server's address. A rule by source needs no socket mark, so
+    the proxy needs no capability (the first spike used SO_MARK, which needs CAP_NET_ADMIN).
   - **Server leg:** the proxy's own connections follow the namespace's default route, VPP's
     mirror, as the resolver's and the portal's do. They use the WAN's address through
     linux-cp. A more specific kernel route must not be added: linux-cp would mirror it into
@@ -124,19 +125,32 @@ For each connection, before any decryption, the policy decides by client, server
 
 - **Where it comes from:** the appliance makes one (ECDSA P-256, five years, path length 0), or
   the administrator imports an enterprise sub-CA with its key.
-- **Where its key lives:** sealed in the secret store (ADR-0124). Only the proxy's unit gets it,
-  at start, over the agent's socket.
+- **Where its key lives:** sealed in the secret store (ADR-0124; `tlsproxy.StoredCA`, made on
+  first use). The agent renders it to `/etc/gencore/tlsproxy` (key 0600, as OpenVPN's keys,
+  ADR-0113 §5), and systemd hands it to the proxy as a credential.
 - **What clients get:** the certificate downloads from the UI and API. The guide shows how to
   install it on Windows (Group Policy), macOS and iOS (profile), Android (user CA) and Firefox.
 - **What the proxy holds:** every stand-in certificate shares one key, made at the proxy's start
   and never stored. Stand-ins are cached (4,096).
 
-### 5. Privacy and notice
+### 5. The proxy's process
+
+- `gencore-agent tlsproxy` in `gencore-tlsproxy.service`, in the data-plane namespace, started
+  by the agent while inspection is on (the `tlsproxy` render engine).
+- **Sandbox:** a dynamic user with no capabilities, the system call filter, 512 MB of memory.
+  It holds the CA and nothing else of the appliance.
+- **The agent's socket** (`/run/gencore/tlsproxy/agent.sock`, group `gencore-tlsproxy`, as the
+  captive portal's, ADR-0112 §4): the proxy asks a name's web categories there (cached ten
+  minutes) and sends its records in batches. If the agent is away, names have no category and
+  records are dropped and counted: inspection does not stall on its log.
+
+### 6. Privacy and notice
 
 - **Off by default.** Turning it on asks the administrator to accept a notice: users must be
   told, and local law may require their consent.
-- **Logging is separate:** decrypting does not imply keeping full URLs. Full-URL logs have their
-  own retention (TEL, ClickHouse migration 021).
+- **Logging is separate:** decrypting does not imply keeping full URLs. Records go to
+  `web_requests` (ClickHouse migration 021, retention data set "web"). The URL keeps its path
+  and query only with `log_urls`; otherwise it is the scheme and host.
 - **The default exceptions are listed in the profile** and can be extended, not silently
   shrunk: removing one is a visible change in the audit log.
 
@@ -173,12 +187,13 @@ For each connection, before any decryption, the policy decides by client, server
   - gdpi's tier-0 links (§3);
   - `security.tls_inspection` and the renderer's steering;
   - the data path, verified live (§3).
+  - the namespace side: dpfilter's redirect and input entry (checked with `nft -c`), and the
+    reply table and rule;
+  - the proxy's process, unit and sandbox (§5), its policy from the bypass domains and
+    categories, the CA in the secret store, and `web_requests`.
 - **Left (DPI-10):**
-  - the namespace side as product code: privd sets up the redirect, the mark rule and table,
-    and dpfilter's entry;
-  - the proxy's unit and sandbox, and its policy from the web categories and bypass settings;
-  - CA management (made or imported, sealed in the secret store, downloadable);
-  - the UI, the full-URL log table, the guide, and a lab run on the appliance.
+  - the API: CA download and import, and the inspection status;
+  - the UI, the guide, and a lab run on the appliance.
 - **Limits** (in the guide when it ships):
   - sites that ask for a client certificate cannot be decrypted (bypass them);
   - Encrypted Client Hello is passed through;

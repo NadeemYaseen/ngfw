@@ -306,8 +306,6 @@ func (t *handleTable) Rules() ([]Rule, error) {
 			out = append(out, Rule{IIF: r.IifName, Blackhole: true})
 		case r.IifName != "":
 			out = append(out, Rule{IIF: r.IifName, Table: uint32(r.Table)})
-		case r.Mark != 0:
-			out = append(out, Rule{Mark: r.Mark, Table: uint32(r.Table)})
 		case r.Src != nil:
 			a, _ := netip.AddrFromSlice(r.Src.IP)
 			out = append(out, Rule{Src: a.Unmap(), Table: uint32(r.Table)})
@@ -322,9 +320,6 @@ func (t *handleTable) rule(r Rule) *netlink.Rule {
 	switch {
 	case r.IIF != "":
 		nr.IifName = r.IIF
-	case r.Mark != 0:
-		nr.Mark = r.Mark
-		nr.Mask = ptrU32(0xffffffff)
 	default:
 		nr.Src = &net.IPNet{IP: r.Src.AsSlice(), Mask: net.CIDRMask(32, 32)}
 	}
@@ -341,5 +336,3 @@ func (t *handleTable) rule(r Rule) *netlink.Rule {
 func (t *handleTable) AddRule(r Rule) error { return t.h.RuleAdd(t.rule(r)) }
 
 func (t *handleTable) DelRule(r Rule) error { return t.h.RuleDel(t.rule(r)) }
-
-func ptrU32(v uint32) *uint32 { return &v }

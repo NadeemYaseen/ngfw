@@ -81,7 +81,7 @@ func (f DPFilter) Render(c *Context) (*Output, error) {
 	// TLS inspection (ADR-0181 §3): what VPP steers into the proxy's TAP is redirected to the
 	// proxy, and only from there.
 	var extra, chains []string
-	if t := c.Config.Security.TLSInspection; t.Enabled && !c.Config.Security.DPI.Disabled && len(t.Sources) > 0 {
+	if TLSInspecting(c.Config) {
 		tif, port := f.TLSInterface, f.TLSPort
 		if tif == "" {
 			tif = "gc-tls"

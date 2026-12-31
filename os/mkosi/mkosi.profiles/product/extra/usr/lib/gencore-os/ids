@@ -4,6 +4,7 @@
 # ID no earlier release used for another name. Format: user|group <name> <id>.
 # 2026-12-28: tss (tpm2-tools, OS-10) took 100/101 and moved unbound, Debian-snmp and _kea up by
 # one; gencore-agent and gencore-portal (OS-06) added. No GencoreOS image had shipped yet.
+# 2026-12-29: gencore-tlsproxy (DPI-10) added, after gencore-agent.
 group Debian-snmp 103
 group _kea 104
 group adm 4
@@ -25,6 +26,7 @@ group frrvty 985
 group games 60
 group gencore-agent 983
 group gencore-portal 984
+group gencore-tlsproxy 982
 group input 992
 group irc 39
 group kmem 15

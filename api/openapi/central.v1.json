@@ -11228,6 +11228,7 @@
                 "l2_events",
                 "session_ends",
                 "tls_events",
+                "web_requests",
                 "zeek_conn",
                 "zeek_dns",
                 "zeek_files",

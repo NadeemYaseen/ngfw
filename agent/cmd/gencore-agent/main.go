@@ -92,6 +92,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/sysinfo"
 	"github.com/gencore/ngfw/agent/internal/telemetry"
 	"github.com/gencore/ngfw/agent/internal/threatfeed"
+	"github.com/gencore/ngfw/agent/internal/tlsproxy"
 	"github.com/gencore/ngfw/agent/internal/updater"
 	"github.com/gencore/ngfw/agent/internal/urlcat"
 	"github.com/gencore/ngfw/agent/internal/version"
@@ -143,6 +144,8 @@ func run(args []string, stdout, stderr *os.File) int {
 			return runCapd(args[1:], stdout, stderr)
 		case "portal":
 			return runPortal(args[1:], stdout, stderr)
+		case "tlsproxy":
+			return runTLSProxy(args[1:], stdout, stderr)
 		case "privd":
 			return runPrivd(args[1:], stdout, stderr)
 		case "verify-bundle":
@@ -440,6 +443,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	if dpLink != nil {
 		dpLink.access.running.Store(&runningNow)
 		go dpLink.access.serve(ctx, log)
+		go dpLink.serveTLSProxy(ctx, log)
 		dpLink.openvpn.running.Store(&runningNow)
 	}
 	if dpLink != nil {
@@ -1403,6 +1407,8 @@ type dataplaneLink struct {
 	// cgnatRecord records det44 mapping changes in the audit log (RFC 7422 §3, ADR-0140); set
 	// once the audit log is open.
 	cgnatRecord *atomic.Pointer[func(add bool, m policy.CGNATMapping)]
+	// tlsSink takes the TLS inspection proxy's records (ADR-0181 §6); set once telemetry is up.
+	tlsSink atomic.Pointer[func([]tlsproxy.Record)]
 }
 
 func setupDataplane(cfg agentcfg.Config, log *slog.Logger, vpp *vppconn.Manager, checks *health.Registry, reg prometheus.Registerer, bus *events.Bus, idsRestarted, zeekTAPCreated func(), logins *radius.Table, directory *ldapdir.Directory, sessions *pppoe.Watcher, pppoeSrv *pppoeServerLink) *dataplaneLink {
@@ -2399,7 +2405,7 @@ func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger, ids idsHooks, pppo
 	}
 	ovpnKeys := func(o *appconfig.OpenVPNServer) (*render.OpenVPNKeys, error) { return openvpn.Keys(sec, o) }
 	opts := render.Options{
-		Engines: applianceEngines(cfg, ids, pppoeSrv.engine(), ovpnKeys),
+		Engines: applianceEngines(cfg, ids, pppoeSrv.engine(), ovpnKeys, func() (string, string, error) { return tlsInspectionCA(sec) }),
 		Root:    cfg.Renderers.Root,
 		Runner:  render.ExecRunner{},
 		Secret:  sec.Resolve,
@@ -2422,7 +2428,7 @@ func newRenderPipeline(cfg agentcfg.Config, log *slog.Logger, ids idsHooks, pppo
 
 // applianceEngines is the render engines in apply order. The agent renders with them, and
 // privd builds its allow list from their declarations (ADR-0158), so both use this one list.
-func applianceEngines(cfg agentcfg.Config, ids idsHooks, pppoeServer render.PPPoEServer, ovpnKeys func(*appconfig.OpenVPNServer) (*render.OpenVPNKeys, error)) []render.Engine {
+func applianceEngines(cfg agentcfg.Config, ids idsHooks, pppoeServer render.PPPoEServer, ovpnKeys func(*appconfig.OpenVPNServer) (*render.OpenVPNKeys, error), tlsCA func() (string, string, error)) []render.Engine {
 	frr := render.FRR{}
 	apiPort, sshPorts := cfg.HostFilterPorts()
 	// Kea (_kea) and Unbound (unbound) keep their state in their packages' directories, which
@@ -2435,7 +2441,8 @@ func applianceEngines(cfg agentcfg.Config, ids idsHooks, pppoeServer render.PPPo
 		// First: a service that is added is reachable when it starts, one that is removed is
 		// closed before it stops (ADR-0068). Every engine serving the data-plane namespace is
 		// listed here; one that is not is unreachable.
-		render.DPFilter{Services: []render.Exposer{frr, kea, kea6, unbound, render.StrongSwan{}, render.Portal{}, ovpn, render.HASync{}}, IPFIXInterface: vpprender.ExportHostIf},
+		render.DPFilter{Services: []render.Exposer{frr, kea, kea6, unbound, render.StrongSwan{}, render.Portal{}, ovpn, render.HASync{}}, IPFIXInterface: vpprender.ExportHostIf,
+			TLSInterface: vpprender.TLSHostIf, TLSPort: vpprender.TLSProxyPort},
 		// The host's own services (ADR-0070).
 		render.MgmtFilter{Off: cfg.API.HostFilter == "off", APIPort: apiPort, SSHPorts: sshPorts},
 		frr,
@@ -2446,6 +2453,8 @@ func applianceEngines(cfg agentcfg.Config, ids idsHooks, pppoeServer render.PPPo
 		render.Timesyncd{},
 		// The captive portal of network access control (FW-15, ADR-0112).
 		render.Portal{},
+		// The TLS inspection proxy, on its TAP's address (DPI-10, ADR-0181).
+		render.TLSProxy{CA: tlsCA, Listen: netip.AddrPortFrom(vpprender.TLSHostAddr.Addr(), vpprender.TLSProxyPort).String()},
 		// Read-only SNMP in the host's namespace; IF-MIB comes from the agent (ADR-0080).
 		render.SNMPD{Product: "Gencore NGFW " + version.Version, EngineSeed: machineID()},
 		// pppd dials on the control tap the VPP renderer creates (ADR-0051).
@@ -2655,6 +2664,13 @@ func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Regist
 	}
 	// What the resolver blocked, from Unbound's RPZ log lines (ADR-0153).
 	sources = append(sources, dnsfilter.New(dnsfilter.Options{Logger: log.With("component", "dnsfilter"), Registerer: reg}))
+	// The TLS inspection proxy's records (DPI-10, ADR-0181 §6).
+	if dp != nil {
+		web := tlsproxy.NewWebLog(reg)
+		push := web.Push
+		dp.tlsSink.Store(&push)
+		sources = append(sources, web)
+	}
 	// The Zeek sensor's logs (IDS-10, ADR-0126): the collector reads nothing while Zeek is off.
 	sources = append(sources, zk.newCollector(reg, policy))
 	if cfg.Telemetry.EVESocket != "" {

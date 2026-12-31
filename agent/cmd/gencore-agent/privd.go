@@ -48,7 +48,7 @@ func runPrivd(args []string, _, stderr *os.File) int {
 		return exitConfig
 	}
 	// Declarations only: no hook, secret or key is needed to know what an engine owns.
-	engines := applianceEngines(cfg, idsHooks{}, render.PPPoEServer{}, nil)
+	engines := applianceEngines(cfg, idsHooks{}, render.PPPoEServer{}, nil, nil)
 	// Sockets only in the data-plane namespace (B2).
 	policy := privd.PolicyFor(engines).WithNetns(netnsPath(cfg))
 	sock := cfg.Renderers.PrivdSocket

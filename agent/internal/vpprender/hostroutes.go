@@ -83,13 +83,13 @@ func wanHostRoutes(st *State) ([]hostroute.Route, []hostroute.Rule) {
 	// OpenVPN's clients into VPP (ADR-0113 §3): tables and rules like the links'.
 	tr, trules := tunHostRoutes(st)
 	routes, rules = append(routes, tr...), append(rules, trules...)
-	// The TLS inspection proxy's replies to its clients (ADR-0181 §3): its sockets carry
-	// TLSReplyMark, routed back through its TAP into VPP. gc-tls is no linux-cp pair, so
-	// linux-cp does not mirror the route into VPP.
+	// The TLS inspection proxy's replies to its clients (ADR-0181 §3): from its address on the
+	// TAP (where the redirect delivers), routed back through the TAP into VPP. gc-tls is no
+	// linux-cp pair, so linux-cp does not mirror the route into VPP.
 	if st.TLS.Tap {
 		routes = append(routes, hostroute.Route{Table: TLSReplyTable, Prefix: netip.PrefixFrom(netip.IPv4Unspecified(), 0),
 			Gateway: TLSVPPAddr.Addr(), Dev: TLSHostIf, Metric: 1})
-		rules = append(rules, hostroute.Rule{Mark: TLSReplyMark, Table: TLSReplyTable})
+		rules = append(rules, hostroute.Rule{Src: TLSHostAddr.Addr(), Table: TLSReplyTable})
 	}
 	return routes, rules
 }

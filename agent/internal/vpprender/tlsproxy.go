@@ -21,10 +21,9 @@ const (
 	// connection (as for a route whose link is gone). The inspected clients' QUIC goes there.
 	TLSDropTable = uint32(appconfig.ReservedTableBase + 2)
 	tlsTapID     = 4085
-	// TLSReplyMark marks the proxy's client sockets (SO_MARK); TLSReplyTable is the kernel table
-	// of the dataplane netns that routes them back through the TAP (ADR-0181 §3).
-	TLSReplyMark  = 0x544c5301 // "TLS" 1
-	TLSReplyTable = 0x544c53   // "TLS"
+	// TLSReplyTable is the kernel table of the dataplane netns that routes the proxy's replies
+	// to its clients back through the TAP (ADR-0181 §3).
+	TLSReplyTable = 0x544c53 // "TLS"
 	// TLSProxyPort is the proxy's port in the dataplane netns; the redirect sends the inspected
 	// clients' HTTPS there.
 	TLSProxyPort = 8443

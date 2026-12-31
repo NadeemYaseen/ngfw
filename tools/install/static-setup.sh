@@ -182,7 +182,7 @@ UNIT
 disable snmpd
 
 # --- the agent's units ----------------------------------------------------------------------
-for u in gencore-agent.service gencore-capd.service gencore-geoip-update.service gencore-geoip-update.timer gencore-dp-filter.service gencore-mgmt-filter.service gencore-portal.service gencore-openvpn.service gencore-zeek.service gencore-privd.service; do
+for u in gencore-agent.service gencore-capd.service gencore-geoip-update.service gencore-geoip-update.timer gencore-dp-filter.service gencore-mgmt-filter.service gencore-portal.service gencore-tlsproxy.service gencore-openvpn.service gencore-zeek.service gencore-privd.service; do
   install -m 0644 "$src/units/$u" /etc/systemd/system/$u
 done
 # The captive portal (ADR-0112 §4) runs as a dynamic user in this group, which alone may reach
@@ -195,6 +195,10 @@ disable gencore-portal
 # with the agent. The user owns the agent's data in either mode (root reaches it too).
 getent passwd gencore-agent >/dev/null ||
   useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin gencore-agent
+# The TLS inspection proxy (ADR-0181) runs as a dynamic user in this group, which alone may reach
+# the agent's proxy socket; the agent starts it while security.tls_inspection is enabled.
+getent group gencore-tlsproxy >/dev/null || groupadd --system gencore-tlsproxy
+disable gencore-tlsproxy
 # OpenVPN (ADR-0113) runs from the agent's unit, not Debian's openvpn@/openvpn-server@ units,
 # which stay disabled; the agent starts it while vpn.openvpn is configured.
 disable gencore-openvpn
@@ -257,5 +261,6 @@ d /var/lib/gencore-agent/eve-alerts 0750 gencore-agent gencore-agent -
 # The captive portal's socket directory, which the agent's user creates its socket in.
 d /run/gencore 0755 root root -
 d /run/gencore/portal 0750 gencore-agent gencore-portal -
+d /run/gencore/tlsproxy 0750 gencore-agent gencore-tlsproxy -
 EOF
 systemd-tmpfiles --create /usr/lib/tmpfiles.d/gencore.conf

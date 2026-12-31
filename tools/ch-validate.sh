@@ -94,4 +94,10 @@ echo '{"ts":"2026-12-27 02:01:15.123","device_id":"dev-d","client":"::ffff:10.0.
   docker exec -i $name clickhouse-client -q "INSERT INTO gencore.dns_blocks FORMAT JSONEachRow"
 got=$(docker exec $name clickhouse-client -q "SELECT qname, list, action FROM gencore.dns_blocks WHERE device_id = 'dev-d' AND client = toIPv6('10.0.1.20') FORMAT TSV")
 [ "$got" = "$(printf 'x.bad.example\tkids\tnxdomain')" ] || { echo "dns_blocks: got '$got'"; exit 1; }
+# web_requests (021): a row as the agent writes it (tlsproxy.WebRow, JSONEachRow).
+docker exec -i $name clickhouse-client -n < central/migrations/clickhouse/021_web_requests.sql
+echo '{"ts":"2026-12-29 14:30:00.000","device_id":"dev-w","client":"::ffff:10.0.1.20","client_port":51000,"server":"::ffff:198.51.100.1","server_port":443,"sni":"test.example","action":"decrypt","reason":"","category":"","method":"GET","url":"https://test.example/inspected?q=1","status":200,"bytes":2048}' |
+  docker exec -i $name clickhouse-client -q "INSERT INTO gencore.web_requests FORMAT JSONEachRow"
+got=$(docker exec $name clickhouse-client -q "SELECT url, status, bytes FROM gencore.web_requests WHERE device_id = 'dev-w' AND client = toIPv6('10.0.1.20') FORMAT TSV")
+[ "$got" = "$(printf 'https://test.example/inspected?q=1\t200\t2048')" ] || { echo "web_requests: got '$got'"; exit 1; }
 echo "ClickHouse schema OK"

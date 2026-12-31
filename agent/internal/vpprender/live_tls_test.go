@@ -8,15 +8,12 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
 	"crypto/x509"
 	"encoding/pem"
 	"net/http"
-
-	"golang.org/x/sys/unix"
 
 	"github.com/gencore/ngfw/agent/internal/tlsproxy"
 	"github.com/gencore/ngfw/pkg/appconfig"
@@ -115,11 +112,11 @@ table ip gctls {
 	}
 }
 EOF
-		ip rule del fwmark 2 lookup 102 2>/dev/null; ip rule add fwmark 2 lookup 102
+		ip rule del from 169.254.45.2 lookup 102 2>/dev/null; ip rule add from 169.254.45.2 lookup 102
 		ip route replace default via 169.254.45.1 dev gc-tls table 102
 		ip route replace default via 100.64.1.2 dev eth2'`)
 	t.Cleanup(func() {
-		_ = exec.Command("docker", "exec", ctr, "sh", "-c", `ip netns exec dataplane sh -c 'nft delete table ip gctls; ip rule del fwmark 2 lookup 102; ip route flush table 102'
+		_ = exec.Command("docker", "exec", ctr, "sh", "-c", `ip netns exec dataplane sh -c 'nft delete table ip gctls; ip rule del from 169.254.45.2 lookup 102; ip route flush table 102'
 			ip netns exec dataplane ip route del default via 100.64.1.2; pkill -x openssl`).Run()
 	})
 	if out, err := exec.Command("docker", "exec", "-d", ctr, "ip", "netns", "exec", "h2", "openssl", "s_server", "-quiet",
@@ -147,17 +144,8 @@ EOF
 		Log: func(r tlsproxy.Record) { mu.Lock(); recs = append(recs, r); mu.Unlock() }}
 	var l net.Listener
 	if err := inNetns(ns, func() error {
-		lc := net.ListenConfig{Control: func(_, _ string, rc syscall.RawConn) error {
-			var se error
-			if err := rc.Control(func(fd uintptr) {
-				se = unix.SetsockoptInt(int(fd), unix.SOL_SOCKET, unix.SO_MARK, 2)
-			}); err != nil {
-				return err
-			}
-			return se
-		}}
 		var err error
-		l, err = lc.Listen(ctx, "tcp4", "0.0.0.0:8443")
+		l, err = net.Listen("tcp4", "169.254.45.2:8443")
 		return err
 	}); err != nil {
 		t.Fatal(err)

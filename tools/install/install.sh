@@ -725,7 +725,7 @@ dropin=/etc/systemd/system/gencore-agent.service.d/20-privsep.conf
 if [ "$AGENT_PRIVSEP" = on ]; then
   install -D -m 0644 "$here/units/gencore-agent-privsep.conf" "$dropin"
   groups=
-  for g in vpp gencore-portal systemd-journal adm tss; do getent group "$g" >/dev/null && groups="$groups $g"; done
+  for g in vpp gencore-portal gencore-tlsproxy systemd-journal adm tss; do getent group "$g" >/dev/null && groups="$groups $g"; done
   printf 'SupplementaryGroups=%s\n' "${groups# }" >> "$dropin"
 else
   rm -f "$dropin"

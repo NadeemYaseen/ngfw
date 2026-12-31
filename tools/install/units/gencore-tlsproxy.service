@@ -1,0 +1,55 @@
+[Unit]
+Description=Gencore TLS inspection proxy (ADR-0181)
+After=vpp.service gencore-agent.service
+# The agent starts it while security.tls_inspection is enabled; it waits for its address on the
+# TAP to appear (VPP restarting) rather than giving up.
+StartLimitIntervalSec=0
+
+[Service]
+# /etc/gencore is 0750 root: systemd hands the files over as credentials, which the dynamic
+# user can read. The CA key is the inspection CA's (ADR-0181 §4).
+LoadCredential=tlsproxy.json:/etc/gencore/tlsproxy/tlsproxy.json
+LoadCredential=ca.pem:/etc/gencore/tlsproxy/ca.pem
+LoadCredential=ca.key:/etc/gencore/tlsproxy/ca.key
+ExecStart=/usr/local/bin/gencore-agent tlsproxy -config ${CREDENTIALS_DIRECTORY}/tlsproxy.json -ca-cert ${CREDENTIALS_DIRECTORY}/ca.pem -ca-key ${CREDENTIALS_DIRECTORY}/ca.key
+Restart=always
+RestartSec=2
+NetworkNamespacePath=/run/netns/dataplane
+# Each connection holds two TLS sessions and two buffers; the proxy refuses past its limit.
+MemoryMax=512M
+LimitNOFILE=65536
+# Sandbox (ADR-0069, ADR-0181 §5): the proxy parses TLS and HTTP from clients and servers alike.
+# It holds the inspection CA's key and nothing else: names' categories and its records go to
+# the agent over /run/gencore/tlsproxy (group gencore-tlsproxy). It needs no capability: its
+# port is above 1024 and its replies are routed by its address, not a mark.
+DynamicUser=yes
+# Not the unit's name: the static group gencore-tlsproxy (the agent socket's) would make systemd
+# refuse the dynamic user (status 217/USER).
+User=gencore-tlsproxyd
+SupplementaryGroups=gencore-tlsproxy
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+UMask=0077
