@@ -51,8 +51,9 @@ Update at the end of every working session. Newest entry first.
   `inet gctls`, both inert here. Both were removed, and the host routes were unchanged. Edit
   scripts now go into files first.
 - **CI for f0e378e:** dataplane, engines, ci and live all succeeded (the gdpi tier-0 change is
-  now CI-built). `dataplane/out` still holds the local build; the CI plugin artifact of run
-  52937974371 is to be downloaded by the owner.
+  now CI-built). `dataplane/out` now holds that CI build (run 52937974371, downloaded by the
+  owner); the local build moved to `/root/work/.dataplane-out-local-20261229`. TestLiveTLSSteer
+  (v1, v2; IPv4 and IPv6) passes on the dev VPP with the CI plugins.
 - **Throughput measured, and a defect fixed** (ADR-0181 second addendum, b385875):
   - first run on the lab VM (2 vCPU): decrypted and bypassed HTTPS under 30 Mbit/s against
     5.3 Gbit/s without inspection. The proxy's connections to servers were the host's, and
@@ -73,8 +74,6 @@ Update at the end of every working session. Newest entry first.
 - **Seen, not investigated:** the analytics' client list holds 198.51.100.11, the lab's
   "Internet" server, also from the run without inspection.
 - **Next:**
-  - the owner downloads the CI plugins (`gh run download 52937974371 -n gencore-plugin-debs`);
-    then `dataplane/out` goes back to CI-built plugins;
   - DPI-10 follow-up: the decrypted requests to the IDS/IPS (needs an ADR: the proxy has no
     capabilities, and Suricata captures a mirror TAP or VPP's memif).
 
