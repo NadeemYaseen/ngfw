@@ -86,6 +86,38 @@ type Tunnel struct {
 	Address netip.Prefix
 	MTU     int
 	Peer    string
+	// Kind is the device: "" a TUN (OpenVPN), "vxlan" or "dummy" (TLS inspection's copy for
+	// Suricata, ADR-0182). VXLAN takes VNI, Local and Port; both take MAC. They have no address,
+	// IPv6 or forwarding.
+	Kind  string     `json:",omitempty"`
+	VNI   uint32     `json:",omitempty"`
+	Local netip.Addr `json:",omitzero"`
+	Port  uint16     `json:",omitempty"`
+	MAC   string     `json:",omitempty"`
+}
+
+// TLS inspection's decrypted copy (ADR-0182): the proxy sends VXLAN to TLSCopyLocal:TLSCopyPort,
+// TLSCopyIf decapsulates it for Suricata, and Suricata's IPS echo goes to TLSSinkIf. The copy's
+// frames are addressed to another MAC than TLSCopyMAC, so the kernel drops them after the
+// capture point.
+const (
+	TLSCopyIf   = "gc-tlscopy"
+	TLSSinkIf   = "gc-tlssink"
+	TLSCopyVNI  = 4085
+	TLSCopyPort = 4789
+	TLSCopyMAC  = "02:67:63:74:6c:73"
+	TLSCopyMTU  = 9000
+)
+
+// TLSCopyLocal is the VXLAN endpoint's address.
+var TLSCopyLocal = netip.MustParseAddr("127.0.0.1")
+
+// TLSCopyTunnels are the copy's two devices.
+func TLSCopyTunnels() []Tunnel {
+	return []Tunnel{
+		{Name: TLSCopyIf, Kind: "vxlan", VNI: TLSCopyVNI, Local: TLSCopyLocal, Port: TLSCopyPort, MAC: TLSCopyMAC, MTU: TLSCopyMTU},
+		{Name: TLSSinkIf, Kind: "dummy", MTU: TLSCopyMTU},
+	}
 }
 
 // TunnelAlias marks the tunnels the agent created (the interface alias).

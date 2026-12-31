@@ -36,6 +36,10 @@ type Event struct {
 	Email            *Email          `json:"email"`
 	FileInfo         *FileInfo       `json:"fileinfo"`
 	Metadata         json.RawMessage `json:"metadata"`
+	// InIface is the capture interface; TLSCopyIf for TLS inspection's decrypted copy.
+	InIface string `json:"in_iface"`
+	// Decrypted is set by the consumer on an event of the decrypted copy (ADR-0182).
+	Decrypted bool `json:"-"`
 }
 
 // FileInfo is eve.fileinfo, one file Suricata tracked (field names as Suricata 8.0.8 writes them,
@@ -429,8 +433,8 @@ func flattenMetadata(m map[string][]string) map[string]string {
 func alertRow(ev *Event, raw []byte, device string, now time.Time) AlertRow {
 	a := ev.Alert
 	action := "allowed"
-	if a.Action == "blocked" {
-		action = "blocked"
+	if a.Action == "blocked" && !ev.Decrypted {
+		action = "blocked" // a drop rule on the decrypted copy dropped only the copy (ADR-0182)
 	}
 	r := AlertRow{
 		TS: ts(ev.Timestamp, now), DeviceID: device, FlowID: ev.FlowID,
@@ -442,6 +446,9 @@ func alertRow(ev *Event, raw []byte, device string, now time.Time) AlertRow {
 	}
 	if r.Ruleset == "" {
 		r.Ruleset = rulesetFromMetadata(a.Metadata)
+	}
+	if ev.Decrypted && len(r.Metadata) < maxMetaPairs {
+		r.Metadata["gencore_source"] = "tls-inspection"
 	}
 	return r
 }

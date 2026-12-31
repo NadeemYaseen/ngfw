@@ -20,6 +20,9 @@ type TLSProxy struct {
 	// Listen is the proxy's address on its TAP (vpprender.TLSHostAddr, TLSProxyPort); Listen6
 	// its IPv6 one (vpprender.TLSHostAddr6, ADR-0181 addendum 2026-12-31; "": IPv4 only).
 	Listen, Listen6 string
+	// IDSCopy reports whether Suricata's capture takes the decrypted copy (Suricata.TakesTLSCopy;
+	// nil: no copy, ADR-0182).
+	IDSCopy func() bool
 }
 
 // TLS inspection proxy files and paths.
@@ -41,6 +44,10 @@ type TLSProxyConfig struct {
 	BypassCategories []string `json:"bypass_categories,omitempty"`
 	// LogURLs records each decrypted request's full URL; otherwise only the host.
 	LogURLs bool `json:"log_urls"`
+	// IDSCopy is where the decrypted copy goes (TLSCopyAddr), for clients in IDSSources
+	// (TLSCopySources; ADR-0182). Empty: no copy.
+	IDSCopy    string   `json:"ids_copy,omitempty"`
+	IDSSources []string `json:"ids_sources,omitempty"`
 }
 
 func (TLSProxy) Name() string    { return "tlsproxy" }
@@ -76,6 +83,11 @@ func (e TLSProxy) Render(c *Context) (*Output, error) {
 	}
 	slices.Sort(pc.BypassDomains)
 	pc.BypassDomains = slices.Compact(pc.BypassDomains)
+	if e.IDSCopy != nil && e.IDSCopy() {
+		if pc.IDSSources = TLSCopySources(c); len(pc.IDSSources) > 0 {
+			pc.IDSCopy = TLSCopyAddr
+		}
+	}
 	b, err := json.MarshalIndent(pc, "", "  ")
 	if err != nil {
 		return nil, err

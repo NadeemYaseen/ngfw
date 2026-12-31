@@ -130,6 +130,9 @@ type alert struct {
 	signature  string
 	sid        uint32
 	receivedAt time.Time
+	// dropped: a drop rule matched TLS inspection's decrypted copy (ADR-0182 §4). The copy was
+	// inspected after the fact, so the real flow is ended whatever the block policy says.
+	dropped bool
 }
 
 type flowKey struct {
@@ -248,7 +251,7 @@ func parse(ev *eve.Event) (alert, bool) {
 		return alert{}, false
 	}
 	a := alert{src: src, dst: dst, protoName: ev.Proto, severity: ev.Alert.Severity, category: ev.Alert.Category,
-		signature: ev.Alert.Signature, sid: ev.Alert.SignatureID}
+		signature: ev.Alert.Signature, sid: ev.Alert.SignatureID, dropped: ev.Decrypted && ev.Alert.Action == "blocked"}
 	switch strings.ToUpper(ev.Proto) {
 	case "TCP":
 		a.proto, a.sport, a.dport = 6, ev.SrcPort, ev.DestPort
@@ -361,7 +364,11 @@ func (b *Blocker) wait(ctx context.Context) error {
 
 func (b *Blocker) handle(ctx context.Context, a alert) {
 	p := b.policy()
-	mask := Mask(p.profiles, a.severity, a.category)
+	policyMask := Mask(p.profiles, a.severity, a.category)
+	mask := policyMask
+	if a.dropped {
+		mask = ^uint64(0) // whichever profile the flow has
+	}
 	if mask == 0 {
 		return
 	}
@@ -416,6 +423,10 @@ func (b *Blocker) handle(ctx context.Context, a alert) {
 	b.mFlows.Inc()
 	b.log.Info("flow blocked by alert", "proto", f.Proto, "src", f.Src, "dst", f.Dst, "profile", f.Profile, "sid", a.sid, "signature", a.signature)
 	b.record("ids.block_flow", f.Src+" → "+f.Dst, f)
+	if policyMask&(1<<uint(prof)) == 0 {
+		b.gc(now)
+		return // a drop on the decrypted copy: the flow only; addresses follow the block policy
+	}
 
 	var targets []netip.Addr
 	switch profile.Block.Address {

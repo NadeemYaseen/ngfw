@@ -77,7 +77,7 @@ func syncTunnels(want []Tunnel) error {
 		return err
 	}
 	for _, l := range links {
-		if staleTunnel(l.Attrs(), want) {
+		if staleTunnel(l, want) {
 			if err := netlink.LinkDel(l); err != nil {
 				errs = append(errs, fmt.Errorf("tunnel %s: delete: %w", l.Attrs().Name, err))
 			}
@@ -96,16 +96,22 @@ func syncTunnels(want []Tunnel) error {
 // attached) is left for a later resync: the renderers stop OpenVPN after the data plane is
 // reconciled, and a tun deleted under it leaves OpenVPN spinning on a dead descriptor, deaf
 // to SIGTERM, so the stop and the commit time out (lab, 2026-12-24).
-func staleTunnel(a *netlink.LinkAttrs, want []Tunnel) bool {
+// The VXLAN and dummy devices of the TLS copy (ADR-0182) are held by no process: they go when
+// no longer wanted.
+func staleTunnel(l netlink.Link, want []Tunnel) bool {
+	a := l.Attrs()
 	if a.Alias != TunnelAlias || slices.ContainsFunc(want, func(t Tunnel) bool { return t.Name == a.Name }) {
 		return false
 	}
-	return a.RawFlags&unix.IFF_LOWER_UP == 0
+	return l.Type() != "tuntap" || a.RawFlags&unix.IFF_LOWER_UP == 0
 }
 
 func syncTunnel(t Tunnel) error {
 	if !reDev.MatchString(t.Name) || (t.Peer != "" && !reDev.MatchString(t.Peer)) {
 		return errors.New("invalid device name")
+	}
+	if t.Kind != "" {
+		return syncCopyDevice(t)
 	}
 	l, err := netlink.LinkByName(t.Name)
 	if err != nil {
@@ -170,6 +176,88 @@ func syncTunnel(t Tunnel) error {
 				return err
 			}
 		}
+	}
+	return nil
+}
+
+// syncCopyDevice keeps a VXLAN or dummy device of the TLS copy: made as wanted (a device of
+// that name that differs is replaced), no IPv6, no forwarding, up.
+func syncCopyDevice(t Tunnel) error {
+	mac, err := net.ParseMAC(t.MAC)
+	if t.MAC != "" && err != nil {
+		return fmt.Errorf("MAC %q: %w", t.MAC, err)
+	}
+	attrs := netlink.LinkAttrs{Name: t.Name, MTU: t.MTU, HardwareAddr: mac}
+	var want netlink.Link
+	switch t.Kind {
+	case "vxlan":
+		if !t.Local.IsValid() || t.VNI == 0 || t.Port == 0 {
+			return errors.New("vxlan: VNI, local address and port are required")
+		}
+		want = &netlink.Vxlan{LinkAttrs: attrs, VxlanId: int(t.VNI), SrcAddr: t.Local.AsSlice(), Port: int(t.Port), Learning: false}
+	case "dummy":
+		want = &netlink.Dummy{LinkAttrs: attrs}
+	default:
+		return fmt.Errorf("unknown device kind %q", t.Kind)
+	}
+	l, err := netlink.LinkByName(t.Name)
+	if err == nil && !copyDeviceMatches(l, t) {
+		if l.Attrs().Alias != TunnelAlias {
+			return errors.New("a device of that name exists and is not the agent's")
+		}
+		if err := netlink.LinkDel(l); err != nil {
+			return err
+		}
+		err = errors.New("replaced")
+	}
+	if err != nil {
+		if err := netlink.LinkAdd(want); err != nil {
+			return err
+		}
+		if l, err = netlink.LinkByName(t.Name); err != nil {
+			return err
+		}
+	}
+	if l.Attrs().Alias != TunnelAlias {
+		if err := netlink.LinkSetAlias(l, TunnelAlias); err != nil {
+			return err
+		}
+	}
+	// Before it is up: no router solicitations, no addresses of its own.
+	if err := setConf6(t.Name, "disable_ipv6", "1"); err != nil {
+		return err
+	}
+	if err := setConf(t.Name, "forwarding", "0"); err != nil {
+		return err
+	}
+	if l.Attrs().Flags&net.FlagUp == 0 {
+		return netlink.LinkSetUp(l)
+	}
+	return nil
+}
+
+func copyDeviceMatches(l netlink.Link, t Tunnel) bool {
+	a := l.Attrs()
+	if a.MTU != t.MTU || (t.MAC != "" && !strings.EqualFold(a.HardwareAddr.String(), t.MAC)) {
+		return false
+	}
+	switch v := l.(type) {
+	case *netlink.Vxlan:
+		local, _ := netip.AddrFromSlice(v.SrcAddr)
+		return t.Kind == "vxlan" && v.VxlanId == int(t.VNI) && v.Port == int(t.Port) && local.Unmap() == t.Local && !v.Learning
+	case *netlink.Dummy:
+		return t.Kind == "dummy"
+	}
+	return false
+}
+
+func setConf6(dev, key, value string) error {
+	p := "/proc/sys/net/ipv6/conf/" + dev + "/" + key
+	if b, err := os.ReadFile(p); err == nil && strings.TrimSpace(string(b)) == value {
+		return nil
+	}
+	if err := os.WriteFile(p, []byte(value), 0o644); err != nil {
+		return fmt.Errorf("device %s: ipv6 %s: %w", dev, key, err)
 	}
 	return nil
 }

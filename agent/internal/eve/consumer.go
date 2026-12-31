@@ -47,6 +47,9 @@ type Options struct {
 	EventPolicy telemetry.Policy
 	// OnAlert is called for every alert record (SIEM forwarding); it must not block.
 	OnAlert func(*Event)
+	// LogURLs reports whether TLS inspection records full URLs (security.tls_inspection.log_urls):
+	// otherwise the decrypted copy's records keep only host names (ADR-0182 §4). nil: never.
+	LogURLs func() bool
 	// AlertDir is Suricata's EVE spool (ADR-0036): rotated files the consumer reads from a cursor
 	// kept in CursorFile (default AlertDir/.cursor), so records written while the agent is down
 	// are not lost. Empty: EVE comes over the socket only.
@@ -284,6 +287,13 @@ func (c *Consumer) handle(line []byte, tb *tables, device string) {
 	if err := json.Unmarshal(line, &ev); err != nil {
 		c.mErrors.WithLabelValues("parse").Inc()
 		return
+	}
+	if ev.InIface == TLSCopyIf {
+		var keep bool
+		if line, keep = fromTLSCopy(&ev, line, c.opts.LogURLs != nil && c.opts.LogURLs()); !keep {
+			c.mLines.WithLabelValues("other").Inc()
+			return
+		}
 	}
 	now := c.opts.Now()
 	push := func(t *telemetry.Table, row any) {

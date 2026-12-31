@@ -91,6 +91,8 @@ type Proxy struct {
 	Destination func(net.Conn) netip.AddrPort
 	// MaxConns bounds concurrent client connections (0: 10000).
 	MaxConns int
+	// Copy sends a copy of each decrypted exchange to the IDS/IPS (nil: none; ADR-0182).
+	Copy *Copier
 	// PinnedFor is how long a client's pinned site is passed through after it refused the
 	// proxy's certificate (0: an hour).
 	PinnedFor time.Duration
@@ -405,8 +407,10 @@ func (p *Proxy) decrypt(ctx context.Context, conn net.Conn, client, server netip
 		default:
 		}
 	}()
+	cs := p.Copy.Stream(client, server)
+	defer cs.Close()
 	srv := &http.Server{
-		Handler:           p.handler(client, server, h, tr),
+		Handler:           p.handler(client, server, h, tr, cs),
 		ReadHeaderTimeout: 30 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		MaxHeaderBytes:    64 << 10,
@@ -420,8 +424,9 @@ func (p *Proxy) decrypt(ctx context.Context, conn net.Conn, client, server netip
 	serveOne(srv, tc)
 }
 
-// handler checks each request against the policy, forwards it and logs it.
-func (p *Proxy) handler(client, server netip.AddrPort, h *Hello, tr http.RoundTripper) http.Handler {
+// handler checks each request against the policy, forwards it and logs it, and copies what it
+// forwarded to cs (nil: no copy).
+func (p *Proxy) handler(client, server netip.AddrPort, h *Hello, tr http.RoundTripper, cs *CopyStream) http.Handler {
 	rp := &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.Out.URL.Scheme = "https"
@@ -446,6 +451,10 @@ func (p *Proxy) handler(client, server netip.AddrPort, h *Hello, tr http.RoundTr
 			return
 		}
 		cw := &countWriter{ResponseWriter: w}
+		if cs != nil {
+			cw.copy = newExchangeCopy(cs, r)
+			defer cw.copy.emit()
+		}
 		rp.ServeHTTP(cw, r)
 		rec.Status, rec.Bytes = cw.status, cw.n
 		if rec.Status == 0 {
@@ -500,12 +509,14 @@ type countWriter struct {
 	http.ResponseWriter
 	status int
 	n      int64
+	copy   *exchangeCopy // nil: not copied
 }
 
 func (c *countWriter) WriteHeader(s int) {
 	if c.status == 0 {
 		c.status = s
 	}
+	c.copy.header(s, c.Header())
 	c.ResponseWriter.WriteHeader(s)
 }
 
@@ -513,8 +524,10 @@ func (c *countWriter) Write(b []byte) (int, error) {
 	if c.status == 0 {
 		c.status = http.StatusOK
 	}
+	c.copy.header(http.StatusOK, c.Header())
 	n, err := c.ResponseWriter.Write(b)
 	c.n += int64(n)
+	c.copy.body(b[:n])
 	return n, err
 }
 

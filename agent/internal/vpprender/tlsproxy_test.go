@@ -30,6 +30,11 @@ func TestTLSSteer(t *testing.T) {
 		if !st.TLS.Tap {
 			t.Fatalf("multi=%v: no TAP", multi)
 		}
+		// The decrypted copy's kernel devices come with the TAP (ADR-0182).
+		if tun := tunnels(st); !slices.ContainsFunc(tun, func(x hostroute.Tunnel) bool { return x.Name == hostroute.TLSCopyIf && x.Kind == "vxlan" }) ||
+			!slices.ContainsFunc(tun, func(x hostroute.Tunnel) bool { return x.Name == hostroute.TLSSinkIf && x.Kind == "dummy" }) {
+			t.Fatalf("multi=%v: copy devices %+v", multi, tun)
+		}
 		if l, ok := st.WAN.Links[TLSTable]; !ok || l.Tier != 0 || l.Interface != "" || !l.Up {
 			t.Fatalf("multi=%v: proxy link %+v (%v)", multi, l, st.WAN.Links)
 		}
@@ -101,8 +106,8 @@ func TestTLSSteer(t *testing.T) {
 		cfg.Security.TLSInspection.Enabled = false
 		wanApply(t, fake, cfg)
 		st, _ = fake.Dump(t.Context())
-		if _, ok := st.WAN.Links[TLSTable]; ok || st.TLS.Tap || st.Tables[TLSTable] != "" {
-			t.Fatalf("multi=%v: left after disabling: tap %v links %v", multi, st.TLS.Tap, st.WAN.Links)
+		if _, ok := st.WAN.Links[TLSTable]; ok || st.TLS.Tap || st.Tables[TLSTable] != "" || len(tunnels(st)) != 0 {
+			t.Fatalf("multi=%v: left after disabling: tap %v links %v tunnels %v", multi, st.TLS.Tap, st.WAN.Links, tunnels(st))
 		}
 		for k := range st.Routes {
 			if k.Table == TLSTable {

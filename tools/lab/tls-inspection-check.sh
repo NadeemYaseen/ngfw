@@ -16,7 +16,8 @@
 #     the page; the certificate it sees is issued by the inspection CA;
 #   - tls-bypass.lab is passed through: the client sees the server's own certificate;
 #   - QUIC (UDP 443) from the client is dropped, UDP to another port passes;
-#   - GET /api/v1/analytics/web/inspected lists the full URL with status 200, and the bypass.
+#   - GET /api/v1/analytics/web/inspected lists the full URL with status 200, and the bypass;
+#   - with Suricata running, the decrypted copy reaches it (ADR-0182, see that section).
 # TLS_PERF=1 then measures throughput (see the end of the script).
 # Everything is restored at the end (not with TLS_CHECK_KEEP=1, to look around).
 # shellcheck disable=SC2029,SC2154 # commands for the VMs are built here; lab.env and api.sh set the variables
@@ -69,6 +70,11 @@ cleanup() {
   echo "== restoring"
   if commit "$work/base.json" "DPI-10 lab check: original configuration"; then echo "  original configuration committed"; else echo "  RESTORE FAILED: $work/base.json"; fi
   rsh appliance "sudo rm -f /usr/local/share/ca-certificates/gencore-lab-tls.crt && sudo update-ca-certificates >/dev/null 2>&1" || true
+  if [ -n "${restore_rules:-}" ]; then
+    rsh appliance "sudo cp -a /tmp/local.rules.tlscheck /var/lib/gencore/suricata/rules/local.rules && sudo rm -f /tmp/local.rules.tlscheck && sudo systemctl reload gencore-suricata" ||
+      echo "  RESTORE FAILED: local.rules (copy in /tmp/local.rules.tlscheck on the appliance)"
+  fi
+  rsh client "rm -f /tmp/two.py" || true
   rsh client "sudo ip route del $SITE/32 2>/dev/null; sudo ip route del 198.51.100.11/32 2>/dev/null; rm -f /tmp/tlsload" || true
   # [t]: the pattern must not match this command's own shell, or pkill ends it here.
   rsh server "sudo pkill -f '[t]ls-lab-serve.py'; sudo pkill -x tlsload; sudo ip addr del $SITE/32 dev lo 2>/dev/null
@@ -168,6 +174,69 @@ sys.exit(0 if req and byp and blk else 1)' "$work/log.json"; then seen=1; break;
   sleep 5
 done
 if [ -n "$seen" ]; then ok "the log has the request's full URL, the bypass and the refusal"; else bad "log: $(head -c 600 "$work/log.json")"; fi
+
+# ADR-0182: the decrypted copy reaches Suricata. Two lab rules in local.rules (restored at the
+# end): an alert on a decrypted URL, which must reach the analytics with the real server port,
+# and a drop, which must end the real connection (alert-driven blocking, gdpi): a second request
+# on the same client connection then gets no answer, while one after the alert-only match does.
+if [ "$(rsh appliance "systemctl is-active gencore-suricata")" = active ]; then
+  echo "== the IDS/IPS sees the decrypted traffic"
+  if rsh appliance "sudo grep -q '\"ids_copy\"' /etc/gencore/tlsproxy/tlsproxy.json && sudo grep -q 'interface: gc-tlscopy' /etc/gencore/suricata/suricata.yaml && ip -n dataplane link show gc-tlscopy >/dev/null"; then
+    ok "the copy is configured: proxy, Suricata's capture and gc-tlscopy"
+  else
+    bad "copy not configured: $(rsh appliance "sudo grep -o '\"ids_[a-z]*\": *[^,]*' /etc/gencore/tlsproxy/tlsproxy.json; sudo grep 'interface:' /etc/gencore/suricata/suricata.yaml; ip -n dataplane -br link show gc-tlscopy" 2>&1 | tr '\n' ' ')"
+  fi
+  lr=/var/lib/gencore/suricata/rules/local.rules
+  restore_rules=1
+  rsh appliance "sudo cp -a $lr /tmp/local.rules.tlscheck && printf '%s\n' \
+    'alert http any any -> any any (msg:\"gencore lab decrypted copy alert\"; flow:to_server,established; http.uri; content:\"/gencore-ids-copy-alert\"; sid:9018291; rev:1;)' \
+    'drop http any any -> any any (msg:\"gencore lab decrypted copy drop\"; flow:to_server,established; http.uri; content:\"/gencore-ids-copy-drop\"; sid:9018292; rev:1;)' \
+    | sudo tee -a $lr >/dev/null && sudo systemctl reload gencore-suricata" || bad "add the lab rules"
+  # A reload of the full ruleset takes a while; Suricata logs when it is done.
+  for _ in $(seq 1 60); do
+    rsh appliance "sudo tail -n 50 /var/log/gencore-suricata/suricata.log | grep -q 'rule reload complete'" && break
+    sleep 2
+  done
+  cat >"$work/two.py" <<'EOF'
+# Two requests on one TLS connection, the second after a pause: "second: <status line>" or
+# "second: none (<error>)".
+import socket, ssl, sys, time
+site, ca, first, second = sys.argv[1:5]
+ctx = ssl.create_default_context(cafile=ca)
+s = ctx.wrap_socket(socket.create_connection((site, 443), timeout=8), server_hostname="tls-test.lab")
+def get(path):
+    s.sendall(("GET %s HTTP/1.1\r\nHost: tls-test.lab\r\n\r\n" % path).encode())
+    b = s.recv(4096)
+    if not b:
+        raise EOFError("closed")
+    return b.split(b"\r\n")[0].decode()
+print("first:", get(first))
+time.sleep(10)
+try:
+    print("second:", get(second))
+except Exception as e:
+    print("second: none (%s)" % type(e).__name__)
+EOF
+  rcp client "$work/two.py" /tmp/two.py
+  r=$(rsh client "python3 -I /tmp/two.py $SITE /tmp/insp.pem /gencore-ids-copy-alert?x=1 /after-the-alert")
+  if grep -q "first: HTTP/1.1 200" <<<"$r" && grep -q "second: HTTP/1.1 200" <<<"$r"; then ok "an alert-only match leaves the connection working ($(tr '\n' ' ' <<<"$r"))"
+  else bad "alert-only connection: $r"; fi
+  r=$(rsh client "python3 -I /tmp/two.py $SITE /tmp/insp.pem /gencore-ids-copy-drop /after-the-drop")
+  if grep -q "first: HTTP/1.1 200" <<<"$r" && grep -q "second: none" <<<"$r"; then ok "a drop rule on the decrypted copy ended the real connection ($(tr '\n' ' ' <<<"$r"))"
+  else bad "drop on the copy: $r; $(rsh appliance "sudo journalctl -u gencore-agent --since -2min --no-pager | grep -i 'blocked by alert' | tail -2")"; fi
+  seen=""
+  for _ in $(seq 1 20); do
+    api GET "/api/v1/analytics/alerts?window=1h&q=gencore%20lab%20decrypted" >"$work/alerts.json"
+    if python3 -I -c '
+import json,sys
+a=json.load(open(sys.argv[1])).get("alerts") or []
+want={9018291, 9018292}
+got={x.get("sid") for x in a if x.get("dst_port")==443 and x.get("action")=="allowed"}
+sys.exit(0 if want <= got else 1)' "$work/alerts.json"; then seen=1; break; fi
+    sleep 5
+  done
+  if [ -n "$seen" ]; then ok "both alerts are in the analytics, server port 443, action allowed"; else bad "alerts: $(head -c 700 "$work/alerts.json")"; fi
+fi
 
 [ "$fail" = 0 ] && echo "TLS INSPECTION CHECK PASSED" || echo "TLS INSPECTION CHECK FAILED"
 

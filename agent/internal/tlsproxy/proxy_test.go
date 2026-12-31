@@ -49,7 +49,7 @@ type harness struct {
 	hits     int
 }
 
-func newHarness(t *testing.T, h2 bool, trustUpstream bool) *harness {
+func newHarness(t *testing.T, h2 bool, trustUpstream bool, opts ...func(*Proxy)) *harness {
 	t.Helper()
 	ca, err := NewCA("test", time.Now())
 	if err != nil {
@@ -82,6 +82,9 @@ func newHarness(t *testing.T, h2 bool, trustUpstream bool) *harness {
 			hs.records = append(hs.records, r)
 			hs.mu.Unlock()
 		}}
+	for _, o := range opts {
+		o(hs.proxy)
+	}
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

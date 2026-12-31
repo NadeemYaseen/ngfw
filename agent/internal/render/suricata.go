@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/gencore/ngfw/agent/internal/ctlsock"
+	"github.com/gencore/ngfw/agent/internal/hostroute"
 	"io/fs"
 	"net/netip"
 	"os"
@@ -105,6 +106,87 @@ const (
 	IPSTxIf         = "gc-ips0"
 	IPSRxIf         = "gc-ips1"
 )
+
+// The decrypted copy of TLS inspection (ADR-0182): the proxy sends it as VXLAN to TLSCopyAddr,
+// gc-tlscopy decapsulates it in the data-plane namespace, and Suricata captures gc-tlscopy. With
+// gsteer, Suricata's af-packet is in IPS mode and will not mix modes: gc-tlscopy is an IPS
+// interface whose copy-iface is gc-tlssink, a dummy device. The VPP renderer keeps both with
+// the proxy's TAP (hostroute.TLSCopyTunnels).
+const (
+	TLSCopyIf = hostroute.TLSCopyIf
+	TLSSinkIf = hostroute.TLSSinkIf
+)
+
+// TLSCopyAddr is where the proxy sends the copy.
+var TLSCopyAddr = netip.AddrPortFrom(hostroute.TLSCopyLocal, hostroute.TLSCopyPort).String()
+
+// TakesTLSCopy reports whether Suricata's capture can take the decrypted copy: not with the
+// memif transport, whose DPDK runmode captures no kernel device (ADR-0182 §3).
+func (s Suricata) TakesTLSCopy() bool { return !s.Memif || s.Gsteer == nil || !s.Gsteer() }
+
+// TLSCopySources returns the networks whose decrypted traffic goes to Suricata: TLS inspection
+// is on, and an enabled allow rule with an IDS or IPS profile has the zone, or any zone, as a
+// source (ADR-0182 §3). nil: none.
+func TLSCopySources(c *Context) []string {
+	cfg := c.Config
+	if !TLSInspecting(cfg) || cfg.Policy == nil {
+		return nil
+	}
+	profiles := map[string]bool{}
+	for _, p := range cfg.Security.IPSProfiles {
+		if p.Mode == "ids" || p.Mode == "ips" {
+			profiles[p.Name] = true
+		}
+	}
+	zones := map[string]bool{}
+	for _, r := range cfg.Policy.Rules {
+		if r.Enabled && r.Action == policy.ActionAllow && profiles[r.IPSProfile] {
+			for _, z := range r.From {
+				zones[z] = true
+			}
+		}
+	}
+	if zones[policy.AnyZone] {
+		return []string{"0.0.0.0/0", "::/0"}
+	}
+	var nets []string
+	for _, z := range cfg.Policy.Zones {
+		if !zones[z.Name] {
+			continue
+		}
+		for _, n := range z.Interfaces {
+			for _, p := range c.Net.Addresses(n) {
+				nets = append(nets, p.Masked().String())
+			}
+		}
+	}
+	slices.Sort(nets)
+	return slices.Compact(nets)
+}
+
+// RestartNeeded implements RestartChecker: af-packet and DPDK open their interfaces at start, so
+// a changed interface list or capture method needs a restart; rules and the rest reload.
+func (s Suricata) RestartNeeded(path string, old, new []byte) bool {
+	switch filepath.Base(path) {
+	case "capture.env":
+		return true
+	case "suricata.yaml":
+		return !slices.Equal(captureLines(old), captureLines(new))
+	}
+	return false
+}
+
+// captureLines are the lines that name capture interfaces and DPDK devices.
+func captureLines(y []byte) []string {
+	var out []string
+	for l := range strings.SplitSeq(string(y), "\n") {
+		t := strings.TrimSpace(l)
+		if strings.HasPrefix(t, "- interface:") || strings.HasPrefix(t, "copy-iface:") || strings.HasPrefix(t, "vdev:") {
+			out = append(out, t)
+		}
+	}
+	return out
+}
 
 func (s Suricata) Owns() []Owned { return []Owned{{Path: s.dir() + "/"}} }
 
@@ -259,6 +341,7 @@ func (s Suricata) Render(c *Context) (*Output, error) {
 	w("        level: info")
 	w("        filename: suricata.log")
 	gsteer := s.Gsteer != nil && s.Gsteer()
+	tlsCopy := s.TakesTLSCopy() && len(TLSCopySources(c)) > 0
 	capture := "--af-packet"
 	if gsteer && s.Memif {
 		// memif (IDS-03): VPP is the server; DPDK's net_memif0/1 connect as clients, ids 0 and 1
@@ -315,6 +398,18 @@ func (s Suricata) Render(c *Context) (*Output, error) {
 			w("    copy-iface: %s", pair[1])
 			w("    checksum-checks: no")
 		}
+		if tlsCopy {
+			// The decrypted copy (ADR-0182): IPS like the pair, echoed into a dummy device.
+			for k, pair := range [][2]string{{TLSCopyIf, TLSSinkIf}, {TLSSinkIf, TLSCopyIf}} {
+				w("  - interface: %s", pair[0])
+				w("    threads: 1")
+				w("    cluster-id: %d", 95+k)
+				w("    cluster-type: cluster_flow")
+				w("    copy-mode: ips")
+				w("    copy-iface: %s", pair[1])
+				w("    checksum-checks: no")
+			}
+		}
 		w("stream:")
 		w("  inline: auto")
 		w("  midstream: true")
@@ -333,6 +428,14 @@ func (s Suricata) Render(c *Context) (*Output, error) {
 		w("    block-size: %d", MirrorBlockSize)
 		// The mirror carries VPP's view: checksums of locally offloaded packets are not filled in.
 		w("    checksum-checks: no")
+		if tlsCopy {
+			// The decrypted copy (ADR-0182).
+			w("  - interface: %s", TLSCopyIf)
+			w("    threads: 1")
+			w("    cluster-id: 96")
+			w("    cluster-type: cluster_flow")
+			w("    checksum-checks: no")
+		}
 	}
 	w("outputs:")
 	w("  - eve-log:")

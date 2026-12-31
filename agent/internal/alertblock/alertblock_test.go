@@ -364,3 +364,38 @@ func TestUserBlockFollowsLogins(t *testing.T) {
 		t.Fatalf("second unblock: %v", err)
 	}
 }
+
+// TestDecryptedDropEndsFlow (ADR-0182 §4): a drop rule that matched TLS inspection's decrypted
+// copy ends the real flow whatever the profile's block policy; addresses are blocked only when
+// the policy says so. An alert on the copy that is not a drop follows the policy as usual.
+func TestDecryptedDropEndsFlow(t *testing.T) {
+	h := newHarness(t, config(
+		appconfig.IPSProfile{Name: "prevent", Mode: "ips"},
+		appconfig.IPSProfile{Name: "guard", Mode: "ips", Block: appconfig.AlertBlock{OnSeverity: 1, Address: "source"}},
+	))
+	copyAlert := func(sport uint16, sev uint8, action string) *eve.Event {
+		e := ev(client, server, sport, 443, sev, "x")
+		e.Decrypted, e.Alert.Action = true, action
+		return e
+	}
+	h.vpp.flows[fk(client, server, 50001, 443)] = 0 // profile "prevent", no block policy
+	h.alert(copyAlert(50001, 3, "allowed"))
+	if s := h.b.Snapshot(); s.Stats.FlowsBlocked != 0 || h.vpp.calls != 0 {
+		t.Fatalf("an alert without a drop and no policy: %+v, calls %d", s.Stats, h.vpp.calls)
+	}
+	h.alert(copyAlert(50001, 3, "blocked"))
+	if s := h.b.Snapshot(); s.Stats.FlowsBlocked != 1 || len(s.Addresses) != 0 || !h.vpp.blocked[fk(client, server, 50001, 443)] {
+		t.Fatalf("drop on the copy: %+v", s)
+	}
+	h.vpp.flows[fk(client, server, 50002, 443)] = 1 // profile "guard": its policy blocks the source too
+	h.alert(copyAlert(50002, 1, "blocked"))
+	if s := h.b.Snapshot(); s.Stats.FlowsBlocked != 2 || len(s.Addresses) != 1 || s.Addresses[0].Addr != client {
+		t.Fatalf("drop on the copy with a block policy: %+v", s)
+	}
+	// An ordinary blocked alert (inline IPS already dropped it) is not forced.
+	h.vpp.flows[fk(client, server, 50003, 443)] = 0
+	h.alert(ev(client, server, 50003, 443, 3, "x"))
+	if s := h.b.Snapshot(); s.Stats.FlowsBlocked != 2 {
+		t.Fatalf("ordinary alert: %+v", s.Stats)
+	}
+}

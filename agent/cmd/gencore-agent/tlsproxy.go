@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/signal"
@@ -85,6 +86,19 @@ func runTLSProxy(args []string, _, stderr *os.File) int {
 		// IPv4 servers from the TAP's address when the agent says source NAT carries it: the
 		// connections are then VPP transit traffic, not the host's (ADR-0181 addendum 2026-12-31).
 		Source4: link.Source4,
+	}
+	// The decrypted copy for Suricata (ADR-0182), for the clients it inspects.
+	if pc.IDSCopy != "" {
+		cp := &tlsproxy.Copier{Addr: pc.IDSCopy, Logger: log}
+		for _, s := range pc.IDSSources {
+			if pf, err := netip.ParsePrefix(s); err == nil {
+				cp.Sources = append(cp.Sources, pf)
+			}
+		}
+		go cp.Run(ctx)
+		go cp.Report(ctx, 5*time.Minute)
+		p.Copy = cp
+		log.Info("decrypted copy for the IDS/IPS", "address", pc.IDSCopy, "sources", pc.IDSSources)
 	}
 	// The addresses are on the proxy's TAP, which the agent creates with VPP: wait for them.
 	// IPv6 is served beside IPv4 once its address exists (ADR-0181 addendum 2026-12-31); an

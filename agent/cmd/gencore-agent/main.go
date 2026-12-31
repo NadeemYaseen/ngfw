@@ -2438,6 +2438,8 @@ func applianceEngines(cfg agentcfg.Config, ids idsHooks, pppoeServer render.PPPo
 	kea6 := render.Kea6{HookDir: cfg.Renderers.KeaHookDir, Netns: cfg.Dataplane.Netns}
 	unbound := render.Unbound{RPZDir: unboundRPZDir}
 	ovpn := render.OpenVPN{Keys: ovpnKeys}
+	suricata := render.Suricata{EVESocket: cfg.Telemetry.EVESocket, AlertDir: alertSpoolDir(cfg), Gsteer: ids.gsteer, Recreated: ids.recreated, Restarted: ids.restarted,
+		Memif: cfg.Dataplane.IPS.Transport == "memif", WorkerCPUs: cfg.Dataplane.IPS.WorkerCPUs, ManagementCPU: cfg.Dataplane.IPS.ManagementCPU}
 	return []render.Engine{
 		// First: a service that is added is reachable when it starts, one that is removed is
 		// closed before it stops (ADR-0068). Every engine serving the data-plane namespace is
@@ -2456,7 +2458,9 @@ func applianceEngines(cfg agentcfg.Config, ids idsHooks, pppoeServer render.PPPo
 		render.Portal{},
 		// The TLS inspection proxy, on its TAP's address (DPI-10, ADR-0181).
 		render.TLSProxy{CA: tlsCA, Listen: netip.AddrPortFrom(vpprender.TLSHostAddr.Addr(), vpprender.TLSProxyPort).String(),
-			Listen6: netip.AddrPortFrom(vpprender.TLSHostAddr6.Addr(), vpprender.TLSProxyPort).String()},
+			Listen6: netip.AddrPortFrom(vpprender.TLSHostAddr6.Addr(), vpprender.TLSProxyPort).String(),
+			// The decrypted copy goes to Suricata where its capture takes it (ADR-0182).
+			IDSCopy: suricata.TakesTLSCopy},
 		// Read-only SNMP in the host's namespace; IF-MIB comes from the agent (ADR-0080).
 		render.SNMPD{Product: "Gencore NGFW " + version.Version, EngineSeed: machineID()},
 		// pppd dials on the control tap the VPP renderer creates (ADR-0051).
@@ -2468,8 +2472,7 @@ func applianceEngines(cfg agentcfg.Config, ids idsHooks, pppoeServer render.PPPo
 		render.StrongSwan{},
 		// OpenVPN in the namespace on the agent's tun; the agent decides logins (ADR-0113).
 		ovpn,
-		render.Suricata{EVESocket: cfg.Telemetry.EVESocket, AlertDir: alertSpoolDir(cfg), Gsteer: ids.gsteer, Recreated: ids.recreated, Restarted: ids.restarted,
-			Memif: cfg.Dataplane.IPS.Transport == "memif", WorkerCPUs: cfg.Dataplane.IPS.WorkerCPUs, ManagementCPU: cfg.Dataplane.IPS.ManagementCPU},
+		suricata,
 		// The optional Zeek sensor on its own VPP mirror (IDS-10, ADR-0126).
 		render.Zeek{Recreated: ids.zeekRecreated, Restarted: ids.zeekRestarted},
 	}
@@ -2678,6 +2681,8 @@ func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Regist
 	if cfg.Telemetry.EVESocket != "" {
 		sources = append(sources, eve.New(eve.Options{Socket: cfg.Telemetry.EVESocket, Logger: log, Registerer: reg, AlertPolicy: alerts, EventPolicy: alerts,
 			AlertDir: alertSpoolDir(cfg),
+			// TLS inspection's choice applies to its decrypted copy's records too (ADR-0182).
+			LogURLs: func() bool { c, _ := store.Running(); return c != nil && c.Security.TLSInspection.LogURLs },
 			OnAlert: func(ev *eve.Event) {
 				a := ev.Alert
 				idsAlert(int(a.Severity), a.Signature, ev.SrcIP, ev.DestIP)

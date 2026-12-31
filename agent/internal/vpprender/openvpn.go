@@ -77,6 +77,11 @@ func tunnels(st *State) []hostroute.Tunnel {
 		}
 		out = append(out, hostroute.Tunnel{Name: i.Name, Address: i.Addresses[0], MTU: int(i.MTU), Peer: i.Port})
 	}
+	// TLS inspection's decrypted copy for Suricata goes through two kernel devices, there while
+	// the proxy's TAP is (ADR-0182).
+	if st.TLS.Tap {
+		out = append(out, hostroute.TLSCopyTunnels()...)
+	}
 	return out
 }
 
