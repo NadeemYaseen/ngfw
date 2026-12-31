@@ -67,7 +67,7 @@ of the administrator guide.
 | Application identification | Recognises several hundred applications in the traffic (YouTube, Teams, Netflix, SSH, …) by deep packet inspection (nDPI) inside the data plane. | 0.0.1 | 9.2 | IPv4 |
 | Application blocking | Rules by application or category, for example "no streaming from the office network". | 0.0.1 | 7.3 | IPv4 |
 | Custom applications | Your own applications by host name, server network or port, for services the appliance does not recognise; rules use them like any application. | next | 7.2 | Needs the next data-plane build; not yet run on a data plane |
-| TLS inspection | Decrypts the HTTPS of chosen clients so the full address of each page is known and logged. Banking and financial sites, and sites you list, are never decrypted. The appliance makes the CA that clients install, or uses your enterprise sub-CA. | next | 7.6 | IPv4 and IPv6; decrypted traffic not yet passed to the IDS/IPS; throughput not yet measured |
+| TLS inspection | Decrypts the HTTPS of chosen clients so the full address of each page is known and logged. Banking and financial sites, and sites you list, are never decrypted. The appliance makes the CA that clients install, or uses your enterprise sub-CA. | next | 7.6 | IPv4 and IPv6; decrypted traffic not yet passed to the IDS/IPS; about 3.3 Gbit/s on a 2-vCPU lab VM (no hardware figure) |
 
 ## Intrusion detection and prevention
 

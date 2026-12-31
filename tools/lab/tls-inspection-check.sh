@@ -69,8 +69,10 @@ cleanup() {
   echo "== restoring"
   if commit "$work/base.json" "DPI-10 lab check: original configuration"; then echo "  original configuration committed"; else echo "  RESTORE FAILED: $work/base.json"; fi
   rsh appliance "sudo rm -f /usr/local/share/ca-certificates/gencore-lab-tls.crt && sudo update-ca-certificates >/dev/null 2>&1" || true
-  rsh client "sudo ip route del $SITE/32 2>/dev/null" || true
-  rsh server "sudo pkill -f tls-lab-serve.py; sudo ip addr del $SITE/32 dev lo 2>/dev/null; rm -rf /tmp/tlslab" || true
+  rsh client "sudo ip route del $SITE/32 2>/dev/null; sudo ip route del 198.51.100.11/32 2>/dev/null; rm -f /tmp/tlsload" || true
+  # [t]: the pattern must not match this command's own shell, or pkill ends it here.
+  rsh server "sudo pkill -f '[t]ls-lab-serve.py'; sudo pkill -x tlsload; sudo ip addr del $SITE/32 dev lo 2>/dev/null
+    sudo ip addr del 198.51.100.11/32 dev lo 2>/dev/null; rm -rf /tmp/tlslab" || true
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -185,6 +187,7 @@ if [ -n "${TLS_PERF:-}" ] && [ "$fail" = 0 ]; then
     (cd "$here/../.." && CGO_ENABLED=0 go build -o "$work/tlsload" ./tools/lab/tlsload) || { bad "build tlsload (set TLS_LOAD_BIN)"; exit 1; }
     bin=$work/tlsload
   fi
+  rsh server "sudo pkill -x tlsload; rm -f /tmp/tlslab/tlsload"; rsh client "rm -f /tmp/tlsload"
   { rcp server "$bin" /tmp/tlslab/tlsload && rcp client "$bin" /tmp/tlsload; } || { bad "copy tlsload"; exit 1; }
   rsh server "sudo ip addr add $PERF_SITE/32 dev lo 2>/dev/null; cd /tmp/tlslab && sudo sh -c 'nohup ./tlsload serve -addr $PERF_SITE:443 \
     -cert tls-test.lab.pem,tls-bypass.lab.pem -key tls-test.lab.key,tls-bypass.lab.key >/tmp/tlslab/load.log 2>&1 &'"

@@ -1976,7 +1976,14 @@ long as the web data set (9.7).
   failover the browser reconnects.
 - The decrypted traffic is not yet passed to the IDS/IPS (8.1). Its rules see the encrypted
   connection, as before.
-- Throughput depends on the appliance's CPU. It has not been measured yet.
+- Throughput depends on the appliance's CPU. On a 2-vCPU virtual machine in the lab (not
+  a hardware figure): about 3.3 Gbit/s decrypted, against 4.9 Gbit/s without inspection,
+  and about 650 new decrypted connections a second.
+- HTTPS over IPv6 is slower: the appliance's own connections to IPv6 servers count against
+  control-plane protection (7.1, Policy › Defaults). Raise its rate if inspected IPv6 traffic is
+  heavy.
+- Without source NAT on the Internet link, the same holds for IPv4. Inspection needs source
+  NAT for full speed; most Internet links have it.
 
 ## 8. Intrusion detection and prevention
 
@@ -3101,7 +3108,7 @@ Known limits of this release, with work planned:
   certificate. Sign-ins end after their set length, not when a device goes quiet.
 
 - **TLS inspection** (7.6) does not pass the decrypted requests to the IDS/IPS yet. Its
-  throughput has not been measured.
+  throughput was measured on a lab virtual machine only.
 
 - **The rule shown for a connection is found by matching it against the firewall rules in force
   when its record arrived.** A connection that started just before a rule change can show the new

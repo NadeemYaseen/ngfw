@@ -23,7 +23,7 @@ Update at the end of every working session. Newest entry first.
   unverified.
 - **Next:** see the newest log entry.
 
-## 2026-12-31 (later): pushed; TLS inspection over IPv6
+## 2026-12-31 (later): pushed; TLS inspection over IPv6, throughput measured and fixed
 
 - **Pushed by the owner:** master (to f0e378e), `release-0.0.3` and the tag `v0.0.3`. CI for
   f0e378e (dataplane, engines, ci, live) was queued at the time of this entry; no result yet.
@@ -50,10 +50,33 @@ Update at the end of every working session. Newest entry first.
   dev box's host. It added an IPv6 rule `from fd67:6374:6c73::2 lookup 102` and an nft table
   `inet gctls`, both inert here. Both were removed, and the host routes were unchanged. Edit
   scripts now go into files first.
+- **CI for f0e378e:** dataplane, engines, ci and live all succeeded (the gdpi tier-0 change is
+  now CI-built). `dataplane/out` still holds the local build; the CI plugin artifact of run
+  52937974371 is to be downloaded by the owner.
+- **Throughput measured, and a defect fixed** (ADR-0181 second addendum, b385875):
+  - first run on the lab VM (2 vCPU): decrypted and bypassed HTTPS under 30 Mbit/s against
+    5.3 Gbit/s without inspection. The proxy's connections to servers were the host's, and
+    control-plane policing dropped their replies (`ip4-punt-policer drop` rising);
+  - fix: when source NAT translates every IPv4 default-route egress, the proxy dials IPv4
+    servers from its TAP address, so the connections are VPP transit traffic. The agent
+    answers the proxy over its socket (op `upstream`) from the applied state. With gfw v2 the
+    TAP is a zone `gencore/tls-inspection`. IPv6 keeps the host path;
+  - after the fix, on a dev bundle (b385875) upgraded onto the lab appliance:
+    3,331 Mbit/s decrypted, 3,527 bypassed, 4,902 without inspection; 654, 948 and
+    919 new connections/s; no errors. The proxy used 0.62 cores (bulk) and 1.01 (handshakes).
+    These are lab VM figures, not hardware ones;
+  - the lab check passed again on that bundle, and 169.254.45.2 does not show as a client in
+    the analytics;
+  - new: `tools/lab/tlsload` (lab tool), `TLS_PERF=1` of `tools/lab/tls-inspection-check.sh`.
+    Also fixed in that script: its cleanup's `pkill -f` matched its own remote shell, so the
+    rest of the server's cleanup never ran.
+- **Seen, not investigated:** the analytics' client list holds 198.51.100.11, the lab's
+  "Internet" server, also from the run without inspection.
 - **Next:**
-  - the CI results of f0e378e; then `dataplane/out` goes back to CI-built plugins;
-  - DPI-10 follow-ups: the decrypted requests to the IDS/IPS (needs an ADR: the proxy has no
-    capabilities, and Suricata captures a mirror TAP or VPP's memif); a throughput measurement.
+  - the owner downloads the CI plugins (`gh run download 52937974371 -n gencore-plugin-debs`);
+    then `dataplane/out` goes back to CI-built plugins;
+  - DPI-10 follow-up: the decrypted requests to the IDS/IPS (needs an ADR: the proxy has no
+    capabilities, and Suricata captures a mirror TAP or VPP's memif).
 
 ## 2026-12-31: 0.0.3 lab runs passed; TLS inspection (DPI-10) finished and passed on the lab appliance
 
