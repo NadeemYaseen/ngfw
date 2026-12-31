@@ -142,6 +142,13 @@ Replies match the same session and skip the policy evaluation.
   records, DPI verdicts, NAT translations, alerts and user identity into one row per
   connection (ADR-0013). That row answers "who, to what, how much, which application, which
   rule, any alert" and links to the packet capture.
+- **TLS inspection.** For the clients an administrator chooses, the data plane routes their
+  HTTPS through a TAP to Gencore's TLS proxy, an unprivileged Go process in the data-plane
+  namespace. It decrypts with certificates from the appliance's own CA or an enterprise
+  sub-CA, checks each server's certificate, and never decrypts listed domains and categories
+  (banking and financial by default). Each decrypted exchange is logged, and a synthesised
+  HTTP copy goes to Suricata over a local VXLAN device, so the IPS rules see inside HTTPS
+  without the proxy depending on Suricata (ADR-0181, ADR-0182).
 - **Identity.** User identity comes from RADIUS accounting and from the appliance's own VPN
   and directory users (ADR-0050, ADR-0055).
 - **Third-party flows.** Central also ingests NetFlow, IPFIX and sFlow from routers and
@@ -189,7 +196,6 @@ Two appliances form an active-standby pair with VRRP (ADR-0122).
 
 These are planned after 1.0 (`docs/plan/00-vision-and-scope.md`):
 
-- TLS decryption;
 - file and antivirus scanning;
 - URL categorisation beyond open lists;
 - SD-WAN path steering beyond weighted multi-WAN.

@@ -8,7 +8,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X github.com/gencore/ngfw/agent/internal/version.Version=$(VERSION) \
            -X github.com/gencore/ngfw/agent/internal/version.Commit=$(shell git rev-parse --short HEAD 2>/dev/null || echo none)
 
-.PHONY: all tidy fmt lint test fuzz build appliance agent central release-tool central-image pg-test web web-build schema ch-validate sbom scan docs-check docsite oui clean live conformance conformance-v2 conformance-v2-enforce e2e
+.PHONY: all tidy fmt lint test fuzz build appliance agent central release-tool central-image pg-test web web-build schema ch-validate sbom scan docs-check remaining-work docsite oui clean live conformance conformance-v2 conformance-v2-enforce e2e
 
 all: fmt lint test build
 
@@ -97,6 +97,10 @@ docsite: ## build the versioned documentation site into $(SITE)/$(DOCS_VERSION) 
 
 docs-check:
 	@grep -rl "TODO(" docs && exit 1 || echo "docs ok"
+	@python3 -I tools/plan/remaining-work.py --check
+
+remaining-work: ## regenerate the counts and open tasks of docs/plan/12-remaining-work.md
+	python3 -I tools/plan/remaining-work.py
 
 clean:
 	rm -rf bin web/dist

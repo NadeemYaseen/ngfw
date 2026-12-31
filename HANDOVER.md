@@ -1,6 +1,6 @@
 # Handover: picking this repo up on a new machine
 
-Written 2026-11-23 for the move to a new VM. Read this first, then `CLAUDE.md`, `docs/STATUS.md`
+Written 2026-11-23 for the move to a new VM; §3 and §4 updated 2026-12-31. Read this first, then `CLAUDE.md`, `docs/STATUS.md`
 and `docs/plan/03-tasks.md`. Everything needed to continue lives in the repository. The only
 thing outside it was Claude's local memory, which is copied into §2 below.
 
@@ -61,40 +61,22 @@ These lived in `~/.claude/.../memory/` on the old VM, which is not in git.
 
 ## 3. Where things stand
 
-Phase 0/1 software is largely built. Hardware-dependent work is blocked on lab hardware
-(LAB-01) and owner answers (OPEN-QUESTIONS Q1–Q3, Q7, Q12, Q13).
+Updated 2026-12-31. The current state is always in the snapshot at the top of
+`docs/STATUS.md`; in short:
 
-| Area | State |
-|---|---|
-| Appliance agent (`agent/`) | Config store, local API with auth, TOTP and RBAC, audit, telemetry pipeline (IPFIX, EVE, identity), correlation, SIEM forwarding, engine renderers, GeoIP, client analytics, Central enrolment and config sync |
-| Appliance web UI (`web/index.html`) | Dashboard, network, policy, explorers, client detail, system pages |
-| Gencore Central (`central/`) | Inventory, enrolment and device CA, IAM (local, TOTP, OIDC, group-scoped roles), config templates, packages, push and drift, telemetry ingest gateway and correlation, audit export and compliance, alerting |
-| Central web UI (`web/central.html`) | Login, SSO, devices, groups, config, users, audit, alerts, enrolment |
-| Deployment | Distroless image, docker-compose, Helm chart, CI jobs |
-| Not started (needs hardware or other tasks) | VPP plugins and data plane (DP-03+), GencoreOS image (OS-01/03), Suricata integration, RAUC updates |
+- **Releases:** 0.0.1 and 0.0.2 shipped (0.0.2 runs at the customer's site on VMware); 0.0.3
+  released 2026-12-31; 0.0.4 (TLS inspection) is the next candidate from master.
+- **Built:** M1 to M3 and most of M4's session engine, verified in the virtual lab. Every
+  feature, with its release and guide section: `docs/guide/features.md`.
+- **Left:** mostly runs outside the code (lab, client devices, cloud accounts, hardware, a
+  penetration test) and the owner's deferred shipping gates (release key ceremony, licence key,
+  support contacts). Generated per milestone: `docs/plan/12-remaining-work.md`.
 
-Recent decisions: ADR-0014 to ADR-0021 (Central design, enrolment, IAM, OIDC, config push,
-release signing, ingest gateway, alerting).
+## 4. Good next tasks
 
-Scale numbers measured with `agent/cmd/gencore-fleetsim` are in
-`docs/plan/04-performance-targets.md` §Measurements.
-
-## 4. Good next tasks (no hardware needed)
-
-1. **SEC-03 fuzzing:** done for the Go side (14 targets, weekly job, 2026-11-23). Only the C
-   plugin harnesses remain, after DP-03.
-2. **CEN-05 + AGT-08 follow-ups** (core done 2026-11-23, ADR-0022):
-   - the Central release and rollout pages (UI-08) and the appliance updates page (UI-02) are
-     done (2026-11-23);
-   - TEL-08 GeoIP delivered through TUF in place of the direct download;
-   - standalone mirror-URL mode for appliances without Central.
-3. **AGT-07 local override:** done (2026-11-23, ADR-0023). Still open in AGT-07: a gRPC
-   stream for commands and lower push latency.
-4. **CEN-03 rest:** WebAuthn (ADR-0024) and SAML (ADR-0025) done 2026-11-23. Open: SAML single
-   logout and SP key rotation, passwordless passkeys, attestation policy, SCIM, an IdP admin page
-   in the UI.
-5. **UI-03/UI-04 rest:** BGP/OSPF, VPN, app objects, schedules forms.
-6. **CEN-07 rest:** scheduled reports (UI-09).
+1. The 0.0.4 release process (`docs/plan/09-release-process.md`, delivery plan §9).
+2. The runs in `docs/plan/12-remaining-work.md` §4, in the delivery plan's order.
+3. After any task status change: `make remaining-work` (CI checks the file is current).
 
 ## 5. Gotchas learnt the hard way
 

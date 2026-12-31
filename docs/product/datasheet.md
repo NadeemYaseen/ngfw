@@ -9,10 +9,9 @@ packet capture, and Gencore Central, which manages a whole fleet. The whole stac
 Gencore and has no per-feature licences, no cloud dependency and nothing to buy from third
 parties.
 
-This sheet describes release 0.0.3, which is built but not yet released. Features marked † are
-new in 0.0.3; the rest shipped in 0.0.1 or 0.0.2. The 0.0.3 features are subject to the
-release's own tests (`docs/plan/09-release-process.md`) and enter `docs/guide/features.md`, with
-the limits of each feature, when the release is delivered.
+This sheet describes release 0.0.4, the next release (TLS inspection). Features marked † are
+new in 0.0.3, ‡ new in 0.0.4; the rest shipped in 0.0.1 or 0.0.2. Every feature, the release
+that brought it and its limits are in `docs/guide/features.md`.
 
 ## At a glance
 
@@ -67,9 +66,12 @@ the limits of each feature, when the release is delivered.
 - Blocking on alerts, with exceptions and an audit record for every block.
 - Threat intelligence lists (IP and domain reputation) used in rules and DNS filtering.
 - Protocol logs from Zeek† for forensic investigations, linked to the packet capture.
+- TLS inspection‡: the HTTPS of chosen clients is decrypted, IPv4 and IPv6, with full-URL
+  logging and the IPS inspecting the decrypted traffic. Banking and financial sites, and the
+  domains you list, are never decrypted; the appliance's own CA or your enterprise sub-CA.
 
-Not in this release: TLS decryption, antivirus and file sandboxing, URL categorisation by a
-commercial database (see `docs/plan/00-vision-and-scope.md`, post-1.0 roadmap).
+Not in this release: antivirus and file sandboxing, URL categorisation by a commercial
+database (see `docs/plan/00-vision-and-scope.md`, post-1.0 roadmap).
 
 ## Visibility and forensics
 

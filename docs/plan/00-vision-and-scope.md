@@ -34,7 +34,7 @@ full ownership of the stack (no third-party cloud dependency, no per-feature lic
 
 ## Post-1.0 roadmap (see 02-roadmap.md Phase 5+)
 
-TLS inspection (forward proxy with policy exceptions), file/AV scanning (ClamAV is GPL → separate process), URL categorization engine, SD-WAN path steering, identity agents (AD event log, RADIUS accounting, captive portal), encrypted traffic analytics with ML, SmartNIC/DPU offload, Terraform provider, multi-tenant MSSP mode.
+TLS inspection (forward proxy with policy exceptions; built early on the owner's request, DPI-10, release 0.0.4), file/AV scanning (ClamAV is GPL → separate process), URL categorization engine, SD-WAN path steering, identity agents (AD event log, RADIUS accounting, captive portal), encrypted traffic analytics with ML, SmartNIC/DPU offload, Terraform provider, multi-tenant MSSP mode.
 
 ## Non-goals (v1)
 

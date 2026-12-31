@@ -196,6 +196,8 @@ jobs:
         run: tools/check-deps-registered.sh
       - name: carried VPP patches are well-formed (DP-11)
         run: tools/check-patches.sh
+      - name: remaining work matches the task list (12-remaining-work.md)
+        run: python3 -I tools/plan/remaining-work.py --check
   sbom:
     # INF-04: CycloneDX SBOM for the source tree (Go module graph + web lockfile) and a CVE gate.
     # Fails on any critical finding not listed in .grype.yaml (exceptions need a ticket + expiry).

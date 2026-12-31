@@ -47,6 +47,8 @@ CLAUDE.md                     ← you are here (rules + pointers)
 HANDOVER.md                   ← new machine? setup, carried-over rules, current state, next tasks
 README.md                     ← public-facing summary
 docs/STATUS.md                ← living status log: what is done, in progress, next (update every session)
+docs/archive/                 ← older STATUS entries, moved unchanged
+docs/guide/                   ← administrator guide, release notes, features.md (every feature, its release and guide section)
 docs/OPEN-QUESTIONS.md        ← decisions still needed from product owner / client
 docs/GLOSSARY.md              ← terms and acronyms
 docs/research/01-landscape.md ← market/tech research, evaluated foundations, component matrix
@@ -61,7 +63,7 @@ docs/plan/05-security-and-compliance.md ← secure development, hardening, certi
 docs/plan/09-release-process.md ← how a customer bundle is built, fresh-install tested and tagged
 docs/plan/10-requirements-trace.md ← customer requirements (architecture, packet flow) mapped to tasks
 docs/plan/11-delivery-plan.md ← release train from 0.0.3, order, gates, definition of done, risks (plan of record)
-docs/plan/12-remaining-work.md ← how much of the roadmap is left (regenerated from 03-tasks.md)
+docs/plan/12-remaining-work.md ← how much of the roadmap is left (§1–3 generated: make remaining-work; CI-checked)
 docs/plan/14-vpp-upgrades.md  ← how and when the data plane moves to a new VPP release (DP-10)
 docs/product/                 ← datasheet, architecture whitepaper, competitive positioning (DOC-03)
 ```
@@ -79,7 +81,7 @@ dataplane/  VERSIONS (pins), Dockerfile.build + scripts/build-vpp.sh (VPP .deb b
 os/         GencoreOS: mkosi/ (image), rauc/ (A/B bundles, dev keys), scripts/
 engines/    Suricata/FRR/strongSwan/Kea/Unbound packaging and config templates
 tests/      conformance, perf (TRex profiles, NDR search), integration, e2e
-tools/      ch-validate.sh, check-deps-registered.sh, lab/ (KVM virtual lab)
+tools/      ch-validate.sh, check-deps-registered.sh, lab/ (KVM virtual lab), plan/ (remaining-work generator)
 ```
 
 Local toolchain notes: Go is installed at `~/.local/go/bin/go` (not on PATH by default); Node 22 + pnpm 11; Docker available.

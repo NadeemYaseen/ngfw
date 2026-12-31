@@ -1,35 +1,26 @@
 # Delivery Plan: December 2026 onwards
 
-Status: plan of record from 2026-12-09, revised the same day; §1, §4–§6 and §9 brought up to
-date on 2026-12-24 (states only; the order and the gates are unchanged). **The roadmap
+Status: plan of record from 2026-12-09. §1, §4–§6, §8 and §9 brought up to date on 2026-12-31
+(states and the TLS decision; the order and the gates are unchanged). **The roadmap
 ([02-roadmap.md](02-roadmap.md)) stays the backbone**: phases and milestones M1 (0.1) to M4
-(1.0) keep their order. The customer's requests of 2026-12-08/09 do not change that order;
-each one is embedded in the phase whose components it belongs to, and delivered when that phase
-reaches it. The task list keeps each task's deliverable and acceptance; this document decides
-the order, the gates and the risks. Review it at every milestone.
+(1.0) keep their order. Customer requests are embedded in the phase whose components they
+belong to. The task list keeps each task's deliverable and acceptance; this document decides
+the order, the gates and the risks; [12-remaining-work.md](12-remaining-work.md) counts what is
+left, generated from the task list. Review it at every milestone.
 
 ## 1. Starting point
 
-- **Customer:**
-  - one site, 0.0.2 on a VMware VM (VMXNET3);
-  - installed with two hand patches to the installer;
-  - in production as their Internet firewall.
-- **Lab-checked on 2026-12-07** (release feature checks, STATUS): DP-08 policing, DP-12 shaper
-  (virtio), IDS-12 alert blocking, FW-12 deny logging, FW-03 hairpin NAT, CAP-01..04 policy
-  capture.
-- **Since then (to 2026-12-24):**
-  - the PERF-05 soak passed in the virtual lab (59.3 h re-soak on the 0.0.2 bundle);
-  - the CI VPP build with patches 0002, 0003 and 0006 passed (2026-12-09);
-  - the 0.0.3 candidate passed the fresh-install and upgrade tests (QA-04, 2026-12-16);
-    tagging and delivery wait for the owner;
-  - M1 and M2 are largely built (see the task table); M3 work has started (TEL-15 done; FW-14,
-    FW-15 and DP-20 built).
-- **Built, lab check still open:**
-  - users in flows (TEL-13, needs RADIUS accounting from the client VM);
-  - PPPoE client (DP-13: VLAN uplink, reconnect);
-  - alert-triggered capture (CAP-01);
-  - DP-08 with one TCP flow at short round trips (48% at 0.5 ms; see STATUS);
-  - the M1 to M3 features listed as "built" in §6.
+- **Customer:** one site, 0.0.2 on a VMware VM (VMXNET3), installed with two hand patches to
+  the installer, in production as their Internet firewall. The customer is Gencore's own
+  tester for now (owner, 2026-12-29).
+- **Releases:**
+  - 0.0.3 released 2026-12-31 (tag `v0.0.3` on `release-0.0.3`): fresh install, upgrade from
+    the site's hand-patched 0.0.2 on a VMware-like VM (QA-04), HA failover, smoke test and
+    feature checks passed on the lab;
+  - 0.0.4, the next candidate from master, adds TLS inspection (DPI-10, ADR-0181, ADR-0182),
+    lab-checked on the 0.0.4 development bundle.
+- **Built:** M1 to M3 are largely built, and most of M4's session engine (FW-08..11, AGT-11)
+  is too; what is left is mostly lab, device and hardware runs (§9, `12-remaining-work.md`).
 - **Team:** the product owner and Claude. There is no reference hardware, and none will be
   bought (OPEN-Q2, resolved 2026-11-26). Performance targets are measured in the KVM lab and
   marked unverified; the hardware-bound tasks (LAB-01) wait for an owner decision.
@@ -88,9 +79,9 @@ back the next phase's software work. A milestone is "software-complete" when eve
 
 Customer requests are in **bold** with the request in brackets.
 
-### Step 0: release 0.0.3, stabilise what is built (now, 1–2 weeks)
+### Step 0: release 0.0.3, stabilise what is built (done 2026-12-31)
 
-Already Phase 1 and 2 work, checked and shipped:
+Already Phase 1 and 2 work, checked and shipped in 0.0.3:
 
 - PERF-05 soak verdict;
 - the open lab checks of §1: TEL-13 with RADIUS accounting, DP-13 VLAN uplink and reconnect,
@@ -141,7 +132,9 @@ remainder.
 
 ### M4 / 1.0 GA
 
-Unchanged:
+State on 2026-12-31: FW-09, FW-10, AGT-11 and DOC-05 done; FW-08, FW-11, OS-10 and DOC-04 built,
+with CI, lab or key work left; IDS-09, CAP-05, PERF-06 and SEC-06 wait for hardware or a third
+party. The plan, unchanged:
 
 - FW-08..10 session engine on SFDP, with FW-05/06 remainders (live connections without NAT,
   SYN-flood and per-source limits: the customer's "DDoS protection" beyond ADR-0041). FW-05
@@ -155,8 +148,11 @@ Unchanged:
 
 ### Phase 5+
 
-**DPI-10 TLS inspection** (full URLs, SSL monitoring) stays where the roadmap put it, after a
-legal and privacy review. **CEN-09 multi-tenancy (MSSP)** is also Phase 5+.
+**DPI-10 TLS inspection** (full URLs, SSL monitoring) was pulled forward by the owner
+(2026-12-29) and is done (ADR-0181, ADR-0182; release 0.0.4). Its legal side is covered by a
+notice the administrator must confirm before turning it on, and by the never-decrypted
+categories and domains (guide 7.6). **CEN-09 multi-tenancy (MSSP)** was also built early
+(ADR-0136, 0.0.3).
 
 Not planned:
 
@@ -204,8 +200,8 @@ can add capacity), not to skip its prerequisites.
 | ARP spoofing, IP conflict, loop detection | Built (alerts; lab run with arpspoof and real switches open) | FW-14 | M3 |
 | Unauthorised access blocking, network authentication | Built: approval and captive portal (ADR-0112; run on an appliance open) | FW-15 | M3 |
 | OpenVPN | Built (ADR-0113; OpenVPN Connect on Windows and Android open) | DP-20 | M3 |
-| DDoS protection beyond v1 | Planned | FW-06 on FW-08 | M4 |
-| SSL monitoring | Partial: SNI logged | DPI-10 | 5+ |
+| DDoS protection beyond v1 | Done: zone flood protection and per-source limits on gfw v2 (ADR-0134) | FW-06 on FW-08 | 0.0.3 |
+| SSL monitoring | Done: TLS inspection, full URLs, decrypted traffic to the IDS/IPS (ADR-0181, ADR-0182) | DPI-10 | 0.0.4 |
 | PPTP, WebVPN | Declined (security) | – | – |
 
 ## 7. Risks
@@ -230,19 +226,19 @@ Settled by industry practice unless the owner decides otherwise:
 2. The captive portal (FW-15) moves from Phase 5+ to M3, because the customer asked for network
    authentication and AGT-13 makes it cheap there.
 3. PPTP and WebVPN are declined.
-4. TLS inspection stays in Phase 5+.
+4. TLS inspection was pulled forward from Phase 5+ by the owner (2026-12-29) and is done.
 
-## 9. Next actions (2026-12-24)
+## 9. Next actions (2026-12-31)
 
-1. Release 0.0.3 (owner, 2026-12-29: "tag it"): a new candidate from master, tagged once the
-   lab's fresh install, upgrade from the site's hand-patched 0.0.2 on a VMware-like VM (QA-04),
-   HA failover, smoke test and feature checks pass. Delivered unsigned, checked by SHA-256.
-   **Gates of the first shipment to an external customer**, deferred by the owner to the end
-   of development and testing (the current customer is Gencore's own tester): the release key
-   ceremony (OPEN-Q23, SEC-02), the licence signing key and the support contacts (OPEN-Q24).
-2. Lab and device runs of what is built (`12-remaining-work.md` §3): they close most "doing"
-   tasks of M1 to M3.
-3. Management lane: the rest of M3 (UI-09/CEN-07 reports, TEL-09/TEL-10, SEC-05, SEC-07,
-   DPI-06), then HA (AGT-10, DP-09, QA-05).
-4. Data-plane lane: M3 remainders in C (DP-09 VRRP, DPI-08 extractors), then the M4 session
-   engine (FW-08).
+1. **Release 0.0.4** from master (TLS inspection): the release process
+   ([09-release-process.md](09-release-process.md)) on the candidate: fresh install, upgrade
+   from 0.0.3 and from the site's hand-patched 0.0.2 (QA-04), smoke test, feature checks and the
+   TLS inspection check (`tools/lab/tls-inspection-check.sh`). Delivered unsigned, checked by
+   SHA-256, as 0.0.3 was.
+2. **Gates of the first shipment to an external customer**, deferred by the owner to the end of
+   development and testing: the release key ceremony (OPEN-Q23, SEC-02), the licence signing key
+   (DOC-04) and the support contacts (OPEN-Q24).
+3. **Lab and device runs** of what is built (`12-remaining-work.md` §3): they close most of
+   the "doing" tasks of M1 to M4.
+4. **Hardware-bound work** (LAB-01, PERF-02..06, CAP-05, IDS-09) waits for an owner decision on
+   hardware; the external penetration test (SEC-06) for a third party.

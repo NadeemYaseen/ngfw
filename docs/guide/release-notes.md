@@ -1,5 +1,60 @@
 # Gencore NGFW release notes
 
+## 0.0.4 (January 2027)
+
+TLS inspection: the appliance can decrypt the HTTPS of the clients you choose, so the full
+address of each page is known and logged, and the IDS/IPS inspects what was decrypted. The
+update keeps your configuration, accounts and history; TLS inspection stays off until you turn
+it on.
+
+### Updating
+
+From 0.0.3 or 0.0.2, run the new bundle's installer with `--upgrade` (guide 10.5); from 0.0.3,
+`sudo gencore-upgrade <bundle>` also works. Traffic stops for about a minute. If 0.0.4 does not become
+ready, the previous release is put back by itself; `sudo gencore-rollback` does it later. An
+appliance still on 0.0.2 gets everything 0.0.3 brought as well: read the 0.0.3 notes below,
+in particular the upgrade notes on management access and on encrypted secrets.
+
+This release is not signed with Gencore's release key yet: check the bundle against the
+SHA-256 checksum that comes with it before installing.
+
+### What is new
+
+- **New: TLS inspection** (Policy › TLS inspection; guide 7.6). For the clients you list, the
+  appliance decrypts HTTPS with certificates signed by its own inspection CA, which the clients
+  install, or by your enterprise sub-CA. It checks each real site's certificate as a browser
+  would and shows a block page for an invalid one.
+  - Logged: each inspected connection and each decrypted request (method, address, status,
+    size). By default only the site's address is logged; full URLs only when you turn them on.
+  - Never decrypted: banking and financial sites (or the categories you choose), the domains
+    you list, clients you exclude, connections without a site name. Apps that refuse the
+    appliance's certificate are let through undecrypted for an hour.
+  - QUIC (HTTP/3) of inspected clients is blocked by default, so browsers use HTTPS over TCP.
+  - While the proxy is down, the inspected clients' HTTPS passes uninspected (the default) or is
+    dropped.
+  - IPv4 and IPv6. You must confirm that users are informed before it can be turned on.
+- **New: the IDS/IPS inspects decrypted HTTPS** (guide 7.6). When an allow rule with an IPS
+  profile has the inspected clients' zone as its source, each decrypted request and response
+  also goes to Suricata, so its HTTP rules and file hashes work on HTTPS. Such alerts carry
+  the source `tls-inspection`; a drop rule that matches ends the connection.
+
+### Known limits
+
+- The IDS/IPS inspects the decrypted copy just after each exchange, not inline: a drop rule
+  ends the connection after the request that matched. Not with the memif IPS transport.
+- Decrypted connections are not carried over to the other node of an HA pair; after a failover
+  the browser reconnects.
+- On a 2-vCPU lab virtual machine, with the IDS/IPS inspecting: about 3.2 Gbit/s decrypted and
+  470 new decrypted connections a second. Not measured on hardware.
+- Full speed needs source NAT on the Internet link (most have it). IPv6 HTTPS is slower; see
+  guide 7.6.
+
+### Not yet verified
+
+- On the appliance at your site (VMware), and on physical network cards.
+- Copy drops under heavy load (the copy to the IDS/IPS is skipped rather than slowing traffic
+  down; how often that happens under load was not measured).
+
 ## 0.0.3 (December 2026)
 
 The third release for your site. The update keeps your configuration, accounts and history.

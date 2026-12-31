@@ -6,31 +6,37 @@ writer (ramping to this by Phase 2). Durations are calendar estimates for that t
 adjust in docs/OPEN-QUESTIONS.md once staffing is confirmed. Each phase ends with a
 demo build, a tagged release, updated docs, and a performance report.
 
-## Where we are (2026-12-03)
+## Where we are (2026-12-31)
 
-**0.0.1 shipped to the first customer** as a software edition: an installer bundle for Debian
-13 with the VPP data plane, tested by a fresh install in the virtual lab. The data plane ran
-in the virtual lab before the lab hardware arrived, so the order of the original plan changed:
-most of Phases 1 and 2 are built and verified in the virtual lab, while the hardware-bound
-work (benchmarks, NIC validation, performance targets) and the GencoreOS image wait.
+**Releases:** 0.0.1 (2026-12-02) and 0.0.2 (2026-12-08) shipped; 0.0.2 runs at the customer's
+site on VMware. 0.0.3 was released on 2026-12-31. 0.0.4, the next candidate, adds TLS
+inspection. Every feature with its release is in `docs/guide/features.md`.
 
-- **Built and verified in the virtual lab:**
-  - the agent's VPP renderer, with drift repair;
-  - the stage-1 firewall and NAT, with zones, objects, users (RADIUS) and schedules;
-  - application control (gdpi) and IDS/IPS (gsteer and Suricata);
-  - routing (BGP, OSPF, BFD), VLANs, bonds and bridges, DHCP, DNS, WireGuard and IPsec;
-  - flow, NAT and session analytics;
-  - Central v1.
+The data plane ran in the virtual lab before any lab hardware, so the order of the original
+plan changed: Phases 1 to 3 are largely built and verified in the virtual lab, and most of
+Phase 4's session engine is built too. What is left is mostly runs outside the code: lab and
+device checks, cloud accounts, a penetration test, and the hardware-bound work.
+
+- **Built and verified in the virtual lab:** everything in `features.md`. That includes:
+  - the VPP data plane with Gencore's plugins (gfw, gdpi, gsteer, gcap);
+  - the session firewall v2 on SFDP (shadow and enforcing), CGNAT, NAT64;
+  - HA pairs with connection sync;
+  - DPI, web categories, TLS inspection, the IDS/IPS and Zeek;
+  - VPN (WireGuard, IPsec, OpenVPN), PPPoE client and server, multi-WAN;
+  - GencoreOS with A/B updates and Secure Boot, cloud images;
+  - Central with tenants.
 - **Waiting for hardware (LAB-01):** benchmarks and performance targets, the NIC matrix. No
   reference hardware will be bought (OPEN-Q2, 2026-11-26), so these have no date; KVM-lab
   numbers are marked unverified.
-- **Since built (2026-12):** the GencoreOS image and A/B updates (OS-01..04), capture in gdpi
-  (CAP-01..04). **Not started:** HA, the session engine (stage 2).
+- **Pulled forward from Phase 5+ on the owner's request:** TLS inspection (DPI-10) and
+  multi-tenancy (CEN-09).
 
-The customer's architecture and packet-flow expectations are mapped to tasks in
-[10-requirements-trace.md](10-requirements-trace.md). The order of the remaining work is the
-delivery plan in [11-delivery-plan.md](11-delivery-plan.md) (release train from 0.0.3, 2026-12-09). The per-phase
-"Status" sections below are as of 2026-11-23; the task list is the current record.
+What is left, per milestone, is generated from the task list in
+[12-remaining-work.md](12-remaining-work.md); the order of the remaining work is the delivery
+plan, [11-delivery-plan.md](11-delivery-plan.md). The customer's architecture and packet-flow
+expectations are mapped to tasks in [10-requirements-trace.md](10-requirements-trace.md). The
+per-phase "Status" lines below are as of 2026-11-23, except Phase 4's; the task list is the
+current record.
 
 ## Phase 0 — Foundations (weeks 1–6)
 
@@ -179,12 +185,13 @@ FW-15 access control and captive portal (moved here from Phase 5+), DP-20 OpenVP
 - Documentation set, HCL, release/support processes, licensing/entitlement system, pricing packaging.
 **Exit:** GA criteria in 00-vision-and-scope.md met.
 
-Status: not started. Planned: FW-08..10, IDS-09, AGT-11, CAP-05, OS-10, PERF-06, SEC-06,
-DOC-04, DOC-05.
+Status (2026-12-31): the session engine is built: FW-09, FW-10 and AGT-11 done, FW-08 and
+FW-11 built with lab runs left; OS-10 and DOC-04 built, DOC-05 done. IDS-09, CAP-05 and
+PERF-06 wait for hardware, SEC-06 for a third party.
 
 ## Phase 5+ — Differentiators (post-GA)
 
-TLS inspection (forward proxy, DPI-10), AV/file control (ClamAV as separate process), URL categorization engine beyond DPI-09, SD-WAN steering, identity agents, ML encrypted-traffic analytics, DPU/SmartNIC offload, Terraform provider, MSSP multi-tenancy, certifications (ICSA Labs firewall, Common Criteria NDcPP readiness).
+TLS inspection (forward proxy, DPI-10; done early, release 0.0.4), AV/file control (ClamAV as separate process), URL categorization engine beyond DPI-09, SD-WAN steering, identity agents, ML encrypted-traffic analytics, DPU/SmartNIC offload, Terraform provider, MSSP multi-tenancy (CEN-09; done early, release 0.0.3), certifications (ICSA Labs firewall, Common Criteria NDcPP readiness).
 
 ## Milestone summary
 
@@ -196,10 +203,10 @@ TLS inspection (forward proxy, DPI-10), AV/file control (ClamAV as separate proc
 | M3 0.9 beta | 13 | forensics, flow intel, HA, hardening, partners |
 | M4 1.0 GA | 18 | SFDP engine, perf targets, pentest, docs |
 
-| Milestone | State on 2026-11-23 |
+| Milestone | State on 2026-12-31 (tasks left, from 12-remaining-work.md) |
 |---|---|
-| M0 | Software side done; waiting for hardware, the first VPP build and the OS image |
-| M1 | Control plane and UI mostly done; data plane renderers and firewall compiler not started |
-| M2 | Central v1 and analytics largely done; DPI and IPS not started |
-| M3 | Alerting, GeoIP and SIEM done; capture and HA not started |
-| M4 | Not started |
+| M0 | Software side done; the lab hardware tasks wait for LAB-01 (2 left) |
+| M1 | Software complete except device and lab runs; key ceremony deferred by the owner (10 left) |
+| M2 | Built; lab, device and hardware measurements left (13 left) |
+| M3 | Built; device runs, cloud accounts and Zeek throughput left (8 left) |
+| M4 | Session engine built; hardware performance, penetration test, production keys left (8 left) |

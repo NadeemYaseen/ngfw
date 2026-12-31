@@ -1,7 +1,9 @@
 # Gencore NGFW: installation, configuration and operation guide
 
 For the network administrator who installs and runs the appliance. Version of this guide:
-2026-11-26, matching the installation bundle `gencore-ngfw-<version>.tar.gz` it ships in.
+2026-12-31, for release 0.0.4, matching the installation bundle `gencore-ngfw-<version>.tar.gz`
+it ships in. What each release added is in the release notes; every feature with the release
+that brought it and its section here is in `features.md`, next to this guide.
 
 ## Contents
 
@@ -37,6 +39,17 @@ records every connection that passes through it. It:
   application, and whether an alert was raised. It is searchable in the web interface.
 - **logs every address translation** (NAT log), so that "who used our public address X, port Y
   at time T" can be answered later.
+- **connects sites and users** by VPN (WireGuard, IPsec, OpenVPN), dials or serves PPPoE, and
+  routes with BGP and OSPF over one or several Internet links;
+- **controls who gets on the network** (network users, access approval, captive portal) and
+  shapes, limits and queues bandwidth per rule, client or user;
+- **looks inside HTTPS** for the clients you choose (TLS inspection), so that web categories,
+  full addresses and the IDS/IPS see the decrypted traffic;
+- **runs as a pair** (high availability) and is managed alone or with many others from Gencore
+  Central.
+
+Every feature, the release that brought it and the section that explains it are listed in
+`features.md`, next to this guide.
 
 Inside the server:
 
@@ -46,6 +59,8 @@ Inside the server:
 | Suricata | Inspects traffic for attacks; can drop it (inline mode) |
 | gencore-agent | Manages everything: the web interface and API, configuration and its history, collecting connection records |
 | ClickHouse | Database of the connection history and alerts |
+| gencore-tlsproxy | Decrypts the HTTPS of the clients chosen for TLS inspection (7.6); off unless turned on |
+| Zeek, FRR, strongSwan, OpenVPN, Kea, Unbound | Optional network logs, routing, VPN, DHCP and DNS services, each run only when configured |
 
 The data ports are taken over by the data plane: Linux no longer sees them. A separate
 **management port** stays with Linux; the web interface is reached through it.
@@ -942,6 +957,10 @@ networks behind other routers.
     only compared between links to one AS.
 - **OSPF**, typically with routers on the inside. **Add area** with the interfaces that take
   part. Mark user subnets *passive*: they are announced, but no neighbor is formed there.
+  Tick **Fast failure detection (BFD)** on an area to notice a broken path to a neighbor in
+  about a second and a half instead of the dead interval (40 seconds by default); its routes
+  are then withdrawn. It runs on the area's interfaces, not the passive ones, and the neighbors
+  must enable BFD too. The Status card shows each neighbor's BFD state.
 
 The **Status** card shows each BGP session (Established when it is up, with the prefixes
 received and sent) and each OSPF neighbor. A learned network joins the zone of the interface it
@@ -1357,6 +1376,22 @@ appliance's own services (DNS resolver, DHCP server, VPN key exchange) to 10,000
 second, so a flood cannot overload them. Traffic passing through the firewall is not affected.
 Raise the limit only if a very large LAN uses the appliance's DNS resolver.
 
+**Flood protection** (Edit a zone › *Flood protection*) limits the new connections arriving on a
+zone, so a SYN flood or a scan from the Internet cannot fill the connection table:
+
+- **TCP SYN**, **UDP** and **ICMP** each have three rates per second. *Alarm* only raises the
+  zone's flood alarm. Above *activate*, new connections are dropped at random, more the nearer
+  the rate gets to *maximum*; above *maximum*, all are. Connections already open are not
+  affected.
+- **Sessions per source address** caps the concurrent connections one address of the zone may
+  hold, for example 200 on a guest zone so that one infected device cannot exhaust the table.
+  Empty means no limit.
+- **Policy › Defaults › Flood protection** shows each zone's rate now, its maximum, the drops and
+  any alarm.
+
+These limits are applied by the session firewall v2 (7.7). With engine v1 it runs in shadow
+mode for them by itself; nothing else changes.
+
 ### 7.2 Objects
 
 **Policy › Objects** gives names to things rules refer to:
@@ -1754,8 +1789,18 @@ On a full link, voice should wait a few milliseconds; if best effort waits more 
 - **NAT session limit** (Policy › Defaults): the most translated connections per data-plane
   thread. Empty means the table size, 262,144. When the table is full, new connections that need
   NAT are dropped and existing ones go on.
-- NAT64 rules are refused for now: the data plane's NAT64 needs a change before it can share
-  the WAN with other traffic.
+- **NAT64 with DNS64**: lets the IPv6-only clients of a zone reach IPv4 servers.
+  1. **Add NAT rule** of type *NAT64*: the *from* zone holds the IPv6 clients, the *to* zone
+     the IPv4 side. Keep the well-known prefix 64:ff9b::/96 or choose your own, and give an
+     IPv4 pool of addresses of its own (source NAT on the same interface leaves them alone).
+  2. Turn on **DNS64 for NAT64 clients** under Network › DNS resolver. It answers IPv6 clients
+     with addresses in the NAT64 prefix for names that have only IPv4 addresses.
+  3. A firewall rule *from* the client zone *to* the IPv4 zone decides which connections are
+     allowed, as for any IPv6 connection.
+
+  The outside interface keeps its source NAT, VPN and management traffic. Dual-stack clients
+  that use DNS64 may also reach IPv4-only sites through NAT64. NAT64 needs firewall engine v1
+  for now (7.7).
 
 ![NAT rules](img/10-nat.png)
 
@@ -2002,6 +2047,40 @@ just after the exchange, not before it:
   heavy.
 - Without source NAT on the Internet link, the same holds for IPv4. Inspection needs source
   NAT for full speed; most Internet links have it.
+
+### 7.7 The firewall engine: v1 and the session firewall v2
+
+The appliance has two firewall engines. **v1**, the default, is the one every release so far
+has used. **v2**, Gencore's session firewall, judges each connection once, when it starts, by
+its source and destination zone and the rules of that zone pair, and then follows the
+connection's state. It is what carries connections and their NAT over to the other node of an
+HA pair (6.5), and it brings the FTP and TFTP gateways below. Choose the engine under
+**Policy › Defaults › Session firewall v2 › Engine**, then commit:
+
+- **v1: the current firewall only.**
+- **v2 shadow: v2 judges alongside, v1 enforces.** Traffic is unchanged. The card shows how many
+  connections v2 judged, allowed and *would deny*, and the latest connections it would deny with
+  the rule or zone default behind each. Run it for a few days of normal traffic.
+- **v2: the session firewall v2 enforces alone.** Switch only when shadow mode would deny nothing
+  that should pass. v2 passes the same firewall conformance tests as v1. If the data plane has no
+  v2, v1 keeps enforcing.
+
+With engine v2:
+
+- a rule's and the default action's **log** settings work as with v1, and connection records
+  carry the rule that allowed them;
+- **Policy › Connections** lists every live connection, with its zones, the rule that allowed it
+  and its state, and can close it;
+- on a NAT outside interface v2 judges after NAT, so replies, port forwards and 1:1 mappings are
+  seen as the connections they belong to.
+
+**Application gateways (ALGs)** (Policy › Defaults): v2 reads FTP control connections (PORT,
+EPRT, PASV, EPSV) and TFTP requests, and lets through the data connection they announce, even
+where the zone default would deny it. A PORT naming another host is refused. Both are on by
+default; untick one to turn it off. In shadow mode they show as *alg* verdicts.
+
+The engine's counters are on the metrics endpoint (10.1) as `gencore_gfw_v2_*`. NAT64 (7.4)
+needs engine v1 for now.
 
 ## 8. Intrusion detection and prevention
 
@@ -2289,6 +2368,9 @@ The **Dashboard** summarises a time window (15 minutes to 7 days):
 - number of connections (flows) and active clients;
 - traffic by zone;
 - the top applications and top clients;
+- **Top countries**: traffic by the country of the far end, for flows with a public address the
+  GeoIP data places in a country;
+- **Sessions**: the number of sessions started in the period;
 - the most recent alerts.
 
 **Active clients** on the dashboard lists the clients using the network now, updated every
@@ -2656,6 +2738,16 @@ interface keeps its index across reboots and updates, so graphs stay attached to
 memory, disk and load come from the system's standard tables. There are no traps yet. Every
 packet is counted as unicast, and policy drops are not interface discards: the firewall's logs
 show those.
+
+**Metrics for Prometheus.** The agent serves `/metrics` in the Prometheus format on the
+appliance itself, at `http://127.0.0.1:9090/metrics`. It is not reachable from the network:
+scrape it through an SSH tunnel or a local collector. Among others:
+
+- `gencore_vpp_*`: the data plane's interface counters and its error counters
+  (`gencore_vpp_errors_total`), such as "nDPI memory budget used up";
+- `gencore_gfw_v2_*`: the session firewall v2's mode, its verdicts by kind (allowed by rule or
+  default, denied by rule, default or state), packets passed unjudged, ALG events and HA
+  connection-sync events (7.7).
 
 ### 10.2 E-mail notifications
 
@@ -3093,6 +3185,33 @@ token works as before, and each use is in the audit log. API clients that use a 
 get `403 auth.reauth_required`, with the methods in `reauth_methods`. They confirm with
 `POST /api/v1/auth/reauth` and send the request again.
 
+### 10.15 Gencore Central: fleet reports, alert rules, flow sources and sign-in
+
+- **Fleet reports** (Central › Reports): the appliance reports of 9.8 for the whole fleet, a
+  group or chosen appliances, with an *Appliances* section that compares sites. Download them as
+  PDF or CSV for any day, week or month, or have them mailed on a schedule, in the report's
+  time zone, through Central's email channels.
+- **Alert rules** (Central › Alerts › Rules): build a condition from a form (measure, filters,
+  time window and threshold), per appliance, per client or fleet-wide. For example: a client
+  downloads more than 5 GB in an hour, a site has no traffic for 30 minutes, guests use
+  BitTorrent, or the server network draws critical IDS alerts.
+- **Unusual traffic** (an alert rule of that kind): alerts when a measure is far from what is
+  usual at the same time of the week or day, for example a client downloading several times its
+  usual amount, or a branch going quiet during working hours. Each window is compared with the
+  same window in the last weeks or days, and the alert says what was usual. A subject needs
+  history first: traffic in at least half of the windows compared (two of the default four
+  weeks).
+- **Flow sources** (Central › Flow sources): Central collects NetFlow v5/v9, IPFIX and sFlow from
+  your routers and switches, scales sampled counters back up, and names interfaces from a table
+  or over SNMP (v2c or v3). Each source shows its traffic per interface and its top
+  conversations. Only registered sources are accepted; unknown senders are listed so you can add
+  them with one click. Off until the collector ports are set on Central (`central/README.md`).
+  Not yet tested with a real router.
+- **Sign-in providers** (Central › Sign-in providers): Central's SAML key can be replaced in three
+  steps without breaking sign-in. Administrators can admit only security keys that prove their
+  model against the FIDO Alliance's metadata, optionally only listed models; keys of a model
+  later reported compromised stop working.
+
 ## 11. Troubleshooting
 
 | Symptom | Check |
@@ -3157,12 +3276,16 @@ Known limits of this release, with work planned:
 - **Dynamic routing** (BGP, OSPF) runs in the default routing table only. A zone that learns
   more than 1000 networks is treated as owning every address no other zone has.
 - **High availability** (6.5) is active/passive with two nodes. Connections and their NAT
-  sessions are carried over with firewall engine v2 only, and a pair has not yet been tested
-  on two lab appliances or on VMware.
-- **Updates** are applied by running the installer of the new bundle (10.5); there is no
-  one-click update yet.
-- Packet capture (8.4) keeps connections of allow rules only; the files are not encrypted on
-  disk yet.
+  sessions are carried over with firewall engine v2 only (7.7). A pair was tested on lab
+  virtual machines, not yet on VMware or on hardware.
+- **Updates** of a server installed on Debian run from its command line (10.5); appliances
+  installed from the GencoreOS image update from System › Updates.
+- Packet capture (8.4) keeps connections of allow rules only.
+- **NAT64** (7.4) needs firewall engine v1.
+- **Application recognition** has a memory budget: an eighth of the machine's memory, at least
+  256 MB and at most 4 GB. When a flood of new connections uses it up, new connections still pass
+  but are not recognised, so application rules do not apply to them, until memory is freed. The
+  data plane's error counter "nDPI memory budget used up" shows it (10.1).
 - **Bandwidth limits** (7.3) drop what exceeds the limit rather than queueing it. Over the
   Internet a TCP connection reaches 90–97% of its limit; between local networks with very short
   round trips (about 1 ms or less), a single TCP connection may reach only half to two thirds of
