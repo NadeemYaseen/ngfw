@@ -23,7 +23,8 @@ import (
 // TestLiveTLSSteer is ADR-0181 §3's spike on the dev VPP: the renderer steers the LAN host's
 // HTTPS through the proxy's TAP; in the dataplane netns, the kernel redirects it to the proxy (run here,
 // its sockets in that namespace; nftables redirect, conntrack keeping the original server),
-// whose replies (by their source address) go back through the TAP and VPP; IPv4 and IPv6 (addendum 2026-12-31). The "Internet" server (h2, 198.51.100.1:443) is
+// whose replies (by their source address) go back through the TAP and VPP; IPv4 and IPv6 (addendum 2026-12-31). Its IPv4
+// connections to servers enter VPP from the TAP too (the masquerade translates them), in v1 and in v2. The "Internet" server (h2, 198.51.100.1:443) is
 // openssl s_server. curl on h1 trusts only the inspection CA: a response proves the connection
 // was decrypted, and the proxy's record holds its full URL.
 func TestLiveTLSSteer(t *testing.T) {
@@ -150,7 +151,14 @@ EOF
 		Dial: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			var conn net.Conn
 			err := inNetns(ns, func() error {
+				// IPv4 servers from the source the agent gives the proxy: the TAP's address, as
+				// the masquerade translates the default route's egress (addendum 2026-12-31).
 				var d net.Dialer
+				if ap, err := netip.ParseAddrPort(addr); err == nil && ap.Addr().Is4() {
+					if s := r.TLSUpstreamSource(); s.IsValid() {
+						d.LocalAddr = &net.TCPAddr{IP: s.AsSlice()}
+					}
+				}
 				var err error
 				conn, err = d.DialContext(ctx, network, addr)
 				return err
@@ -158,6 +166,9 @@ EOF
 			return conn, err
 		},
 		Log: func(r tlsproxy.Record) { mu.Lock(); recs = append(recs, r); mu.Unlock() }}
+	if s := r.TLSUpstreamSource(); s != TLSHostAddr.Addr() {
+		t.Fatalf("the proxy's IPv4 source is %v, want the TAP's address (masquerade on the default route's egress)", s)
+	}
 	pctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	for _, a := range [][2]string{{"tcp4", "169.254.45.2:8443"}, {"tcp6", "[fd67:6374:6c73::2]:8443"}} {

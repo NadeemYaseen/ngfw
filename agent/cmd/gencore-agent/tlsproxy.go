@@ -82,6 +82,9 @@ func runTLSProxy(args []string, _, stderr *os.File) int {
 			link.Record(r)
 		},
 		Logger: log,
+		// IPv4 servers from the TAP's address when the agent says source NAT carries it: the
+		// connections are then VPP transit traffic, not the host's (ADR-0181 addendum 2026-12-31).
+		Source4: link.Source4,
 	}
 	// The addresses are on the proxy's TAP, which the agent creates with VPP: wait for them.
 	// IPv6 is served beside IPv4 once its address exists (ADR-0181 addendum 2026-12-31); an
@@ -151,10 +154,12 @@ func tlsCAName() string {
 	return name
 }
 
-// serveTLSProxy answers the TLS inspection proxy: names' web categories and its records.
+// serveTLSProxy answers the TLS inspection proxy: names' web categories, its records, and the
+// source of its IPv4 connections to servers.
 func (dp *dataplaneLink) serveTLSProxy(ctx context.Context, log *slog.Logger) {
 	for ctx.Err() == nil {
-		err := tlsproxy.ServeLink(ctx, render.TLSProxySocket, access.GroupID("gencore-tlsproxy"), dp.urlcats.Categories, dp.tlsRecords)
+		err := tlsproxy.ServeLink(ctx, render.TLSProxySocket, access.GroupID("gencore-tlsproxy"),
+			tlsproxy.LinkHandlers{Categories: dp.urlcats.Categories, Records: dp.tlsRecords, Upstream: dp.r.TLSUpstreamSource})
 		if ctx.Err() != nil {
 			return
 		}

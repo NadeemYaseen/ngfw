@@ -265,6 +265,36 @@ func (c *fwCompiler) compileGfwV2(cfg *appconfig.Config) {
 			st.GfwV2.Pairs[GfwV2PairKey{idx[src], idx[dst]}] = p
 		}
 	}
+	// The TLS inspection proxy's TAP (ADR-0181 addendum 2026-12-31) is a zone of its own, in
+	// the main table: the proxy's connections to servers start their sessions there (gfw judged
+	// the clients' connections before gdpi steered them to the proxy), and its replies to the
+	// clients match the clients' sessions (one context per table). It reaches every zone and
+	// VPP's own end of the TAP (neighbour discovery: gfw sees that as the zone to itself); no
+	// zone reaches it.
+	if st.TLS.Tap {
+		if len(names) == GfwV2MaxZones {
+			c.probs = append(c.probs, problem("/security/firewall_engine", "dataplane.v2_zones", "gfw v2 holds at most %d zones, the TLS inspection proxy's included", GfwV2MaxZones))
+			return
+		}
+		t := uint8(len(names))
+		st.GfwV2.Zones[TLSHostIf] = t
+		st.GfwV2.ZoneNames = append(names, TLSZoneName)
+		for z := range t {
+			st.GfwV2.Pairs[GfwV2PairKey{t, z}] = GfwV2Pair{DefaultAllow: true}
+			st.GfwV2.Pairs[GfwV2PairKey{z, t}] = GfwV2Pair{}
+		}
+		st.GfwV2.Pairs[GfwV2PairKey{t, t}] = GfwV2Pair{DefaultAllow: true}
+	}
+}
+
+// v2Interface is the interface an OpSetV2Zone binds: a configured one, or the TLS proxy's TAP
+// by its name (ADR-0181 addendum 2026-12-31).
+func v2Interface(st *State, n string) Interface {
+	i := st.Interfaces[n]
+	if n == TLSHostIf {
+		i.Name = n
+	}
+	return i
 }
 
 // pairACL is one zone pair's ACL and default action. Allows are plain permits: gfw judges a

@@ -23,3 +23,4 @@ docs/guide/admin-guide.page.html
 !os/mkosi/**/bin/
 web/e2e/out/
 /site/
+tools/lab/tlsload/tlsload

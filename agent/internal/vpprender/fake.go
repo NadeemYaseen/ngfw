@@ -319,6 +319,7 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 		st.TLS.Tap = true
 	case OpDelTLSTap:
 		st.TLS = TLSSteer{}
+		delete(st.GfwV2.Zones, TLSHostIf) // VPP drops an interface's binding with it
 	case OpAddExport:
 		if st.Flows.Enabled {
 			return fmt.Errorf("flow export exists")
@@ -655,7 +656,14 @@ func (f *FakeDataplane) Exec(_ context.Context, op Op) error {
 			return fmt.Errorf("gfw v2: not in VPP")
 		}
 		if _, ok := st.Interfaces[op.Interface.Name]; !ok {
-			return fmt.Errorf("gfw v2 zone: interface %s missing", op.Interface.Name)
+			switch {
+			case op.Interface.Name == TLSHostIf && st.TLS.Tap:
+			case op.Interface.Name == TLSHostIf && op.V2Zone == GfwV2ZoneNone:
+				delete(st.GfwV2.Zones, TLSHostIf) // the TAP went first (as GoVPP)
+				return nil
+			default:
+				return fmt.Errorf("gfw v2 zone: interface %s missing", op.Interface.Name)
+			}
 		}
 		delete(st.GfwV2.AfterNAT, op.Interface.Name)
 		if op.V2Zone == GfwV2ZoneNone {

@@ -2,6 +2,7 @@ package tlsproxy
 
 import (
 	"context"
+	"net/netip"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -16,7 +17,7 @@ func TestLink(t *testing.T) {
 	var got []Record
 	asked := 0
 	go func() {
-		_ = ServeLink(ctx, sock, -1, func(h string) []string {
+		_ = ServeLink(ctx, sock, -1, LinkHandlers{Categories: func(h string) []string {
 			mu.Lock()
 			asked++
 			mu.Unlock()
@@ -24,7 +25,8 @@ func TestLink(t *testing.T) {
 				return []string{"bank"}
 			}
 			return nil
-		}, func(rs []Record) { mu.Lock(); got = append(got, rs...); mu.Unlock() })
+		}, Records: func(rs []Record) { mu.Lock(); got = append(got, rs...); mu.Unlock() },
+			Upstream: func() netip.Addr { return netip.MustParseAddr("169.254.45.2") }})
 	}()
 	l := &Link{Path: sock}
 	var cats []string
@@ -36,6 +38,9 @@ func TestLink(t *testing.T) {
 	}
 	if len(cats) != 1 || cats[0] != "bank" {
 		t.Fatalf("categories %v", cats)
+	}
+	if a := l.Source4(); a != netip.MustParseAddr("169.254.45.2") {
+		t.Fatalf("upstream source %v", a)
 	}
 	l.Categories("mybank.test") // cached
 	mu.Lock()

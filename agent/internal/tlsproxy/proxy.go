@@ -80,8 +80,12 @@ type Proxy struct {
 	Log func(Record)
 	// Roots verifies servers (nil: the system's roots).
 	Roots *x509.CertPool
-	// Dial reaches servers (nil: a net.Dialer). The proxy connects from its own address.
+	// Dial reaches servers (nil: a net.Dialer, from Source4 for IPv4 servers). The proxy
+	// connects from its own address.
 	Dial func(ctx context.Context, network, addr string) (net.Conn, error)
+	// Source4 is the address the default Dial connects to IPv4 servers from (nil, or invalid:
+	// the kernel's choice). On the appliance, the agent's answer (ADR-0181 addendum 2026-12-31).
+	Source4 func() netip.Addr
 	// Destination is the connection's original server (nil: conntrack's original destination
 	// of a redirected connection, else its local address).
 	Destination func(net.Conn) netip.AddrPort
@@ -130,8 +134,17 @@ func (p *Proxy) init() {
 			p.PinnedFor = time.Hour
 		}
 		if p.Dial == nil {
-			d := &net.Dialer{Timeout: dialTimeout, KeepAlive: 30 * time.Second}
-			p.Dial = d.DialContext
+			p.Dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
+				d := net.Dialer{Timeout: dialTimeout, KeepAlive: 30 * time.Second}
+				if p.Source4 != nil {
+					if ap, err := netip.ParseAddrPort(addr); err == nil && ap.Addr().Unmap().Is4() {
+						if s := p.Source4(); s.Is4() {
+							d.LocalAddr = &net.TCPAddr{IP: s.AsSlice()}
+						}
+					}
+				}
+				return d.DialContext(ctx, network, addr)
+			}
 		}
 		if p.Destination == nil {
 			p.Destination = func(c net.Conn) netip.AddrPort {

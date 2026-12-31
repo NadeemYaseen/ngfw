@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"sync"
@@ -18,7 +19,8 @@ import (
 
 // LinkRequest is one request on the agent's socket.
 type LinkRequest struct {
-	// Op is "categories" (Host) or "records" (Records).
+	// Op is "categories" (Host), "records" (Records) or "upstream" (the source of the proxy's
+	// IPv4 connections to servers).
 	Op      string   `json:"op"`
 	Host    string   `json:"host,omitempty"`
 	Records []Record `json:"records,omitempty"`
@@ -27,15 +29,26 @@ type LinkRequest struct {
 // LinkReply answers it.
 type LinkReply struct {
 	Categories []string `json:"categories,omitempty"`
-	Error      string   `json:"error,omitempty"`
+	// Source4 answers "upstream": the address to dial IPv4 servers from ("" the namespace's
+	// default route; ADR-0181 addendum 2026-12-31).
+	Source4 string `json:"source4,omitempty"`
+	Error   string `json:"error,omitempty"`
+}
+
+// LinkHandlers are the agent's answers: a name's web categories, the records, and the source of
+// the proxy's IPv4 connections (invalid: none). Any may be nil.
+type LinkHandlers struct {
+	Categories func(host string) []string
+	Records    func([]Record)
+	Upstream   func() netip.Addr
 }
 
 // maxLinkRecords bounds one request's records (and the agent's read).
 const maxLinkRecords = 1000
 
 // ServeLink answers the proxy on the Unix socket path, made in a directory of group gid (-1:
-// unchanged). lookup gives a name's categories; record takes the records.
-func ServeLink(ctx context.Context, path string, gid int, lookup func(host string) []string, record func([]Record)) error {
+// unchanged), with h.
+func ServeLink(ctx context.Context, path string, gid int, h LinkHandlers) error {
 	if err := os.MkdirAll(filepath.Dir(filepath.Dir(path)), 0o755); err != nil {
 		return err
 	}
@@ -74,13 +87,13 @@ func ServeLink(ctx context.Context, path string, gid int, lookup func(host strin
 		go func() {
 			defer func() { <-sem }()
 			defer c.Close()
-			serveLinkConn(c, lookup, record)
+			serveLinkConn(c, h)
 		}()
 	}
 }
 
 // serveLinkConn answers requests on one connection until it closes or idles for a minute.
-func serveLinkConn(c net.Conn, lookup func(string) []string, record func([]Record)) {
+func serveLinkConn(c net.Conn, h LinkHandlers) {
 	dec, enc := json.NewDecoder(c), json.NewEncoder(c)
 	for {
 		_ = c.SetDeadline(time.Now().Add(time.Minute))
@@ -91,15 +104,21 @@ func serveLinkConn(c net.Conn, lookup func(string) []string, record func([]Recor
 		var rep LinkReply
 		switch req.Op {
 		case "categories":
-			if lookup != nil && req.Host != "" && len(req.Host) <= 253 {
-				rep.Categories = lookup(req.Host)
+			if h.Categories != nil && req.Host != "" && len(req.Host) <= 253 {
+				rep.Categories = h.Categories(req.Host)
 			}
 		case "records":
 			if len(req.Records) > maxLinkRecords {
 				req.Records = req.Records[:maxLinkRecords]
 			}
-			if record != nil {
-				record(req.Records)
+			if h.Records != nil {
+				h.Records(req.Records)
+			}
+		case "upstream":
+			if h.Upstream != nil {
+				if a := h.Upstream(); a.Is4() {
+					rep.Source4 = a.String()
+				}
 			}
 		default:
 			rep.Error = "unknown op"
@@ -125,7 +144,14 @@ type Link struct {
 	cache   map[string]cached
 	queue   chan Record
 	Dropped int64
+	// source4 is the last "upstream" answer and when it was asked (under mu).
+	source4   netip.Addr
+	source4At time.Time
 }
+
+// upstreamFor is how long an "upstream" answer is kept: a commit that changes the default
+// route or its source NAT takes effect for new connections within it.
+const upstreamFor = 10 * time.Second
 
 type cached struct {
 	cats []string
@@ -201,6 +227,29 @@ func (l *Link) Categories(host string) []string {
 	l.cache[host] = cached{cats: rep.Categories, at: time.Now()}
 	l.mu.Unlock()
 	return rep.Categories
+}
+
+// Source4 is the address to dial IPv4 servers from: the agent's answer, kept for upstreamFor;
+// with the agent away, invalid (the namespace's default route, which always works).
+func (l *Link) Source4() netip.Addr {
+	l.init()
+	l.mu.Lock()
+	a, at := l.source4, l.source4At
+	l.mu.Unlock()
+	if !at.IsZero() && time.Since(at) < upstreamFor {
+		return a
+	}
+	rep, err := l.ask(LinkRequest{Op: "upstream"})
+	a = netip.Addr{}
+	if err == nil && rep.Source4 != "" {
+		if p, perr := netip.ParseAddr(rep.Source4); perr == nil && p.Is4() {
+			a = p
+		}
+	}
+	l.mu.Lock()
+	l.source4, l.source4At = a, time.Now()
+	l.mu.Unlock()
+	return a
 }
 
 // Record queues r for the agent.

@@ -111,3 +111,80 @@ func TestTLSSteer(t *testing.T) {
 		}
 	}
 }
+
+// TestTLSUpstreamNATed: the proxy's IPv4 connections enter VPP from its TAP only when source
+// NAT translates every interface the IPv4 default route leaves by (ADR-0181 addendum
+// 2026-12-31); else they keep the host's path.
+func TestTLSUpstreamNATed(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		cfg   func() *appconfig.Config
+		multi bool
+		want  bool
+	}{
+		{"masquerade", natConfig, false, true},
+		{"multi-WAN with a DHCP link", wanConfig, true, true},
+		{"no source NAT", func() *appconfig.Config { c := natConfig(); c.Policy.NATRules = nil; return c }, false, false},
+	} {
+		fake := NewFakeDataplane("eth1", "eth2", "eth3")
+		cfg := tc.cfg()
+		cfg.Security.TLSInspection = appconfig.TLSInspection{Enabled: true, NoticeAccepted: true, Sources: []string{"10.0.1.0/24"}}
+		want, _ := wanApply(t, fake, cfg)
+		if tc.multi {
+			lease(fake)
+			want, _ = wanApply(t, fake, cfg)
+		}
+		cur, _ := fake.Dump(t.Context())
+		if got := tlsUpstreamNATed(want, cur); got != tc.want {
+			t.Fatalf("%s: %v, want %v (NAT outputs %v)", tc.name, got, tc.want, want.NAT.Outputs)
+		}
+	}
+	// Without the TAP, never.
+	st := &State{}
+	if tlsUpstreamNATed(st, st) {
+		t.Fatal("without TLS inspection")
+	}
+}
+
+// TestTLSSteerV2Zone: with gfw v2, the proxy's TAP is a zone of its own that reaches every zone
+// and itself and that no zone reaches; it goes with the TAP.
+func TestTLSSteerV2Zone(t *testing.T) {
+	fake := NewFakeDataplane("eth1", "eth2", "eth3")
+	cfg := natConfig()
+	cfg.Security.FirewallEngine = appconfig.FirewallEngineV2
+	cfg.Security.TLSInspection = appconfig.TLSInspection{Enabled: true, NoticeAccepted: true, Sources: []string{"10.0.1.0/24"}}
+	wanApply(t, fake, cfg)
+	st, _ := fake.Dump(t.Context())
+	z, ok := st.GfwV2.Zones[TLSHostIf]
+	if !ok {
+		t.Fatalf("the TAP has no zone: %v", st.GfwV2.Zones)
+	}
+	others := 0
+	for n, o := range st.GfwV2.Zones {
+		if n == TLSHostIf {
+			continue
+		}
+		others++
+		if p, ok := st.GfwV2.Pairs[GfwV2PairKey{z, o}]; !ok || !p.DefaultAllow || p.ACL != "" {
+			t.Fatalf("TAP to %s: %+v", n, p)
+		}
+		if p := st.GfwV2.Pairs[GfwV2PairKey{o, z}]; p.DefaultAllow {
+			t.Fatalf("%s reaches the TAP", n)
+		}
+	}
+	if others == 0 || !st.GfwV2.Pairs[GfwV2PairKey{z, z}].DefaultAllow {
+		t.Fatalf("zones %v pairs %v", st.GfwV2.Zones, st.GfwV2.Pairs)
+	}
+	cfg.Security.TLSInspection.Enabled = false
+	wanApply(t, fake, cfg)
+	st, _ = fake.Dump(t.Context())
+	if _, ok := st.GfwV2.Zones[TLSHostIf]; ok || st.TLS.Tap {
+		t.Fatalf("left after disabling: %v", st.GfwV2.Zones)
+	}
+	// The policy's zones are unchanged, so no zone took the TAP's index: no pair may name it.
+	for k := range st.GfwV2.Pairs {
+		if k.Src == z || k.Dst == z {
+			t.Fatalf("pair left %+v", k)
+		}
+	}
+}

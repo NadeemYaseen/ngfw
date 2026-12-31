@@ -17,6 +17,7 @@
 #   - tls-bypass.lab is passed through: the client sees the server's own certificate;
 #   - QUIC (UDP 443) from the client is dropped, UDP to another port passes;
 #   - GET /api/v1/analytics/web/inspected lists the full URL with status 200, and the bypass.
+# TLS_PERF=1 then measures throughput (see the end of the script).
 # Everything is restored at the end (not with TLS_CHECK_KEEP=1, to look around).
 # shellcheck disable=SC2029,SC2154 # commands for the VMs are built here; lab.env and api.sh set the variables
 set -uo pipefail
@@ -167,4 +168,55 @@ done
 if [ -n "$seen" ]; then ok "the log has the request's full URL, the bypass and the refusal"; else bad "log: $(head -c 600 "$work/log.json")"; fi
 
 [ "$fail" = 0 ] && echo "TLS INSPECTION CHECK PASSED" || echo "TLS INSPECTION CHECK FAILED"
+
+# TLS_PERF=1: throughput (ADR-0181 follow-up), with tools/lab/tlsload against a second address
+# (PERF_SITE): bulk (4 connections, 64 MiB responses) and handshakes (16 workers, a new
+# connection per 1 KiB request), each decrypted, bypassed (spliced by the proxy) and with
+# inspection off (VPP only); the proxy's CPU during the decrypted runs. Lab VM figures, not
+# hardware ones.
+if [ -n "${TLS_PERF:-}" ] && [ "$fail" = 0 ]; then
+  PERF_SITE=198.51.100.11
+  PERF_SECS=${TLS_PERF_SECS:-20}
+  echo "== throughput: $PERF_SITE, ${PERF_SECS}s per run"
+  # A static build (CGO_ENABLED=0 go build -o tools/lab/tlsload/tlsload ./tools/lab/tlsload), or
+  # built here when Go is installed.
+  bin=${TLS_LOAD_BIN:-$here/tlsload/tlsload}
+  if [ ! -x "$bin" ]; then
+    (cd "$here/../.." && CGO_ENABLED=0 go build -o "$work/tlsload" ./tools/lab/tlsload) || { bad "build tlsload (set TLS_LOAD_BIN)"; exit 1; }
+    bin=$work/tlsload
+  fi
+  { rcp server "$bin" /tmp/tlslab/tlsload && rcp client "$bin" /tmp/tlsload; } || { bad "copy tlsload"; exit 1; }
+  rsh server "sudo ip addr add $PERF_SITE/32 dev lo 2>/dev/null; cd /tmp/tlslab && sudo sh -c 'nohup ./tlsload serve -addr $PERF_SITE:443 \
+    -cert tls-test.lab.pem,tls-bypass.lab.pem -key tls-test.lab.key,tls-bypass.lab.key >/tmp/tlslab/load.log 2>&1 &'"
+  rsh client "sudo ip route replace $PERF_SITE/32 via $IP_LAN_appliance" || bad "client route to $PERF_SITE"
+  sleep 1
+  rsh appliance "nproc; grep -m1 'model name' /proc/cpuinfo" | tr '\n' ' ' | sed 's/^/  appliance CPUs: /'; echo
+  proxy_cpu() { rsh appliance "pid=\$(systemctl show -p MainPID --value gencore-tlsproxy); awk '{print \$14+\$15}' /proc/\$pid/stat"; }
+  load() { # name sni ca args...
+    local name=$1 sni=$2 ca=$3; shift 3
+    local r
+    r=$(rsh client "/tmp/tlsload run -addr $PERF_SITE:443 -sni $sni -ca /tmp/$ca -d ${PERF_SECS}s $*")
+    printf '  %-28s %s\n' "$name" "$r"
+    echo "$name $r" >>"$work/perf.txt"
+  }
+  t0=$(proxy_cpu)
+  load "decrypted bulk" tls-test.lab insp.pem -c 4 -size 67108864
+  t1=$(proxy_cpu)
+  load "decrypted handshakes" tls-test.lab insp.pem -c 16 -size 1024 -new
+  t2=$(proxy_cpu)
+  awk -v a="$t0" -v b="$t1" -v c="$t2" -v s="$PERF_SECS" 'BEGIN { printf "  proxy CPU: bulk %.2f cores, handshakes %.2f cores\n", (b-a)/100/s, (c-b)/100/s }'
+  load "bypassed bulk" tls-bypass.lab labca.pem -c 4 -size 67108864
+  load "bypassed handshakes" tls-bypass.lab labca.pem -c 16 -size 1024 -new
+  python3 -I -c 'import json,sys; c=json.load(open(sys.argv[1])); c["security"]["tls_inspection"]["enabled"]=False; json.dump(c,open(sys.argv[2],"w"))' \
+    "$work/tls.json" "$work/off.json"
+  if commit "$work/off.json" "DPI-10 lab check: inspection off for the baseline"; then
+    load "off bulk" tls-test.lab labca.pem -c 4 -size 67108864
+    load "off handshakes" tls-test.lab labca.pem -c 16 -size 1024 -new
+  else
+    bad "inspection off for the baseline"
+  fi
+  rsh server "sudo pkill -x tlsload; sudo ip addr del $PERF_SITE/32 dev lo 2>/dev/null"
+  rsh client "sudo ip route del $PERF_SITE/32 2>/dev/null; rm -f /tmp/tlsload"
+  if grep -q '"errors":[1-9]' "$work/perf.txt"; then bad "errors during the throughput runs"; fi
+fi
 exit "$fail"

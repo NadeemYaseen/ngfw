@@ -1158,9 +1158,17 @@ func (g *GoVPP) Exec(ctx context.Context, op Op) error {
 		}
 		return nil
 	case OpSetV2Zone:
-		sw, err := g.idx(op.Interface.Name)
-		if err != nil {
-			return err
+		var sw interface_types.InterfaceIndex
+		var err error
+		switch {
+		case op.Interface.Name == TLSHostIf && !g.hasTLS && op.V2Zone == GfwV2ZoneNone:
+			return nil // the TAP went first, and its binding with it
+		case op.Interface.Name == TLSHostIf && g.hasTLS:
+			sw = g.tlsIdx
+		default:
+			if sw, err = g.idx(op.Interface.Name); err != nil {
+				return err
+			}
 		}
 		if _, err := gfw.NewServiceClient(g.conn).GfwV2InterfaceSet(ctx, &gfw.GfwV2InterfaceSet{SwIfIndex: sw, Zone: op.V2Zone, AfterNat: op.On}); err != nil {
 			return fmt.Errorf("gfw v2 zone %s: %w", op.Interface.Name, err)
@@ -3764,7 +3772,11 @@ func (g *GoVPP) dumpGfwV2(ctx context.Context, st *State) error {
 		return fmt.Errorf("gfw_v2_interface_dump: %w", err)
 	}
 	for _, z := range zs {
-		if n := g.Name(uint32(z.SwIfIndex)); n != "" {
+		n := g.Name(uint32(z.SwIfIndex))
+		if g.hasTLS && z.SwIfIndex == g.tlsIdx {
+			n = TLSHostIf // the TLS proxy's TAP (ADR-0181 addendum 2026-12-31)
+		}
+		if n != "" {
 			st.GfwV2.Zones[n] = z.Zone
 			if z.AfterNat {
 				st.GfwV2.AfterNAT[n] = true

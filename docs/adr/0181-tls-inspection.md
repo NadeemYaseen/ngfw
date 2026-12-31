@@ -247,3 +247,44 @@ IPv6 sources are inspected the way IPv4 ones are (§3), with these additions.
   - `TestDPFilterTLSInspection` checks the rendered rules with `nft -c`;
   - `TestLiveTLSSteer` (v1 and v2 engines) decrypts a request over IPv4 and one over IPv6 on
     the dev VPP, and checks that the namespace has no default route through the TAP.
+
+## Addendum 2026-12-31 (later): the proxy's IPv4 connections through the data plane
+
+**Found on the lab appliance** (2 vCPU VM, `TLS_PERF=1` of `tools/lab/tls-inspection-check.sh`):
+
+| Case | Bulk | New connections |
+| --- | --- | --- |
+| Decrypted | 29 Mbit/s | 539/s |
+| Bypassed (spliced) | 26 Mbit/s | 293/s |
+| Inspection off | 5,280 Mbit/s | 938/s |
+
+- The proxy used 0.04 cores in the decrypted bulk run, so decryption was not the limit.
+- **Cause:** the proxy's connections to servers left by the namespace's default route
+  (§3), as the appliance's own traffic. Their replies are addressed to the appliance, so VPP
+  hands them to the host, and control-plane policing (ADR-0041, 10,000 packets/s by default,
+  for everything the host receives) drops them. `ip4-punt-policer drop` rose by 2,243 during
+  one 12 s transfer. TCP through a dropping policer collapses far below the policer's rate.
+- **Decision:** the proxy dials IPv4 servers from its TAP address, 169.254.45.2. The existing
+  reply rule (`from 169.254.45.2 lookup 0x544c53`) sends these connections into VPP through
+  the TAP, where they are transit traffic:
+  - source NAT translates them on the way out, since it translates everything leaving its
+    egress interface (the agent's `dataplane.snat_scope` warning). The replies come back
+    through the TAP and are never punted;
+  - this works only where source NAT translates every interface the IPv4 default route leaves
+    by, otherwise 169.254.45.2 would leave unchanged and never be answered. The agent decides
+    from the applied state after each reconcile (`tlsUpstreamNATed`: the main table's IPv4
+    default routes and DHCP leases, against `NAT.Outputs`). The proxy asks over its socket
+    (`"upstream"`, kept 10 s). Without NAT, or with the agent away, it keeps the host path;
+  - **gfw v2:** the TAP is a zone of its own, `gencore/tls-inspection`, in the main table. The
+    proxy's connections start sessions there. Its replies to the clients match the clients'
+    sessions, since there is one context per table (ADR-0130 §1). It reaches every zone and
+    itself (neighbour discovery to VPP's end); no zone reaches it. gfw judged the clients'
+    connections before gdpi steered them, so the proxy's own connections are not judged again.
+    gfw v1 needed nothing: the TAP has no ACL;
+  - IPv6 keeps the host path: there is no NAT66 for the TAP's unique-local address. Its
+    throughput stays bounded by control-plane policing (in the guide).
+- **Tests:**
+  - `TestTLSUpstreamNATed`: masquerade, multi-WAN with a DHCP link, no NAT;
+  - `TestTLSSteerV2Zone`;
+  - `TestLiveTLSSteer` (v1 and v2) connects to the server from 169.254.45.2 through VPP, as
+    the agent decides.

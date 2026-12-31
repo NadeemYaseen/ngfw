@@ -145,6 +145,9 @@ type Renderer struct {
 	zeekGen   atomic.Uint64 // incremented whenever the Zeek TAP is (re)created
 	zeekIfs   atomic.Pointer[[]string]
 	wan       atomic.Pointer[[]WANInfo]
+	// tlsUp: the TLS inspection proxy's IPv4 connections enter VPP from its TAP (ADR-0181
+	// addendum 2026-12-31), as of the last converged reconcile.
+	tlsUp atomic.Bool
 	// wanHost are the links' kernel routes and rules last mirrored (under mu).
 	wanHost      []hostroute.Route
 	wanHostRules []hostroute.Rule
@@ -425,6 +428,7 @@ func (r *Renderer) reconcile(ctx context.Context, cfg *appconfig.Config, commit 
 			ops = r.cutAccess(ctx, dp, cur, want, ops)
 			infos := wanInfos(want, len(want.WAN.Links) > 0)
 			r.wan.Store(&infos)
+			r.tlsUp.Store(tlsUpstreamNATed(want, cur))
 			r.v6watch = v6Watched(want)
 			wc := want.Clone()
 			r.ra.Store(&wc.RA)
@@ -708,6 +712,16 @@ func (r *Renderer) RunIPv6Watch(ctx context.Context, interval time.Duration) {
 		}
 		r.log.Info("IPv6 addresses from the ISP changed; firewall and router advertisements updated", "addresses", fmt.Sprint(now), "operations", len(ops))
 	}
+}
+
+// TLSUpstreamSource is the address the TLS inspection proxy dials IPv4 servers from: its TAP
+// address when source NAT translates every IPv4 default-route egress (its connections are then
+// VPP transit traffic, not the host's), else invalid (the namespace's default route).
+func (r *Renderer) TLSUpstreamSource() netip.Addr {
+	if r.tlsUp.Load() {
+		return TLSHostAddr.Addr()
+	}
+	return netip.Addr{}
 }
 
 // RouterAdverts are the IPv6 router advertisements of the configuration last applied

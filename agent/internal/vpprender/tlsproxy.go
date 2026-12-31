@@ -27,6 +27,8 @@ const (
 	// TLSProxyPort is the proxy's port in the dataplane netns; the redirect sends the inspected
 	// clients' HTTPS there.
 	TLSProxyPort = 8443
+	// TLSZoneName names the proxy TAP's gfw v2 zone; "/" is never in a policy zone's name.
+	TLSZoneName = "gencore/tls-inspection"
 )
 
 var (
@@ -135,4 +137,59 @@ func tlsRouteRules(st *State) ([]ACLRule, []WANRoute) {
 		}
 	}
 	return rules, routes
+}
+
+// tlsUpstreamNATed reports whether the proxy's own IPv4 connections can enter VPP from its TAP
+// (ADR-0181 addendum 2026-12-31): every interface the main table's IPv4 default route leaves by
+// is translated by source NAT (all traffic leaving such an interface is, NAT.Outputs), so the
+// proxy's address is replaced on the way out and the replies come back to the TAP as transit
+// traffic. Otherwise its connections take the namespace's default route: the host's path,
+// which control-plane policing limits (ADR-0041).
+func tlsUpstreamNATed(want, cur *State) bool {
+	if !want.TLS.Tap {
+		return false
+	}
+	var egress []string
+	for k := range want.Routes {
+		if k.Table != 0 || k.Prefix.Bits() != 0 || !k.Prefix.Addr().Is4() {
+			continue
+		}
+		n := k.Interface
+		if n == "" {
+			n = connectedInterface(want, k.NextHop)
+		}
+		if n == "" {
+			n = connectedInterface(cur, k.NextHop) // a DHCP link's address is its lease's
+		}
+		if n == "" {
+			return false // a blackhole, or a next hop on no interface: not known to be translated
+		}
+		egress = append(egress, n)
+	}
+	for n, i := range want.Interfaces {
+		if i.DHCP && cur.DHCPRouters[n].IsValid() {
+			egress = append(egress, n) // the lease's default route, VPP's DHCP client's own
+		}
+	}
+	if len(egress) == 0 {
+		return false
+	}
+	for _, n := range egress {
+		if !want.NAT.Outputs[n] {
+			return false
+		}
+	}
+	return true
+}
+
+// connectedInterface is the interface with an address whose prefix holds a ("" none).
+func connectedInterface(st *State, a netip.Addr) string {
+	for _, n := range st.ordered() {
+		for _, p := range st.Interfaces[n].Addresses {
+			if p.Masked().Contains(a) {
+				return n
+			}
+		}
+	}
+	return ""
 }

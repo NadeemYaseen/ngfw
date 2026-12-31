@@ -641,8 +641,13 @@ func Diff(cur, want *State) []Op {
 			}
 		}
 		for _, n := range slices.Sorted(maps.Keys(cur.GfwV2.Zones)) {
-			if z, ok := want.GfwV2.Zones[n]; !ok || z != cur.GfwV2.Zones[n] || gone(n) {
-				add(Op{Kind: OpSetV2Zone, Interface: cur.Interfaces[n], V2Zone: GfwV2ZoneNone})
+			// The TLS proxy's TAP is no configured interface: gone when no longer wanted.
+			g := gone(n)
+			if n == TLSHostIf {
+				g = !want.TLS.Tap
+			}
+			if z, ok := want.GfwV2.Zones[n]; !ok || z != cur.GfwV2.Zones[n] || g {
+				add(Op{Kind: OpSetV2Zone, Interface: v2Interface(cur, n), V2Zone: GfwV2ZoneNone})
 			}
 		}
 		for _, z := range slices.Sorted(maps.Keys(cur.GfwV2.Flood)) {
@@ -1131,7 +1136,7 @@ func Diff(cur, want *State) []Op {
 		}
 		for _, n := range slices.Sorted(maps.Keys(want.GfwV2.Zones)) {
 			if z, ok := cur.GfwV2.Zones[n]; !ok || z != want.GfwV2.Zones[n] || cur.GfwV2.AfterNAT[n] != want.GfwV2.AfterNAT[n] || recreate[n] {
-				add(Op{Kind: OpSetV2Zone, Interface: want.Interfaces[n], V2Zone: want.GfwV2.Zones[n], On: want.GfwV2.AfterNAT[n]})
+				add(Op{Kind: OpSetV2Zone, Interface: v2Interface(want, n), V2Zone: want.GfwV2.Zones[n], On: want.GfwV2.AfterNAT[n]})
 			}
 		}
 		for _, k := range sortedPairKeys(want.GfwV2.Pairs) {
