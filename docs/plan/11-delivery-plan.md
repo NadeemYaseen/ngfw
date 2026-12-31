@@ -17,8 +17,9 @@ left, generated from the task list. Review it at every milestone.
   - 0.0.3 released 2026-12-31 (tag `v0.0.3` on `release-0.0.3`): fresh install, upgrade from
     the site's hand-patched 0.0.2 on a VMware-like VM (QA-04), HA failover, smoke test and
     feature checks passed on the lab;
-  - 0.0.4, the next candidate from master, adds TLS inspection (DPI-10, ADR-0181, ADR-0182),
-    lab-checked on the 0.0.4 development bundle.
+  - 0.0.4 released 2026-12-31 (tag `v0.0.4`): TLS inspection (DPI-10, ADR-0181, ADR-0182);
+    fresh install, upgrades from 0.0.3 and from the site's hand-patched 0.0.2, feature, TLS and
+    HA checks passed on the lab.
 - **Built:** M1 to M3 are largely built, and most of M4's session engine (FW-08..11, AGT-11)
   is too; what is left is mostly lab, device and hardware runs (§9, `12-remaining-work.md`).
 - **Team:** the product owner and Claude. There is no reference hardware, and none will be
@@ -230,11 +231,8 @@ Settled by industry practice unless the owner decides otherwise:
 
 ## 9. Next actions (2026-12-31)
 
-1. **Release 0.0.4** from master (TLS inspection): the release process
-   ([09-release-process.md](09-release-process.md)) on the candidate: fresh install, upgrade
-   from 0.0.3 and from the site's hand-patched 0.0.2 (QA-04), smoke test, feature checks and the
-   TLS inspection check (`tools/lab/tls-inspection-check.sh`). Delivered unsigned, checked by
-   SHA-256, as 0.0.3 was.
+1. **Deliver 0.0.4** (released 2026-12-31) to the site: the upgrade from the hand-patched 0.0.2
+   passed on a VMware-like VM. Delivered unsigned, checked by SHA-256, as 0.0.3 was.
 2. **Gates of the first shipment to an external customer**, deferred by the owner to the end of
    development and testing: the release key ceremony (OPEN-Q23, SEC-02), the licence signing key
    (DOC-04) and the support contacts (OPEN-Q24).

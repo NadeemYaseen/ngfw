@@ -1,6 +1,6 @@
 # Gencore NGFW release notes
 
-## 0.0.4 (January 2027)
+## 0.0.4 (December 2026)
 
 TLS inspection: the appliance can decrypt the HTTPS of the clients you choose, so the full
 address of each page is known and logged, and the IDS/IPS inspects what was decrypted. The

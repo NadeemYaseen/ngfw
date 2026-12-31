@@ -15,7 +15,7 @@ in section 12 of the guide. "Not on hardware" means measured or tested in virtua
 | 0.0.1 | delivered 2026-12-02 |
 | 0.0.2 | released 2026-12-08; runs at the customer's site |
 | 0.0.3 | released 2026-12-31 |
-| 0.0.4 | release candidate: TLS inspection |
+| 0.0.4 | released 2026-12-31: TLS inspection |
 
 ## Installation and platform
 
