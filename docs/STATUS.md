@@ -23,6 +23,21 @@ Update at the end of every working session. Newest entry first.
   unverified.
 - **Next:** see the newest log entry.
 
+## 2026-12-31 (night): CI failures after the TLS pushes, fixed
+
+- **ci/go, `TestProxyCopiesExchanges` (-race):** over HTTP/2 the copy of a POST had an empty
+  body when the server answered without reading it. Fixed in c300ab4: after the exchange the
+  proxy reads what the client sent, up to 256 KiB and 2 s.
+- **ci/go, `TestInstallerEnablesAgentPlugins`:** the new `ip6_nd` binding was not in the
+  installer's binding-to-plugin map; it is VPP core (""). Missed locally because `./tools/...`
+  was not in the test run; the whole `./...` is run from now on.
+- **live, `TestLiveConformanceIPv6` with gfw v2 in shadow mode:** reproduced on the dev VPP
+  only after `TestLiveTLSSteer`. That test's cleanup left h2's route to the LAN
+  (`2001:db8:1::/64 via 2001:db8:64::1`), which took the conformance test's replies. Its
+  cleanup now removes its routes. A test defect, not a product one.
+- **CI watchers:** two of mine had a quoting error, retried until the public GitHub API's
+  hourly limit was spent, and reported nothing. Polling now goes through a script file.
+
 ## 2026-12-31 (evening): decrypted HTTPS to the IDS/IPS (DPI-10's last follow-up, ADR-0182)
 
 - **What it does:** the proxy sends Suricata a copy of each decrypted exchange, just after it.

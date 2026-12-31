@@ -132,6 +132,9 @@ EOF
 			ip -6 rule del from fd67:6374:6c73::2 lookup 102; ip -6 route flush table 102'
 			ip netns exec dataplane ip route del default via 100.64.1.2; ip netns exec dataplane ip -6 route del default via 2001:db8:64::2
 			ip -n h1 addr del 2001:db8:1::10/64 dev veth-ap; ip -n h2 addr del 2001:db8:64::2/64 dev veth-bp; ip -n h2 addr del 2001:db8:5100::1/128 dev lo
+			# The routes too: h2's to the LAN outlives its address and took the replies of
+			# TestLiveConformanceIPv6, run after this test in CI (live workflow, 2026-12-31).
+			ip -n h2 -6 route del 2001:db8:1::/64 via 2001:db8:64::1; ip -n h1 -6 route del default via 2001:db8:1::1
 			pkill -x openssl`).Run()
 	})
 	for _, accept := range []string{"198.51.100.1:443", "[2001:db8:5100::1]:443"} {

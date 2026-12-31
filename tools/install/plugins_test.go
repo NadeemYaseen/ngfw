@@ -24,7 +24,7 @@ var pluginOf = map[string]string{
 	// af_packet attaches the dev and lab hosts' veths; an installed appliance uses DPDK or AF_XDP.
 	"af_packet": "", "af_xdp": "af_xdp_plugin.so",
 	"bond": "", "dhcp6_ia_na_client_cp": "", "dhcp6_pd_client_cp": "", "feature": "", "fib": "", "interface": "",
-	"ip": "", "ipfix_export": "", "ip_neighbor": "", "ipsec": "", "l2": "", "memclnt": "",
+	"ip": "", "ip6_nd": "", "ipfix_export": "", "ip_neighbor": "", "ipsec": "", "l2": "", "memclnt": "",
 	"rd_cp": "", "span": "", "vlib": "", "vpe": "",
 	"acl_types": "", "ethernet_types": "", "fib_types": "", "ikev2_types": "", "interface_types": "",
 	"ip_types": "", "ipsec_types": "", "mfib_types": "", "nat_types": "", "policer_types": "",
