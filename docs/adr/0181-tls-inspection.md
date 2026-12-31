@@ -191,9 +191,21 @@ For each connection, before any decryption, the policy decides by client, server
     reply table and rule;
   - the proxy's process, unit and sandbox (§5), its policy from the bypass domains and
     categories, the CA in the secret store, and `web_requests`.
-- **Left (DPI-10):**
-  - the API: CA download and import, and the inspection status;
-  - the UI, the guide, and a lab run on the appliance.
+- **Built (2026-12-31):**
+  - the API (CA download, import with its chain, renewal; the inspected-HTTPS log) and the UI
+    (Policy › TLS inspection), and guide section 7.6;
+  - `tools/lab/tls-inspection-check.sh` passed on the lab appliance, after an upgrade from 0.0.3
+    (gdpi built locally, not yet by CI):
+    - a server with an unverified certificate gets the block page, signed by the inspection CA;
+    - a decrypted request arrives, and its full URL is logged with its status;
+    - a bypass domain is passed through with the server's own certificate;
+    - QUIC is dropped, other UDP passes;
+    - the proxy runs as a dynamic user with no capabilities.
+- **Follow-ups:**
+  - the CI build of the gdpi change;
+  - IPv6;
+  - the decrypted requests to the IDS/IPS;
+  - a throughput measurement.
 - **Limits** (in the guide when it ships):
   - sites that ask for a client certificate cannot be decrypted (bypass them);
   - Encrypted Client Hello is passed through;

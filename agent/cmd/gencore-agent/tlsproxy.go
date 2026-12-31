@@ -120,13 +120,14 @@ func tlsInspectionCA(sec tlsproxy.SecretStore) (string, string, error) {
 	return tlsproxy.StoredCA(sec, tlsCAName(), time.Now())
 }
 
-// tlsCAName is the subject of a CA the appliance makes.
+// tlsCAName names the appliance in a CA it makes ("Gencore NGFW <host>"; NewCA adds
+// " TLS inspection CA").
 func tlsCAName() string {
 	name := "Gencore NGFW"
 	if h, err := os.Hostname(); err == nil && h != "" {
 		name += " " + h
 	}
-	return name + " TLS inspection CA"
+	return name
 }
 
 // serveTLSProxy answers the TLS inspection proxy: names' web categories and its records.

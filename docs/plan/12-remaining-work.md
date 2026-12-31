@@ -81,7 +81,7 @@ has not started.
 
 | ID | Title | Status | Size | Left |
 | --- | --- | --- | --- | --- |
-| DPI-10 | TLS inspection | todo | L | All; after legal and privacy review |
+| DPI-10 | TLS inspection | done (2026-12-31, ADR-0181; IPv6, IDS copy and throughput are follow-ups) | L | All; after legal and privacy review |
 | DP-10 | VPP upgrade cadence | todo | S | Recurring |
 
 ### Carried over: Step 0 (0.0.3, 1 left)

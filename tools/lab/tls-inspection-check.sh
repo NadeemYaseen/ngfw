@@ -5,6 +5,7 @@
 #   - the server VM gets 198.51.100.10/32 (an "Internet" address: gdpi steers only connections
 #     that follow the default route) and serves HTTPS on it with a lab CA's certificates for
 #     tls-test.lab and tls-bypass.lab; UDP 443 echo for the QUIC check;
+#   - the client routes that address through the appliance (its default route is management);
 #   - the appliance gets a default route via the server, and TLS inspection for the client's
 #     network with tls-bypass.lab never decrypted and full URLs logged.
 # Checks:
@@ -16,7 +17,7 @@
 #   - tls-bypass.lab is passed through: the client sees the server's own certificate;
 #   - QUIC (UDP 443) from the client is dropped, UDP to another port passes;
 #   - GET /api/v1/analytics/web/inspected lists the full URL with status 200, and the bypass.
-# Everything is restored at the end.
+# Everything is restored at the end (not with TLS_CHECK_KEEP=1, to look around).
 # shellcheck disable=SC2029,SC2154 # commands for the VMs are built here; lab.env and api.sh set the variables
 set -uo pipefail
 
@@ -54,16 +55,20 @@ python3 -I - "$work/running.json" "$work/base.json" "$work/tls.json" "$IP_WAN_se
 import json, sys
 c = json.load(open(sys.argv[1]))["config"]
 json.dump(c, open(sys.argv[2], "w"))
-c["network"].setdefault("static_routes", []).append({"prefix": "0.0.0.0/0", "next_hop": sys.argv[4], "description": "tls-inspection-check"})
+routes = c["network"].setdefault("static_routes", [])
+if not any(r.get("prefix") == "0.0.0.0/0" for r in routes):
+    routes.append({"prefix": "0.0.0.0/0", "next_hop": sys.argv[4], "description": "tls-inspection-check"})
 c.setdefault("security", {})["tls_inspection"] = {"enabled": True, "notice_accepted": True, "sources": [sys.argv[5]],
     "bypass_domains": ["tls-bypass.lab"], "log_urls": True}
 json.dump(c, open(sys.argv[3], "w"))
 EOF
 
 cleanup() {
+  if [ -n "${TLS_CHECK_KEEP:-}" ]; then echo "== TLS_CHECK_KEEP: the setup is left in place ($work)"; return; fi
   echo "== restoring"
   if commit "$work/base.json" "DPI-10 lab check: original configuration"; then echo "  original configuration committed"; else echo "  RESTORE FAILED: $work/base.json"; fi
   rsh appliance "sudo rm -f /usr/local/share/ca-certificates/gencore-lab-tls.crt && sudo update-ca-certificates >/dev/null 2>&1" || true
+  rsh client "sudo ip route del $SITE/32 2>/dev/null" || true
   rsh server "sudo pkill -f tls-lab-serve.py; sudo ip addr del $SITE/32 dev lo 2>/dev/null; rm -rf /tmp/tlslab" || true
   rm -rf "$work"
 }
@@ -120,6 +125,8 @@ if grep -q "CapEff: 0000000000000000" <<<"$caps" && ! grep -qE "Uid: 0 " <<<"$ca
 
 api GET /api/v1/security/tls-inspection/ca >"$work/ca.json"
 python3 -I -c 'import json,sys; open(sys.argv[2],"w").write(json.load(open(sys.argv[1]))["pem"])' "$work/ca.json" "$work/insp.pem" || { bad "no inspection CA"; exit 1; }
+# The client's default route is its management link: the site goes through the appliance.
+rsh client "sudo ip route replace $SITE/32 via $IP_LAN_appliance" || bad "client route"
 rcp client "$work/insp.pem" /tmp/insp.pem
 rcp client "$work/labca.pem" /tmp/labca.pem
 curl_site() { rsh client "curl -s -m 10 --cacert /tmp/$1 --resolve $2:443:$SITE -w ' http=%{http_code}' https://$2$3"; }
