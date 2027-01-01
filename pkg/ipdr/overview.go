@@ -52,29 +52,37 @@ func (e *Engine) hourly(ctx context.Context, sc Scope, table, ts, where string) 
 	var rows []struct {
 		Hour  int64  `json:"hour"`
 		Count uint64 `json:"count"`
+		Cur   uint64 `json:"cur"`
 	}
 	now := e.now().UTC()
 	start := now.Add(-48 * time.Hour)
-	err := e.Q.Query(ctx, `SELECT toUnixTimestamp(toStartOfHour(`+ts+`)) * 1000 AS hour, count() AS count FROM `+table+`
+	err := e.Q.Query(ctx, `SELECT toUnixTimestamp(toStartOfHour(`+ts+`)) * 1000 AS hour, count() AS count, countIf(`+ts+` >= fromUnixTimestamp64Milli({half:Int64})) AS cur FROM `+table+`
 WHERE device_id IN {devices:Array(String)} AND `+ts+` >= fromUnixTimestamp64Milli({from:Int64}) AND `+ts+` <= fromUnixTimestamp64Milli({to:Int64})`+where+` GROUP BY hour ORDER BY hour`,
-		map[string]string{"devices": sc.array(), "from": itoa(ms(start)), "to": itoa(ms(now))}, &rows)
+		map[string]string{"devices": sc.array(), "from": itoa(ms(start)), "half": itoa(ms(now.Add(-24 * time.Hour))), "to": itoa(ms(now))}, &rows)
 	if err != nil {
 		return nil, 0, 0, err
 	}
+	var cur, prior uint64
 	pts := make([]Point, len(rows))
 	for i, r := range rows {
 		pts[i] = Point{r.Hour, r.Count}
+		cur, prior = cur+r.Cur, prior+r.Count-r.Cur
 	}
-	var cur, prior uint64
-	half := ms(now.Add(-24 * time.Hour).Truncate(time.Hour))
+	// Whole hours only: a part of one looks like a drop.
+	return fill(pts, ms(start.Truncate(time.Hour).Add(time.Hour)), ms(now.Truncate(time.Hour)), time.Hour.Milliseconds()), cur, prior, nil
+}
+
+// fill gives every interval from the first to before end its point: no records is 0, not a gap.
+func fill(pts []Point, first, end, step int64) []Point {
+	count := map[int64]uint64{}
 	for _, p := range pts {
-		if p.TS >= half {
-			cur += p.Count
-		} else {
-			prior += p.Count
-		}
+		count[p.TS] = p.Count
 	}
-	return pts, cur, prior, nil
+	out := make([]Point, 0, (end-first)/step+1)
+	for t := first; t < end; t += step {
+		out = append(out, Point{t, count[t]})
+	}
+	return out
 }
 
 // Feeds lists every source of the scope with its newest records.
@@ -137,15 +145,15 @@ func (e *Engine) Overview(ctx context.Context, sc Scope) (*Overview, error) {
 	for _, f := range o.Feeds {
 		o.Online += f.Online
 		last := max(f.LastNAT, f.LastLogin)
-		if last != 0 && ms(now)-last > time.Hour.Milliseconds() {
-			o.Attention = append(o.Attention, Attention{"warning", fmt.Sprintf("%s has sent no translation or login for %s.", f.Device, now.Sub(time.UnixMilli(last)).Round(time.Minute)), "feeds"})
+		if !sc.Former[f.DeviceID] && last != 0 && ms(now)-last > time.Hour.Milliseconds() {
+			o.Attention = append(o.Attention, Attention{"warning", fmt.Sprintf("%s has sent no translation or login for %s.", f.Device, longFor(now.Sub(time.UnixMilli(last)))), "feeds"})
 		}
 	}
 	if o.Gaps, err = e.Gaps(ctx, sc, now.Add(-7*24*time.Hour), now, 50); err != nil {
 		return nil, err
 	}
 	if len(o.Gaps) > 0 {
-		o.Attention = append(o.Attention, Attention{"warning", fmt.Sprintf("Records may be missing in %d period(s) of the last 7 days.", len(o.Gaps)), "feeds"})
+		o.Attention = append(o.Attention, Attention{"warning", "Records may be missing for some periods of the last 7 days.", "feeds"})
 	}
 	if o.Begins, err = e.Begins(ctx, sc); err != nil {
 		return nil, err
@@ -293,4 +301,16 @@ func (c *Capacity) Attention() []Attention {
 		}
 	}
 	return out
+}
+
+// longFor says a duration in words.
+func longFor(d time.Duration) string {
+	n, unit := int(d.Hours()), "hour"
+	if n >= 48 {
+		n, unit = n/24, "day"
+	}
+	if n != 1 {
+		unit += "s"
+	}
+	return fmt.Sprintf("%d %s", n, unit)
 }

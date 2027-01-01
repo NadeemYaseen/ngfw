@@ -25,6 +25,8 @@ type Scope struct {
 	Devices []string
 	// Names are their display names, by device id.
 	Names map[string]string
+	// Former are devices that send nothing any more, such as an appliance's earlier installation.
+	Former map[string]bool
 }
 
 func (s Scope) name(id string) string {

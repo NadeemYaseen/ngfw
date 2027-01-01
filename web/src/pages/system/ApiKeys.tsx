@@ -60,7 +60,7 @@ export function ApiKeys() {
     onError: (e) => setNotice(errorMessage(e)),
   })
 
-  const roles: Role[] = ['auditor', 'operator', 'admin']
+  const roles: Role[] = ['ipdr', 'auditor', 'operator', 'admin']
   const allowedRoles = roles.filter(
     (r) => roles.indexOf(r) <= roles.indexOf(session?.role ?? 'auditor'),
   )

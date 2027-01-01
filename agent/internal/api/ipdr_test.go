@@ -45,6 +45,7 @@ func TestIPDRPortal(t *testing.T) {
 	if m := decode[ipdr.Me](t, u.expect(http.MethodGet, "/api/v1/ipdr/me", nil, 200)); m.Name != "ipdr" || m.Admin {
 		t.Errorf("%+v", m)
 	}
+	env.anon().expect(http.MethodGet, "/api/v1/ipdr/branding", nil, 200)
 	req := map[string]any{"requests": []any{map[string]any{"kind": "public", "address": "203.0.113.5", "port": 1024, "at": 1795687200000}}}
 	if b := u.expect(http.MethodPost, "/api/v1/ipdr/searches", req, 400); !strings.Contains(string(b), "reason") {
 		t.Errorf("a search without a purpose: %s", b)

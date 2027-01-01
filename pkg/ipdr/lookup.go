@@ -74,7 +74,11 @@ func (e *Engine) moment(r Request) (period, error) {
 	if p.until.Before(p.at) {
 		return p, bad("the end of the period is before its start")
 	}
-	if p.until.Sub(p.at) > 24*time.Hour {
+	// Requests name whole seconds: "12:00:05" is every moment of that second.
+	if p.until.Nanosecond() == 0 {
+		p.until = p.until.Add(time.Second - time.Millisecond)
+	}
+	if p.until.Sub(p.at) > 24*time.Hour+time.Second {
 		return p, bad("the period is longer than 24 hours")
 	}
 	if p.at.After(e.now().Add(5 * time.Minute)) {
@@ -647,17 +651,23 @@ func finish(a *Answer) {
 	switch {
 	case len(top) > 1:
 		a.Status = StatusSeveral
-		a.note("%d subscribers fit equally well. The public port was reused around this time; a more exact time or the server's address narrows it down.", len(top))
+		a.note("%d subscribers fit equally well. The public port was reused around this time; a more exact time, the protocol or the server's address narrows it down.", len(top))
+	case best != CertainExact && len(all) > 1:
+		// Nobody is known to have held the port at that moment: do not name one of them.
+		a.Status = StatusSeveral
+		a.note("%d subscribers used the public port around this time; the likeliest is listed first.", len(all))
 	case named:
 		a.Status = StatusMatch
 	default:
 		a.Status = StatusAddress
 		a.note("The inside address is known, but no login or lease names its user at that time.")
 	}
-	if len(top) == 1 && len(all) > 1 {
+	if a.Status != StatusSeveral && len(all) > 1 {
 		a.note("Other subscribers used the same public port shortly before or after; they are listed below the best match.")
 	}
-	if best == CertainNear {
+	// A router that logs only starts gives a near record whose start is not after the moment.
+	c, until := a.Candidates[0], max(a.Request.At, a.Request.Until)+999
+	if best == CertainNear && (c.End != 0 || c.Start > until) {
 		a.note("No record covers the exact moment; the nearest ones are shown. Check the time and its time zone.")
 	}
 }

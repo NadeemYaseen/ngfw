@@ -1,6 +1,6 @@
 /** Hand-maintained TypeScript mirror of api/openapi/agent.v1.json (components used by the UI). */
 
-export type Role = 'admin' | 'operator' | 'auditor'
+export type Role = 'admin' | 'operator' | 'auditor' | 'ipdr'
 
 export interface Problem {
   path: string
@@ -1396,6 +1396,9 @@ export interface RetentionStatus {
   datasets: RetentionDataset[]
   disk_free: number
   disk_total: number
+  growth?: number
+  /** At today's rate the disk is full in so many days (0: everything fits). */
+  days_to_full?: number
   last_error?: string
 }
 

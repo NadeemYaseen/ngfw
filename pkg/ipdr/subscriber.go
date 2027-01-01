@@ -226,6 +226,9 @@ func (e *Engine) SubscriberPage(ctx context.Context, sc Scope, user string, from
 	for _, p := range s.Timeline {
 		s.Connections += p.Count
 	}
+	if step := int64(bucket) * 1000; len(s.Timeline) > 0 {
+		s.Timeline = fill(s.Timeline, s.From/step*step, s.To/step*step, step) // without the last, partial interval
+	}
 	run("The public addresses", `SELECT IPv6NumToString(pub) AS public, uniqExact(proto, pport) AS ports, count() AS connections, toUnixTimestamp64Milli(min(t)) AS first, toUnixTimestamp64Milli(max(t)) AS last
 FROM (`+base+`) WHERE pub != toIPv6('::') GROUP BY pub ORDER BY connections DESC LIMIT 50`, &s.PublicUse)
 	for i := range s.PublicUse {

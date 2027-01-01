@@ -2,6 +2,8 @@ import { Navigate, Route, Routes } from 'react-router'
 import { useLiveInvalidation } from './api/hooks'
 import { useAuth } from './auth/AuthProvider'
 import { RequireAuth } from './auth/RequireAuth'
+import { IPDRHost } from './ipdr/Host'
+import { ipdrRoutes } from './ipdr/routes'
 import { AppShell } from './layout/AppShell'
 import { Login } from './pages/auth/Login'
 import { Setup } from './pages/auth/Setup'
@@ -60,13 +62,18 @@ import { t } from './i18n'
 /** Route table. Every primary navigation entry has a page; unbuilt areas render a Placeholder
  *  pointing at the task that delivers them (docs/plan/03-tasks.md). */
 export default function App() {
-  const { status } = useAuth()
-  useLiveInvalidation(status === 'authenticated')
+  const { status, can } = useAuth()
+  useLiveInvalidation(status === 'authenticated' && can('events:read'))
   return (
     <Routes>
       <Route path="login" element={<Login />} />
       <Route path="setup" element={<Setup />} />
+      <Route path="ipdr/login" element={<Login portal />} />
       <Route element={<RequireAuth />}>
+        <Route path="ipdr" element={<IPDRHost />}>
+          <Route path="account" element={<Account />} />
+          {ipdrRoutes}
+        </Route>
         <Route element={<AppShell />}>
           <Route index element={<Navigate to="/dashboard" replace />} />
           <Route path="dashboard" element={<Dashboard />} />

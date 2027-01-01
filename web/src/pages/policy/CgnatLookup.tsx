@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ApiError } from '../../api/client'
 import { firewall } from '../../api/endpoints'
 import type { CGNATBlock } from '../../api/types'
+import { useOptionalAuth } from '../../auth/AuthProvider'
 import { Alert, Button, Card, Input } from '../../design/components'
 import { t } from '../../i18n'
 import { parseLookup } from './cgnat'
@@ -12,6 +13,8 @@ import { parseLookup } from './cgnat'
  *  the same; the audit log records every mapping change. */
 export function CgnatLookup() {
   const status = useQuery({ queryKey: ['nat', 'cgnat'], queryFn: () => firewall.cgnat() })
+  // Inside Central's policy pages there is no appliance session, and no lookup either.
+  const allowed = useOptionalAuth()?.can('ipdr:use') ?? true
   const [query, setQuery] = useState('')
   const [bad, setBad] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -53,7 +56,9 @@ export function CgnatLookup() {
             })}
           </p>
         ))}
+        {!allowed && <p className="gc-note">{t('clients.natNeedsIpdr')}</p>}
         <form
+          hidden={!allowed}
           className="gc-form__row"
           onSubmit={(e) => {
             e.preventDefault()

@@ -30,6 +30,11 @@ var purposeParams = []openapi.Param{
 func (s *Service) Ops() []Op {
 	slow := 90 * time.Second
 	return []Op{
+		{Method: "GET", Path: "/branding", ID: "ipdr.branding", Summary: "The operator's name and logo, for the portal's sign-in page", Public: true, Response: Branding{},
+			Handle: func(ctx context.Context, _ *Call) (any, error) {
+				st, err := s.h.Store.Settings(ctx)
+				return Branding{st.Organisation, st.Logo, st.LogoType, st.Color}, err
+			}},
 		{Method: "GET", Path: "/me", ID: "ipdr.me", Summary: "The caller, the portal's settings and what it searches", Response: Me{}, Handle: s.me},
 		{Method: "GET", Path: "/overview", ID: "ipdr.overview", Summary: "The portal's first page", Response: Overview{}, Timeout: slow, Handle: s.overview},
 		{Method: "GET", Path: "/capacity", ID: "ipdr.capacity", Summary: "How full the NAT was in the last 24 hours", Response: Capacity{}, Timeout: slow,

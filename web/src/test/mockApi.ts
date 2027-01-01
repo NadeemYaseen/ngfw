@@ -86,6 +86,8 @@ export const adminSession = {
     'users:manage',
     'system:backup',
     'system:reset',
+    'ipdr:use',
+    'ipdr:manage',
   ],
 }
 

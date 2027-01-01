@@ -1,13 +1,17 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Navigate, useLocation } from 'react-router'
-import { ApiError } from '../../api/client'
+import { useQuery } from '@tanstack/react-query'
+import { ApiError, api } from '../../api/client'
 import { useAuth } from '../../auth/AuthProvider'
 import { Alert, Button, Card, Input } from '../../design/components'
 import { t } from '../../i18n'
+import { Brand } from '../../ipdr/Layout'
+import type { Branding } from '../../ipdr/types'
 import './auth.css'
 
-export function Login() {
+/** The sign-in page; portal: the IPDR portal's own one, with the operator's name and logo. */
+export function Login({ portal }: { portal?: boolean }) {
   const { status, login } = useAuth()
   const location = useLocation()
   const [username, setUsername] = useState('')
@@ -17,10 +21,19 @@ export function Login() {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
+  const branding = useQuery({
+    queryKey: ['ipdr', 'branding'],
+    queryFn: () => api<Branding>('/api/v1/ipdr/branding', { quiet401: true }),
+    enabled: !!portal,
+    retry: false,
+  })
+
   if (status === 'setup') return <Navigate to="/setup" replace />
   if (status === 'authenticated') {
     const from = (location.state as { from?: string } | null)?.from
-    return <Navigate to={from && from !== '/login' ? from : '/dashboard'} replace />
+    return (
+      <Navigate to={from && from !== '/login' ? from : portal ? '/ipdr' : '/dashboard'} replace />
+    )
   }
 
   const onSubmit = async (e: FormEvent) => {
@@ -51,7 +64,11 @@ export function Login() {
 
   return (
     <div className="gc-auth">
-      <Card title={t('login.title')} subtitle={t('login.subtitle')} className="gc-auth__card">
+      <Card
+        title={portal ? <Brand b={branding.data} /> : t('login.title')}
+        subtitle={t(portal ? 'ipdr.login.subtitle' : 'login.subtitle')}
+        className="gc-auth__card"
+      >
         <form onSubmit={onSubmit} className="gc-form" noValidate>
           {error && <Alert tone="danger">{error}</Alert>}
           <Input

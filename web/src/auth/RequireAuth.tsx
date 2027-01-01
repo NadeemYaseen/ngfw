@@ -15,11 +15,22 @@ export function RequireAuth() {
   }
   if (status === 'setup') return <Navigate to="/setup" replace />
   if (status === 'anonymous') {
-    return <Navigate to="/login" replace state={{ from: location.pathname }} />
+    const portal = /^\/ipdr(\/|$)/.test(location.pathname)
+    return (
+      <Navigate
+        to={portal ? '/ipdr/login' : '/login'}
+        replace
+        state={{ from: location.pathname }}
+      />
+    )
   }
+  const only = session?.role === 'ipdr'
   // Policy requires a second factor this admin has not enrolled: only enrolment is reachable.
-  if (session?.mfa_enrollment_required && location.pathname !== '/system/account') {
-    return <Navigate to="/system/account" replace />
+  const account = only ? '/ipdr/account' : '/system/account'
+  if (session?.mfa_enrollment_required && location.pathname !== account) {
+    return <Navigate to={account} replace />
   }
+  // The ipdr role has the IPDR portal and nothing else (ADR-0183; the API enforces it).
+  if (only && !/^\/ipdr(\/|$)/.test(location.pathname)) return <Navigate to="/ipdr" replace />
   return <Outlet />
 }

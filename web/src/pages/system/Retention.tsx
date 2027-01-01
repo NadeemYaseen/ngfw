@@ -4,7 +4,7 @@ import type { ApplianceConfig } from '../../api/appconfig'
 import { analytics } from '../../api/endpoints'
 import type { RetentionDataset, RetentionStatus } from '../../api/types'
 import { useWorkingConfig } from '../../api/hooks'
-import { Alert, Button, Card, DataTable } from '../../design/components'
+import { Alert, Button, Card, DataTable, Input } from '../../design/components'
 import type { Column } from '../../design/components'
 import { formatBytes, formatTime, t } from '../../i18n'
 import type { MessageKey } from '../../i18n'
@@ -16,6 +16,9 @@ type RetentionConfig = Partial<Record<`${string}_days`, number>>
 const MAX_RETENTION_DAYS = 730
 /** Free space kept back when a change is estimated (ClickHouse merges need room). */
 const HEADROOM = 0.8
+
+/** What IPDR answers from: kept at least ipdr_days (ADR-0183 §6). */
+const IPDR_DATASETS = ['nat', 'sessions', 'logins']
 
 const configKey = (id: string) => `${id}_days` as const
 
@@ -54,16 +57,20 @@ function RetentionForm({ initial, status }: { initial: RetentionConfig; status: 
       status.datasets.map((d) => [d.id, initial[configKey(d.id)]?.toString() ?? '']),
     ),
   )
+  const [ipdr, setIpdr] = useState(initial.ipdr_days?.toString() ?? '')
   const [saved, setSaved] = useState(false)
   const { save, busy, error } = useSave(() => setSaved(true))
 
   const daysOf = (d: RetentionDataset) => {
     const v = values[d.id]
-    return v === '' ? d.effective_days : Number(v)
+    const days = v === '' ? d.effective_days : Number(v)
+    return IPDR_DATASETS.includes(d.id) && /^\d+$/.test(ipdr) && v === ''
+      ? Math.max(days, Number(ipdr))
+      : days
   }
   const bad = (v: string) =>
     v !== '' && (!/^\d+$/.test(v) || Number(v) < 1 || Number(v) > MAX_RETENTION_DAYS)
-  const invalid = status.datasets.some((d) => bad(values[d.id]))
+  const invalid = bad(ipdr) || status.datasets.some((d) => bad(values[d.id]))
   // The extra disk the change needs: data sets kept longer grow to their new size.
   let growth = 0
   let unknown = false
@@ -160,6 +167,7 @@ function RetentionForm({ initial, status }: { initial: RetentionConfig; status: 
     for (const d of status.datasets)
       if (values[d.id] !== '') value[configKey(d.id)] = Number(values[d.id])
     // captures_days belongs to System › Packet capture; keep it.
+    if (ipdr !== '') value.ipdr_days = Number(ipdr)
     if (initial.captures_days) value.captures_days = initial.captures_days
     save([{ op: 'add', path: '/telemetry/retention', value }])
   }
@@ -172,6 +180,18 @@ function RetentionForm({ initial, status }: { initial: RetentionConfig; status: 
         {status.last_error && (
           <Alert tone="warning">{t('retention.notApplied', { error: status.last_error })}</Alert>
         )}
+        <Input
+          label={t('retention.ipdr')}
+          hint={t('retention.ipdrHint')}
+          error={bad(ipdr) ? t('retention.badDays', { max: MAX_RETENTION_DAYS }) : undefined}
+          inputMode="numeric"
+          value={ipdr}
+          disabled={!canEdit}
+          onChange={(e) => {
+            setSaved(false)
+            setIpdr(e.target.value.trim())
+          }}
+        />
         <DataTable columns={columns} rows={rows} rowKey={(d) => d.id} />
         <p className="gc-muted">
           {status.disk_total > 0
@@ -182,6 +202,11 @@ function RetentionForm({ initial, status }: { initial: RetentionConfig; status: 
             : null}{' '}
           {growth > 0 && t('retention.growth', { bytes: formatBytes(growth) })}
         </p>
+        {!!status.days_to_full && (
+          <Alert tone={status.days_to_full <= 14 ? 'danger' : 'warning'}>
+            {t('retention.fullIn', { n: status.days_to_full })}
+          </Alert>
+        )}
         {tooBig && <Alert tone="danger">{t('retention.tooBig')}</Alert>}
         {unknown && <Alert tone="info">{t('retention.unknownGrowth')}</Alert>}
         {shortened.length > 0 && (

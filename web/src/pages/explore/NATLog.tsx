@@ -7,6 +7,9 @@ import { t } from '../../i18n'
 import { errorMessage } from '../system/util'
 import { endpoint, formatDateTimeMs, protoName, useFilters } from './common'
 
+/** The most rows the API returns. */
+const LIMIT = 1000
+
 type Filters = ReturnType<typeof useFilters>
 
 /** The NAT log (ADR-0039): which inside client held a public address and port at a time. */
@@ -18,6 +21,7 @@ export function NATLog({ filters: f }: { filters: Filters }) {
     public_port: f.get('public_port') || undefined,
     inside: f.get('inside') || undefined,
     at: Number.isFinite(atMs) ? atMs : undefined,
+    limit: LIMIT,
   }
   const q = useQuery({
     queryKey: ['analytics', 'nat-log', query],
@@ -75,6 +79,12 @@ export function NATLog({ filters: f }: { filters: Filters }) {
           )}
         </span>
       ),
+    },
+    {
+      id: 'user',
+      header: t('clients.natUserCol'),
+      accessor: (r) => r.client_user,
+      cell: (r) => (r.client_user ? <span className="mono">{r.client_user}</span> : '—'),
     },
     {
       id: 'dst',
@@ -176,6 +186,7 @@ export function NATLog({ filters: f }: { filters: Filters }) {
             })}
           </p>
         )}
+        {rows.length >= LIMIT && <Alert tone="warning">{t('clients.natCut', { n: LIMIT })}</Alert>}
         <DataTable
           columns={columns}
           rows={rows}
@@ -204,6 +215,7 @@ function downloadCSV(rows: NATTranslation[]) {
     'public_port',
     'inside_address',
     'inside_port',
+    'user',
     'client_host',
     'client_mac',
     'destination_address',
@@ -211,7 +223,8 @@ function downloadCSV(rows: NATTranslation[]) {
     'server_name',
   ]
   const esc = (v: string | number) => {
-    const s = String(v)
+    // A cell that starts like a formula would be run by a spreadsheet: names come from devices.
+    const s = /^[=+\-@\t\r]/.test(String(v)) ? `'${v}` : String(v)
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
   }
   const lines = rows.map((r) =>
@@ -224,6 +237,7 @@ function downloadCSV(rows: NATTranslation[]) {
       r.public_port,
       r.inside,
       r.inside_port,
+      r.client_user,
       r.client_host,
       r.client_mac,
       r.dst,

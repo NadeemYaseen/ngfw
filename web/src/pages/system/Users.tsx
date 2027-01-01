@@ -2,16 +2,28 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { auth } from '../../api/endpoints'
 import { keys, useSessions, useUsers } from '../../api/hooks'
-import type { Session, UserInfo } from '../../api/types'
-import { Alert, Badge, Button, Card, DataTable, Dialog, Input } from '../../design/components'
+import type { Role, Session, UserInfo } from '../../api/types'
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  DataTable,
+  Dialog,
+  Input,
+  Select,
+} from '../../design/components'
 import type { Column } from '../../design/components'
 import { t } from '../../i18n'
+import { useCanEdit, useSave } from '../network/shared'
 import { errorMessage, formatDateTime } from './util'
 
 export function Users() {
   const qc = useQueryClient()
   const users = useUsers()
   const sessions = useSessions()
+  const canManage = useCanEdit()
+  const [adding, setAdding] = useState(false)
   const [target, setTarget] = useState<UserInfo | null>(null)
   const [pw, setPw] = useState('')
   const [notice, setNotice] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null)
@@ -152,6 +164,11 @@ export function Users() {
     <div className="gc-stack">
       {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
       <Card title={t('users.title')} subtitle={t('users.subtitle')}>
+        {canManage && (
+          <div className="gc-toolbar">
+            <Button onClick={() => setAdding(true)}>{t('users.add')}</Button>
+          </div>
+        )}
         {users.isError && <Alert tone="danger">{errorMessage(users.error)}</Alert>}
         <DataTable
           columns={userColumns}
@@ -171,6 +188,15 @@ export function Users() {
           loading={sessions.isLoading}
         />
       </Card>
+      <AddUser
+        open={adding}
+        names={(users.data?.users ?? []).map((u) => u.name)}
+        onClose={() => setAdding(false)}
+        onAdded={(name) => {
+          setAdding(false)
+          setNotice({ tone: 'success', text: t('users.added', { name }) })
+        }}
+      />
       <Dialog
         open={target !== null}
         onClose={() => setTarget(null)}
@@ -202,5 +228,73 @@ export function Users() {
         <p className="gc-note">{t('users.resetNote')}</p>
       </Dialog>
     </div>
+  )
+}
+
+const ROLES: Role[] = ['ipdr', 'auditor', 'operator', 'admin']
+
+/** Adds a management user to the candidate configuration; the password is set after the commit. */
+function AddUser({
+  open,
+  names,
+  onClose,
+  onAdded,
+}: {
+  open: boolean
+  names: string[]
+  onClose: () => void
+  onAdded: (name: string) => void
+}) {
+  const [name, setName] = useState('')
+  const [role, setRole] = useState<Role>('ipdr')
+  const { save, busy, error } = useSave(() => {
+    onAdded(name)
+    setName('')
+  })
+  const exists = names.includes(name)
+  const ok = /^[a-z_][a-z0-9_-]{0,31}$/.test(name) && !exists
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title={t('users.addTitle')}
+      closeLabel={t('common.close')}
+      actions={
+        <Button
+          variant="primary"
+          disabled={!ok || busy}
+          onClick={() =>
+            save([
+              {
+                op: 'add',
+                path: '/system/admin_users/-',
+                value: { name, role, password_hash: `secret://user-${name}-password` },
+              },
+            ])
+          }
+        >
+          {t('users.add')}
+        </Button>
+      }
+    >
+      <div className="gc-form">
+        {error && <Alert tone="danger">{error}</Alert>}
+        <Input
+          label={t('users.addName')}
+          hint={t('users.addNameHint')}
+          error={exists ? t('users.exists') : undefined}
+          value={name}
+          onChange={(e) => setName(e.target.value.trim().toLowerCase())}
+        />
+        <Select
+          label={t('users.role')}
+          value={role}
+          onChange={(e) => setRole(e.target.value as Role)}
+          options={ROLES.map((r) => ({ value: r, label: r }))}
+          hint={t(`users.roleHelp.${role}` as 'users.roleHelp.ipdr')}
+        />
+        <p className="gc-note">{t('users.addNote')}</p>
+      </div>
+    </Dialog>
   )
 }

@@ -26,8 +26,11 @@ func (s *Server) ipdrRoutes() []Route {
 	for _, op := range svc.Ops() {
 		rt := Route{Method: op.Method, Path: ipdrPrefix + op.Path, OperationID: op.ID, Tag: "ipdr", Permission: PermIPDR, Audit: op.Audit,
 			Summary: op.Summary, Description: op.Description, Request: op.Request, Response: op.Response, MaxBody: op.MaxBody, Timeout: op.Timeout}
-		if op.Admin {
+		switch {
+		case op.Admin:
 			rt.Permission = PermIPDRManage
+		case op.Public:
+			rt.Permission = PermNone
 		}
 		if op.File {
 			rt.RawSuccess = ipdr.FileResponse()
@@ -39,7 +42,11 @@ func (s *Server) ipdrRoutes() []Route {
 			if off {
 				return nil, errf(http.StatusServiceUnavailable, "ipdr.unavailable", "this appliance keeps no records of its own; use the IPDR portal of Gencore Central")
 			}
-			v, err := op.Handle(r.Context(), &ipdr.Call{Actor: ipdr.Actor{Name: p.User, Admin: p.Role == appconfig.RoleAdmin}, HTTP: r, Detail: info(r).detail})
+			var a ipdr.Actor
+			if p != nil {
+				a = ipdr.Actor{Name: p.User, Admin: p.Role == appconfig.RoleAdmin}
+			}
+			v, err := op.Handle(r.Context(), &ipdr.Call{Actor: a, HTTP: r, Detail: info(r).detail})
 			if err != nil {
 				var e *ipdr.Error
 				if errors.As(err, &e) {

@@ -70,4 +70,16 @@ test.describe('signed out', () => {
     await page.goto('/system/config')
     await expect(page).toHaveURL(/\/login/)
   })
+
+  test('the IPDR portal has its own sign-in page', async ({ page }) => {
+    await page.goto('/ipdr/cases')
+    await expect(page).toHaveURL(/\/ipdr\/login$/)
+    await settled(page)
+    await expectAccessible(page, 'the IPDR sign-in page')
+    await page.getByLabel('User name').fill(admin.username)
+    await page.getByLabel('Password').fill(admin.password)
+    await page.getByRole('button', { name: 'Sign in' }).click()
+    await expect(page).toHaveURL(/\/ipdr\/cases$/)
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  })
 })

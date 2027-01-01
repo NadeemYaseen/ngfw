@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { NavLink, Outlet } from 'react-router'
 import { useAuth } from '../auth/AuthProvider'
 import { Badge, Button } from '../design/components'
@@ -6,7 +7,7 @@ import { t } from '../i18n'
 import type { MessageKey } from '../i18n'
 import './shell.css'
 
-const NAV: Array<{ to: string; key: MessageKey }> = [
+const NAV: Array<{ to: string; key: MessageKey; need?: string }> = [
   { to: '/dashboard', key: 'nav.dashboard' },
   { to: '/network', key: 'nav.network' },
   { to: '/policy', key: 'nav.policy' },
@@ -15,13 +16,14 @@ const NAV: Array<{ to: string; key: MessageKey }> = [
   { to: '/clients', key: 'nav.clients' },
   { to: '/forensics', key: 'nav.forensics' },
   { to: '/reports', key: 'nav.reports' },
+  { to: '/ipdr', key: 'nav.ipdr', need: 'ipdr:use' },
   { to: '/system', key: 'nav.system' },
 ]
 
 /** Application frame: skip link, sidebar navigation, header with theme toggle, routed content. */
-export function AppShell() {
+export function AppShell({ children }: { children?: ReactNode }) {
   const { resolved, toggle } = useTheme()
-  const { session, logout } = useAuth()
+  const { session, logout, can } = useAuth()
   return (
     <div className="gc-shell">
       <a className="gc-skip" href="#main">
@@ -34,7 +36,7 @@ export function AppShell() {
         </div>
         <nav aria-label={t('nav.primary')}>
           <ul className="gc-nav">
-            {NAV.map((item) => (
+            {NAV.filter((item) => !item.need || can(item.need)).map((item) => (
               <li key={item.to}>
                 <NavLink
                   to={item.to}
@@ -68,7 +70,7 @@ export function AppShell() {
         </Button>
       </header>
       <main id="main" className="gc-main" tabIndex={-1}>
-        <Outlet />
+        {children ?? <Outlet />}
       </main>
     </div>
   )

@@ -42,6 +42,7 @@ const SESSION_FILTERS = ['window', 'ip', 'port', 'app', 'zone', 'verdict', 'user
 const END_REASONS = ['fin', 'rst', 'policy', 'idle', 'timeout']
 
 export function Clients() {
+  const { can } = useAuth()
   const f = useFilters({ window: '24h', view: 'clients' })
   const view = f.get('view')
   return (
@@ -128,16 +129,18 @@ export function Clients() {
         >
           {t('access.tab')}
         </a>
-        <a
-          href="?view=nat"
-          className={view === 'nat' ? 'is-active' : undefined}
-          onClick={(e) => {
-            e.preventDefault()
-            f.set({ view: 'nat' })
-          }}
-        >
-          {t('clients.natLog')}
-        </a>
+        {can('ipdr:use') && (
+          <a
+            href="?view=nat"
+            className={view === 'nat' ? 'is-active' : undefined}
+            onClick={(e) => {
+              e.preventDefault()
+              f.set({ view: 'nat' })
+            }}
+          >
+            {t('clients.natLog')}
+          </a>
+        )}
       </nav>
       {view === 'live' ? (
         <LiveClientsView />
@@ -151,7 +154,7 @@ export function Clients() {
         <Sessions filters={f} />
       ) : view === 'flows' ? (
         <Flows filters={f} />
-      ) : view === 'nat' ? (
+      ) : view === 'nat' && can('ipdr:use') ? (
         <NATLog filters={f} />
       ) : view === 'users' ? (
         <UserList filters={f} />

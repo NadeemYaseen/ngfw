@@ -266,7 +266,7 @@ func (s *localScope) scope(ctx context.Context) (ipdr.Scope, error) {
 		s.known.Names[s.device] = s.name()
 		return s.known, nil
 	}
-	sc := ipdr.Scope{Devices: []string{s.device}, Names: map[string]string{s.device: s.name()}}
+	sc := ipdr.Scope{Devices: []string{s.device}, Names: map[string]string{s.device: s.name()}, Former: map[string]bool{}}
 	var rows []struct {
 		ID string `json:"id"`
 	}
@@ -278,6 +278,7 @@ func (s *localScope) scope(ctx context.Context) (ipdr.Scope, error) {
 	for _, r := range rows {
 		if r.ID != s.device {
 			sc.Devices = append(sc.Devices, r.ID)
+			sc.Former[r.ID] = true
 			sc.Names[r.ID] = s.name() + " (earlier installation " + strings.SplitN(r.ID, "-", 2)[0] + ")"
 		}
 	}

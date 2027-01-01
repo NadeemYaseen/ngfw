@@ -5,6 +5,7 @@ import (
 	"net/mail"
 	"net/netip"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -163,6 +164,8 @@ type parser struct {
 	out  Parsed
 	loc  *time.Location
 	seen map[string]bool
+	// skipped are lines with an address that no format matched.
+	skipped []string
 }
 
 // add keeps one question; a part that cannot be read makes the line unparsed, never lost.
@@ -254,6 +257,18 @@ func Parse(text string, loc *time.Location) (Parsed, error) {
 	}
 	for _, line := range rest {
 		p.plain(line, len(p.out.Items) == 0 && len(p.out.Unparsed) == 0)
+	}
+	// Say so when a line's address is in none of the questions: it may have been meant as one.
+	known := map[string]bool{}
+	for _, it := range p.out.Items {
+		for _, ip := range reHasIP.FindAllString(it.Raw+" "+it.Request.Address+" "+it.Request.Dst, -1) {
+			known[ip] = true
+		}
+	}
+	for _, line := range p.skipped {
+		if slices.ContainsFunc(reHasIP.FindAllString(line, -1), func(ip string) bool { return !known[ip] }) {
+			p.fail(line, "an address, a port and a time were not found on this line")
+		}
 	}
 	return p.out, nil
 }
@@ -422,6 +437,8 @@ func (p *parser) plain(line string, report bool) {
 	if ip == "" {
 		if report && reHasIP.MatchString(line) {
 			p.fail(line, "an address, a port and a time were not found on this line")
+		} else if reHasIP.MatchString(line) {
+			p.skipped = append(p.skipped, line)
 		}
 		return
 	}

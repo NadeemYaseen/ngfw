@@ -103,8 +103,8 @@ func New(h Host) *Service {
 // Op is one HTTP operation, mounted below /api/v1/ipdr by the host.
 type Op struct {
 	Method, Path, ID, Summary, Description string
-	// Admin operations need an administrator.
-	Admin bool
+	// Admin operations need an administrator; Public ones no sign-in.
+	Admin, Public bool
 	// Audit operations are recorded in the host's audit log.
 	Audit    bool
 	Params   []openapi.Param
@@ -202,6 +202,14 @@ type CaseView struct {
 // ContactImport replaces or adds contacts; a null value removes one.
 type ContactImport struct {
 	Contacts map[string]*Contact `json:"contacts" jsonschema:"required"`
+}
+
+// Branding is what the portal's sign-in page shows before anybody signed in.
+type Branding struct {
+	Organisation string `json:"organisation"`
+	Logo         string `json:"logo"`
+	LogoType     string `json:"logo_type"`
+	Color        string `json:"color"`
 }
 
 // Me tells the portal's pages who uses them and how to present themselves.

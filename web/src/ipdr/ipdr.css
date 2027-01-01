@@ -1,0 +1,158 @@
+/* IPDR portal. Uses only tokens from design/tokens.css. */
+.ipdr-portal {
+  min-height: 100%;
+  display: grid;
+  grid-template-rows: auto auto 1fr;
+  background: var(--color-bg);
+}
+.ipdr-portal__header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-6);
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+}
+.ipdr-portal__brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-weight: var(--weight-semibold);
+}
+.ipdr-logo {
+  max-height: 36px;
+  max-width: 200px;
+}
+.ipdr-portal__main {
+  width: min(1400px, 100%);
+  margin: 0 auto;
+  padding: var(--space-6);
+  min-width: 0;
+  box-sizing: border-box;
+}
+.ipdr-portal__main:focus {
+  box-shadow: none;
+}
+.ipdr-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0;
+  padding: var(--space-2) var(--space-6);
+  list-style: none;
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+}
+.ipdr-nav--inner {
+  padding: 0 0 var(--space-3);
+  margin-bottom: var(--space-4);
+  background: none;
+}
+.ipdr-purpose {
+  margin-bottom: var(--space-4);
+}
+.ipdr-purpose--open {
+  border-color: var(--color-warning);
+}
+.ipdr-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.ipdr-answer > summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  cursor: pointer;
+}
+.ipdr-answer {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+.ipdr-answer__body {
+  padding: 0 var(--space-4) var(--space-4);
+}
+.ipdr-who {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--space-3) var(--space-6);
+  margin: 0 0 var(--space-3);
+}
+.ipdr-who dt {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+.ipdr-who dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.ipdr-candidate {
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--color-border);
+}
+.ipdr-candidate:first-child {
+  border-top: 0;
+}
+.ipdr-candidate h4 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+}
+.ipdr-notes {
+  margin: 0;
+  padding-left: var(--space-5);
+}
+.ipdr-meter {
+  display: inline-block;
+  width: 120px;
+  height: 8px;
+  margin-right: var(--space-2);
+  border-radius: 4px;
+  background: var(--color-surface-2);
+  overflow: hidden;
+}
+.ipdr-meter > span {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--chart-1);
+}
+.ipdr-history {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ipdr-history li {
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--color-border);
+  overflow-wrap: anywhere;
+}
+.ipdr-history li:first-child {
+  border-top: 0;
+}
+.ipdr-pre {
+  max-height: 320px;
+  margin: 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--text-sm);
+}
+.ipdr-hash {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 900px) {
+  .ipdr-portal__main {
+    padding: var(--space-4);
+  }
+}
+
+a.gc-btn {
+  text-decoration: none;
+}

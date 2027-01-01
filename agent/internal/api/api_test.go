@@ -375,7 +375,7 @@ func TestAuthzMatrix(t *testing.T) {
 			t.Errorf("%s anonymous: %d %s", rt.OperationID, resp.StatusCode, out)
 		}
 	}
-	wantPublic := []string{"meta.openapi", "meta.config_schema", "auth.setup_status", "auth.setup", "auth.login"}
+	wantPublic := []string{"meta.openapi", "meta.config_schema", "auth.setup_status", "auth.setup", "auth.login", "ipdr.branding"}
 	if len(public) != len(wantPublic) {
 		t.Fatalf("public routes = %v, want %v", public, wantPublic)
 	}

@@ -5219,6 +5219,37 @@
         "x-gencore-audited": true
       }
     },
+    "/api/v1/ipdr/branding": {
+      "get": {
+        "operationId": "ipdr.branding",
+        "summary": "The operator's name and logo, for the portal's sign-in page",
+        "tags": [
+          "ipdr"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IPDRBranding"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": []
+      }
+    },
     "/api/v1/ipdr/capacity": {
       "get": {
         "operationId": "ipdr.capacity",
@@ -14331,6 +14362,24 @@
             "type": "string"
           },
           "link": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "IPDRBranding": {
+        "properties": {
+          "organisation": {
+            "type": "string"
+          },
+          "logo": {
+            "type": "string"
+          },
+          "logo_type": {
+            "type": "string"
+          },
+          "color": {
             "type": "string"
           }
         },
