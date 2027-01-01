@@ -57,6 +57,7 @@ import (
 	"github.com/gencore/ngfw/central/internal/ipdrhost"
 	"github.com/gencore/ngfw/central/internal/release"
 	"github.com/gencore/ngfw/central/internal/reporting"
+	"github.com/gencore/ngfw/central/internal/routers"
 	"github.com/gencore/ngfw/central/internal/seal"
 	"github.com/gencore/ngfw/central/internal/store"
 	"github.com/gencore/ngfw/central/internal/tenancy"
@@ -407,7 +408,11 @@ func serve(ctx context.Context, log *slog.Logger, s *store.Store, authority *ca.
 		rep.CH = &reporting.ClickHouse{URL: u, Username: os.Getenv("GENCORE_CENTRAL_CLICKHOUSE_USER"), Password: chPassword}
 		go rep.Run(ctx, time.Minute)
 	}
-	flowOpts, err := startFlows(ctx, s, gw, box, rep.CH, log)
+	routerOpts, err := startRouters(ctx, s, gw, box, log)
+	if err != nil {
+		return err
+	}
+	flowOpts, err := startFlows(ctx, s, gw, box, rep.CH, routerOpts.Collector, log)
 	if err != nil {
 		return err
 	}
@@ -464,7 +469,7 @@ func serve(ctx context.Context, log *slog.Logger, s *store.Store, authority *ca.
 	if err != nil {
 		return err
 	}
-	h := api.New(api.Options{IPDR: svc, Backend: s, CA: authority, Seal: box, Logger: log, Version: version, PublicURL: os.Getenv("GENCORE_CENTRAL_PUBLIC_URL"), UI: ui, Ingest: gw, Forwarder: fwd, Alerts: alerts, Release: rel, Reports: rep,
+	h := api.New(api.Options{IPDR: svc, Routers: routerOpts, Backend: s, CA: authority, Seal: box, Logger: log, Version: version, PublicURL: os.Getenv("GENCORE_CENTRAL_PUBLIC_URL"), UI: ui, Ingest: gw, Forwarder: fwd, Alerts: alerts, Release: rel, Reports: rep,
 		HeartbeatInterval: heartbeat, FIDOMetadataURL: os.Getenv("GENCORE_CENTRAL_FIDO_MDS_URL"), Flows: flowOpts, LicenseKeys: licKeys, Wake: hub})
 	// Staged configuration rollouts (ADR-0160), on the replica holding their leader lock.
 	go h.RunConfigRollouts(ctx, 15*time.Second)
@@ -580,7 +585,8 @@ func startIPDR(ctx context.Context, s *store.Store, box *seal.Box, log *slog.Log
 			return nil, err
 		}
 	}
-	return ipdrhost.New(ctx, ipdrhost.Options{Store: s, Box: box, Query: q, Version: "Central " + version, Logger: log.With("component", "ipdr")})
+	return ipdrhost.New(ctx, ipdrhost.Options{Store: s, Box: box, Query: q, Version: "Central " + version, Logger: log.With("component", "ipdr"),
+		Attention: func(ctx context.Context) []ipdr.Attention { return routers.Attention(ctx, s, time.Now()) }})
 }
 
 // clickhouse is the telemetry store from the environment; its URL is "" when there is none.
@@ -596,8 +602,33 @@ func clickhouse() (chmigrate.Config, error) {
 	return c, nil
 }
 
+// startRouters starts the collection of routers' NAT logs and logins (ADR-0183 §10). Without
+// listen addresses it still takes NAT events from the flow collector and asks MikroTik routers.
+func startRouters(ctx context.Context, s *store.Store, gw *ingest.Gateway, box *seal.Box, log *slog.Logger) (api.RoutersOptions, error) {
+	sys, rad, nf := os.Getenv("GENCORE_CENTRAL_SYSLOG_LISTEN"), os.Getenv("GENCORE_CENTRAL_RADIUS_LISTEN"), os.Getenv("GENCORE_CENTRAL_FLOW_LISTEN")
+	o := api.RoutersOptions{NetFlow: nf}
+	if gw == nil || box == nil {
+		if sys != "" || rad != "" {
+			return o, errors.New("GENCORE_CENTRAL_SYSLOG_LISTEN and _RADIUS_LISTEN need GENCORE_CENTRAL_CLICKHOUSE_URL and GENCORE_CENTRAL_SECRETS_KEY_FILE")
+		}
+		return o, nil
+	}
+	u, err := clickhouse()
+	if err != nil {
+		return o, err
+	}
+	o.Collector = routers.New(routers.Config{SyslogAddr: sys, RADIUSAddr: rad, NetFlow: nf != "", Store: s, Writer: gw, Open: api.OpenRouterSecret(box),
+		Query: &chquery.ClickHouse{URL: u.URL, Username: u.Username, Password: u.Password, MaxRows: 300001}, Log: log.With("component", "routers")})
+	go func() {
+		if err := o.Collector.Run(ctx); err != nil {
+			log.Error("router collector stopped", "err", err)
+		}
+	}()
+	return o, nil
+}
+
 // startFlows starts the third-party flow collector and the SNMP poller (TEL-09, ADR-0125).
-func startFlows(ctx context.Context, s *store.Store, gw *ingest.Gateway, box *seal.Box, ch flows.Querier, log *slog.Logger) (api.FlowsOptions, error) {
+func startFlows(ctx context.Context, s *store.Store, gw *ingest.Gateway, box *seal.Box, ch flows.Querier, rs *routers.Service, log *slog.Logger) (api.FlowsOptions, error) {
 	o := api.FlowsOptions{Query: ch}
 	nf, sf := os.Getenv("GENCORE_CENTRAL_FLOW_LISTEN"), os.Getenv("GENCORE_CENTRAL_SFLOW_LISTEN")
 	o.Listen = api.FlowCollectorListen{NetFlow: nf, SFlow: sf}
@@ -605,7 +636,11 @@ func startFlows(ctx context.Context, s *store.Store, gw *ingest.Gateway, box *se
 		if gw == nil {
 			return o, errors.New("GENCORE_CENTRAL_FLOW_LISTEN and _SFLOW_LISTEN need GENCORE_CENTRAL_CLICKHOUSE_URL")
 		}
-		c, err := flows.New(flows.Config{NetFlowAddr: nf, SFlowAddr: sf, Store: s, Writer: gw, Log: log.With("component", "flows")})
+		fc := flows.Config{NetFlowAddr: nf, SFlowAddr: sf, Store: s, Writer: gw, Log: log.With("component", "flows")}
+		if rs != nil {
+			fc.NAT = rs.FlowNAT
+		}
+		c, err := flows.New(fc)
 		if err != nil {
 			return o, err
 		}

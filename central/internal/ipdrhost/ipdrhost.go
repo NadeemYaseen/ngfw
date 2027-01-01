@@ -67,11 +67,11 @@ func New(ctx context.Context, o Options) (*ipdr.Service, error) {
 
 // Scope is every appliance and router of the context's tenant.
 func Scope(ctx context.Context, s *store.Store) (ipdr.Scope, error) {
-	names, err := s.IPDRSources(ctx)
+	names, former, err := s.IPDRSources(ctx)
 	if err != nil {
 		return ipdr.Scope{}, err
 	}
-	sc := ipdr.Scope{Devices: make([]string, 0, len(names)), Names: names}
+	sc := ipdr.Scope{Devices: make([]string, 0, len(names)), Names: names, Former: former}
 	for id := range names {
 		sc.Devices = append(sc.Devices, id)
 	}

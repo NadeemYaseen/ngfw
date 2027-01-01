@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Alert, Badge, Card, DataTable, PageHeader } from '../../design/components'
 import type { Column } from '../../design/components'
 import { formatNumber, t } from '../../i18n'
+import { Calculator } from '../Calculator'
 import { errorText, useIPDR } from '../client'
 import type { Capacity as Data, Pool, PortUse } from '../types'
 import { useTime } from '../view'
@@ -119,6 +120,7 @@ export function Capacity() {
           emptyMessage={t('ipdr.capacity.noPools')}
         />
       </Card>
+      <Calculator />
     </div>
   )
 }

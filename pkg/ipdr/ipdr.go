@@ -37,9 +37,10 @@ func (s Scope) name(id string) string {
 }
 
 // array is the scope as a ClickHouse Array(String) parameter.
-func (s Scope) array() string { return arrayParam(s.Devices) }
+func (s Scope) array() string { return ArrayParam(s.Devices) }
 
-func arrayParam(vs []string) string {
+// ArrayParam is vs as the value of an {x:Array(String)} parameter.
+func ArrayParam(vs []string) string {
 	q := make([]string, len(vs))
 	for i, v := range vs {
 		q[i] = "'" + strings.ReplaceAll(strings.ReplaceAll(v, `\`, `\\`), `'`, `\'`) + "'"

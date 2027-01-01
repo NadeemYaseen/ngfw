@@ -25,9 +25,13 @@ import { FlowSourceDetail } from './pages/FlowSourceDetail'
 import { FlowSources } from './pages/FlowSources'
 import { Reports } from './pages/Reports'
 import { RolloutDetail } from './pages/RolloutDetail'
+import { Routers } from './pages/Routers'
 import { SignIn } from './pages/SignIn'
 import { Tenants } from './pages/Tenants'
 import { Users } from './pages/Users'
+
+/** Central's own page among the IPDR ones. */
+const ROUTERS = [{ to: '/ipdr/routers', label: t('central.routers.title'), admin: true }]
 
 /** Gencore Central routes (UI-08). */
 export function CentralApp() {
@@ -36,8 +40,9 @@ export function CentralApp() {
       <Route path="login" element={<CentralLogin />} />
       <Route path="ipdr/login" element={<CentralLogin portal />} />
       <Route element={<PortalGate console={<CentralShell />} />}>
-        <Route path="ipdr" element={<IPDRFrame />}>
+        <Route path="ipdr" element={<IPDRFrame extra={ROUTERS} />}>
           {ipdrRoutes}
+          <Route path="routers" element={<Routers />} />
           <Route path="account" element={<Account />} />
         </Route>
         <Route index element={<Navigate to="/devices" replace />} />

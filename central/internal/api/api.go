@@ -199,6 +199,7 @@ type LicenseBackend interface {
 // Backend is what the API needs from the store.
 type Backend interface {
 	FlowSourceBackend
+	RouterBackend
 	LicenseBackend
 	TenantBackend
 	Ping(ctx context.Context) error
@@ -387,6 +388,8 @@ type Options struct {
 	Wake *wake.Hub
 	// IPDR serves subscriber lookups and cases (nil: its routes answer 503; ADR-0183).
 	IPDR *ipdr.Service
+	// Routers receives what routers send for it.
+	Routers RoutersOptions
 }
 
 // Server serves the operator API and the device listener.
@@ -420,6 +423,8 @@ type Server struct {
 	licenseKeys license.Keyring
 	wake        *wake.Hub
 	ipdr        *ipdr.Service
+	rb          RouterBackend
+	routersOpt  RoutersOptions
 }
 
 // New builds the server.
@@ -435,7 +440,7 @@ func New(o Options) *Server {
 	s.fb, s.flows = o.Backend, o.Flows
 	s.licenseKeys = o.LicenseKeys
 	s.wake = o.Wake
-	s.ipdr = o.IPDR
+	s.ipdr, s.rb, s.routersOpt = o.IPDR, o.Backend, o.Routers
 	s.heartbeat = o.HeartbeatInterval
 	if s.heartbeat < 10*time.Second || s.heartbeat > time.Hour {
 		s.heartbeat = HeartbeatInterval
@@ -448,6 +453,7 @@ func New(o Options) *Server {
 		s.routes = append(append(s.routes, s.userRoutes(k)...), s.tokenRoutes(k)...)
 	}
 	s.routes = append(append(s.routes, s.providerAuditRoutes()...), s.ipdrRoutes()...)
+	s.routes = append(s.routes, s.routerRoutes()...)
 	for i := range s.routes {
 		if providerOnly[s.routes[i].ID] {
 			s.routes[i].Provider = true

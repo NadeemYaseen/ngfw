@@ -599,6 +599,70 @@ export async function downloadAuditExport(
   URL.revokeObjectURL(url)
 }
 
+/** A router of another maker that sends IPDR records (ADR-0183 §10). */
+export interface Router {
+  id: string
+  name: string
+  description: string
+  addresses: string[]
+  enabled: boolean
+  settings: {
+    syslog?: '' | 'mikrotik' | 'juniper'
+    nat_router?: string
+    radius: boolean
+    api?: { address?: string; port?: number; tls: boolean; user: string; pin?: string }
+  }
+  status: {
+    last_nat?: string
+    last_login?: string
+    records: number
+    ignored: number
+    unreadable: number
+    last_unread?: string
+    polled_at?: string
+    poll_error?: string
+    sessions: number
+    leases: number
+  }
+}
+
+export interface RouterList {
+  listen: { syslog?: string; radius?: string; netflow: boolean }
+  unknown: {
+    address: string
+    kind: string
+    reason: string
+    last_seen: string
+    packets: number
+  }[]
+  routers: Router[]
+}
+
+export interface RouterInput {
+  name: string
+  description?: string
+  addresses: string[]
+  enabled: boolean
+  syslog: '' | 'mikrotik' | 'juniper'
+  nat_router: string
+  radius: boolean
+  radius_secret?: string
+  api?: {
+    user: string
+    password?: string
+    tls: boolean
+    address: string
+    port: number
+    forget_pin: boolean
+  }
+}
+
+export interface RouterSnippet {
+  title: string
+  where: string
+  text: string
+}
+
 export interface Firing {
   rule_id: string
   rule_name: string
@@ -1176,6 +1240,18 @@ export const api = {
   createAlertChannel: (body: { name: string; kind: string; config: unknown; secret?: string }) =>
     call<AlertChannel>('/api/v1/alert-channels', { method: 'POST', body }),
   flowCollector: () => call<FlowCollectorStatus>('/api/v1/flow-collector'),
+  routers: () => call<RouterList>('/api/v1/ipdr-routers'),
+  saveRouter: (id: string | undefined, body: RouterInput) =>
+    id
+      ? call<Router>(`/api/v1/ipdr-routers/${id}`, { method: 'PUT', body })
+      : call<Router>('/api/v1/ipdr-routers', { method: 'POST', body }),
+  deleteRouter: (id: string) => call<void>(`/api/v1/ipdr-routers/${id}`, { method: 'DELETE' }),
+  testRouter: (id: string) =>
+    call<{ sessions: number; leases: number; error?: string }>(`/api/v1/ipdr-routers/${id}/test`, {
+      method: 'POST',
+    }),
+  routerConfig: (id: string, address: string) =>
+    call<RouterSnippet[]>(`/api/v1/ipdr-routers/${id}/config`, { query: { address } }),
   flowSources: () => call<FlowSource[]>('/api/v1/flow-sources'),
   flowSource: (id: string) => call<FlowSource>(`/api/v1/flow-sources/${id}`),
   createFlowSource: (body: FlowSourceInput) =>

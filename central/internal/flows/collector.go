@@ -56,8 +56,10 @@ type Config struct {
 	SFlowAddr   string // sFlow v5 (UDP)
 	Store       Store
 	Writer      Writer
-	Log         *slog.Logger
-	Now         func() time.Time
+	// NAT takes the NAT events of messages (ADR-0183); nil: they are not kept. It must not block.
+	NAT func(NATMessage)
+	Log *slog.Logger
+	Now func() time.Time
 }
 
 // source is a registered source as the collector uses it.
@@ -294,6 +296,16 @@ func (c *Collector) Handle(pkt []byte, from netip.AddrPort, kind string) []Row {
 		c.cfg.Log.Debug("third-party flow packet not decoded", "exporter", addr, "err", err)
 		return nil
 	}
+	if c.cfg.NAT != nil {
+		if m, ok := natMessage(msg, now); ok && m.Records > 0 {
+			m.Source = src.id
+			c.cfg.NAT(m)
+			if m.only() {
+				c.noteSeen(src.id, now, 1, map[bool]string{true: "ipfix", false: "netflow9"}[pkt[1] == 10])
+				return nil
+			}
+		}
+	}
 	args := &producer.ProduceArgs{Src: netip.AddrPortFrom(addr, from.Port()), SamplerAddress: addr, TimeReceived: now}
 	msgs, err := c.prod.Produce(msg, args)
 	defer c.prod.Commit(msgs)
@@ -317,21 +329,25 @@ func (c *Collector) Handle(pkt []byte, from netip.AddrPort, kind string) []Row {
 		rows = append(rows, r)
 	}
 	if len(rows) > 0 {
-		c.mu.Lock()
-		s := c.seen[src.id]
-		if s == nil {
-			s = &store.FlowSourceSeen{}
-			c.seen[src.id] = s
-		}
-		s.At, s.Sampling = now, int(min(rate, 1<<31-1))
-		for _, t := range types {
-			if !slices.Contains(s.FlowTypes, t) {
-				s.FlowTypes = append(s.FlowTypes, t)
-			}
-		}
-		c.mu.Unlock()
+		c.noteSeen(src.id, now, rate, types...)
 	}
 	return rows
+}
+
+func (c *Collector) noteSeen(id string, now time.Time, rate uint64, types ...string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s := c.seen[id]
+	if s == nil {
+		s = &store.FlowSourceSeen{}
+		c.seen[id] = s
+	}
+	s.At, s.Sampling = now, int(min(rate, 1<<31-1))
+	for _, t := range types {
+		if !slices.Contains(s.FlowTypes, t) {
+			s.FlowTypes = append(s.FlowTypes, t)
+		}
+	}
 }
 
 func decode(pkt []byte, kind string, ts netflow.NetFlowTemplateSystem) (any, error) {

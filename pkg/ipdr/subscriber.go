@@ -259,7 +259,7 @@ type Found struct {
 // Find searches subscribers by name, address or MAC, latest first; "" lists the ones online.
 func (e *Engine) Find(ctx context.Context, sc Scope, q string, names []string) ([]Found, error) {
 	q = strings.TrimSpace(q)
-	params := map[string]string{"devices": sc.array(), "q": strings.ToLower(q), "names": arrayParam(names)}
+	params := map[string]string{"devices": sc.array(), "q": strings.ToLower(q), "names": ArrayParam(names)}
 	where := `positionCaseInsensitive(user, {q:String}) > 0 OR positionCaseInsensitive(hostname, {q:String}) > 0 OR lower(user) IN {names:Array(String)}`
 	if ip, err := ParseAddr(q); err == nil {
 		params["ip"] = IP6(ip)
@@ -338,7 +338,7 @@ FROM (`+connSQL+`dst = toIPv6({dst:String}) AND ({dport:UInt16} = 0 OR dport = {
 	}
 	byAddr := map[string][]Login{}
 	if len(addrs) > 0 {
-		ls, err := e.logins(ctx, sc, overlap+` AND addr IN arrayMap(x -> toIPv6(x), {addrs:Array(String)})`, map[string]string{"addrs": arrayParam(addrs), "lo": itoa(ms(from)), "hi": itoa(ms(to))}, 10000)
+		ls, err := e.logins(ctx, sc, overlap+` AND addr IN arrayMap(x -> toIPv6(x), {addrs:Array(String)})`, map[string]string{"addrs": ArrayParam(addrs), "lo": itoa(ms(from)), "hi": itoa(ms(to))}, 10000)
 		if err != nil {
 			return err
 		}

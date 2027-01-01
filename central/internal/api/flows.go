@@ -83,6 +83,10 @@ func (s *Server) flowSourceInput(r *http.Request) (store.FlowSourceInput, error)
 	if err := decode(r, &in); err != nil {
 		return store.FlowSourceInput{}, err
 	}
+	return s.checkFlowSource(in)
+}
+
+func (s *Server) checkFlowSource(in FlowSourceRequest) (store.FlowSourceInput, error) {
 	out := store.FlowSourceInput{Name: in.Name, Description: strings.TrimSpace(in.Description), GroupID: in.GroupID,
 		SamplingRate: in.SamplingRate, Enabled: in.Enabled == nil || *in.Enabled, Interfaces: map[string]string{}}
 	if !reFlowSourceName.MatchString(in.Name) {
@@ -136,15 +140,22 @@ func (s *Server) saveFlowSource(r *http.Request, id string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	f, err := s.fb.PutFlowSource(r.Context(), id, in)
-	if errors.Is(err, store.ErrAddressTaken) {
-		return nil, errf(http.StatusConflict, "resource.conflict", "%v", err)
-	}
+	f, err := s.putFlowSource(r, id, in)
 	if err != nil {
 		return nil, err
 	}
-	s.reloadFlows(r.Context())
 	return f.Redacted(), nil
+}
+
+func (s *Server) putFlowSource(r *http.Request, id string, in store.FlowSourceInput) (store.FlowSource, error) {
+	f, err := s.fb.PutFlowSource(r.Context(), id, in)
+	if errors.Is(err, store.ErrAddressTaken) {
+		return f, errf(http.StatusConflict, "resource.conflict", "%v", err)
+	}
+	if err == nil {
+		s.reloadFlows(r.Context())
+	}
+	return f, err
 }
 
 func (s *Server) reloadFlows(ctx context.Context) {

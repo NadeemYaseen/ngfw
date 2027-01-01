@@ -49,6 +49,9 @@
       "name": "ipdr"
     },
     {
+      "name": "ipdr-routers"
+    },
+    {
       "name": "licensing"
     },
     {
@@ -5464,6 +5467,395 @@
           }
         },
         "x-gencore-permission": "operator",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/ipdr-routers": {
+      "get": {
+        "operationId": "ipdr_routers.list",
+        "summary": "Routers that send NAT logs, NAT events or logins, and what came from them",
+        "tags": [
+          "ipdr-routers"
+        ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RouterList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin"
+      },
+      "post": {
+        "operationId": "ipdr_routers.create",
+        "summary": "Register a router",
+        "tags": [
+          "ipdr-routers"
+        ],
+        "parameters": [
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RouterRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Router"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/ipdr-routers/{id}": {
+      "delete": {
+        "operationId": "ipdr_routers.delete",
+        "summary": "Remove a router; its records stay searchable",
+        "tags": [
+          "ipdr-routers"
+        ],
+        "parameters": [
+          {
+            "description": "Router id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
+        "x-gencore-audited": true
+      },
+      "put": {
+        "operationId": "ipdr_routers.update",
+        "summary": "Change a router (secrets that are left out are kept)",
+        "tags": [
+          "ipdr-routers"
+        ],
+        "parameters": [
+          {
+            "description": "Router id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RouterRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Router"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/ipdr-routers/{id}/config": {
+      "get": {
+        "operationId": "ipdr_routers.config",
+        "summary": "Configuration to enter on the router",
+        "tags": [
+          "ipdr-routers"
+        ],
+        "parameters": [
+          {
+            "description": "Router id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Central's address as the router reaches it",
+            "in": "query",
+            "name": "address",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Snippet"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin"
+      }
+    },
+    "/api/v1/ipdr-routers/{id}/test": {
+      "post": {
+        "operationId": "ipdr_routers.test",
+        "summary": "Ask a MikroTik for its users now",
+        "tags": [
+          "ipdr-routers"
+        ],
+        "parameters": [
+          {
+            "description": "Router id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tenant to work in, for provider principals (default: the default tenant); tenant principals may only name their own (CEN-09)",
+            "in": "header",
+            "name": "X-Gencore-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RouterTest"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-gencore-permission": "admin",
         "x-gencore-audited": true
       }
     },
@@ -16944,6 +17336,24 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "Listen": {
+        "properties": {
+          "syslog": {
+            "type": "string",
+            "description": "NAT logs over UDP and TCP"
+          },
+          "radius": {
+            "type": "string",
+            "description": "RADIUS accounting (UDP)"
+          },
+          "netflow": {
+            "type": "boolean",
+            "description": "IPFIX and NetFlow v9 are accepted"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "LocalOverride": {
         "properties": {
           "since": {
@@ -18185,6 +18595,280 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "Router": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "tenant_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "addresses": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/RouterSettings"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RouterStatus"
+          },
+          "last_flow": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "RouterAPI": {
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer",
+            "description": "Default 8729 with TLS, 8728 without"
+          },
+          "tls": {
+            "type": "boolean"
+          },
+          "user": {
+            "type": "string"
+          },
+          "pin": {
+            "type": "string"
+          },
+          "password_sealed": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "RouterAPIRequest": {
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          },
+          "tls": {
+            "type": "boolean"
+          },
+          "user": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          },
+          "forget_pin": {
+            "type": "boolean",
+            "description": "Accept the certificate the router shows next"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "user"
+        ]
+      },
+      "RouterList": {
+        "properties": {
+          "listen": {
+            "$ref": "#/components/schemas/Listen"
+          },
+          "unknown": {
+            "items": {
+              "$ref": "#/components/schemas/RoutersUnknown"
+            },
+            "type": "array"
+          },
+          "routers": {
+            "items": {
+              "$ref": "#/components/schemas/Router"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "RouterRequest": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "addresses": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "The addresses the router sends from (1 to 16)"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "syslog": {
+            "type": "string",
+            "enum": [
+              "",
+              "mikrotik",
+              "juniper"
+            ],
+            "description": "Whose NAT log messages it sends; empty: none or IPFIX only"
+          },
+          "nat_router": {
+            "type": "string",
+            "description": "Id of the router that translates this one's users, when it is not itself"
+          },
+          "radius": {
+            "type": "boolean",
+            "description": "Accept RADIUS accounting from its addresses"
+          },
+          "radius_secret": {
+            "type": "string"
+          },
+          "api": {
+            "$ref": "#/components/schemas/RouterAPIRequest",
+            "description": "Read users and leases from a MikroTik; left out: not"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "addresses"
+        ]
+      },
+      "RouterSettings": {
+        "properties": {
+          "syslog": {
+            "type": "string",
+            "enum": [
+              "",
+              "mikrotik",
+              "juniper"
+            ]
+          },
+          "nat_router": {
+            "type": "string",
+            "description": "Id of the router that translates this one's users, when it is not itself"
+          },
+          "radius": {
+            "type": "boolean"
+          },
+          "radius_sealed": {
+            "type": "string"
+          },
+          "api": {
+            "$ref": "#/components/schemas/RouterAPI"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "RouterStatus": {
+        "properties": {
+          "last_nat": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_login": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "records": {
+            "type": "integer"
+          },
+          "ignored": {
+            "type": "integer",
+            "description": "Messages that are not about a translation"
+          },
+          "unreadable": {
+            "type": "integer",
+            "description": "Messages about translations in a form that is not known"
+          },
+          "unreadable_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_unread": {
+            "type": "string"
+          },
+          "polled_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "poll_error": {
+            "type": "string"
+          },
+          "sessions": {
+            "type": "integer"
+          },
+          "leases": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "RouterTest": {
+        "properties": {
+          "sessions": {
+            "type": "integer"
+          },
+          "leases": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "RoutersUnknown": {
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "syslog",
+              "radius"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "last_seen": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "packets": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "RuleInput": {
         "properties": {
           "name": {
@@ -18636,6 +19320,21 @@
           },
           "current": {
             "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "Snippet": {
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "where": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
           }
         },
         "additionalProperties": false,

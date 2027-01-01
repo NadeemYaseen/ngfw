@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ThemeProvider } from '../design/theme/ThemeProvider'
+import { storage } from '../ipdr/storage'
 import { json, mockApi, problem } from '../test/mockApi'
 import { CentralApp } from './App'
 import { CentralAuthProvider } from './auth'
@@ -97,5 +98,60 @@ describe('IPDR in Central', () => {
     renderAt('/account')
     expect(await screen.findByRole('link', { name: 'Devices' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'IPDR' })).not.toBeInTheDocument()
+  })
+})
+
+describe('Routers', () => {
+  it('adds a MikroTik without showing its password again, then shows its configuration', async () => {
+    const router = {
+      id: 'r1',
+      name: 'mt1',
+      description: '',
+      addresses: ['192.0.2.1'],
+      enabled: true,
+      settings: { syslog: 'mikrotik', radius: false, api: { tls: true, user: 'ipdr' } },
+      status: { records: 0, ignored: 0, unreadable: 0, sessions: 0, leases: 0 },
+    }
+    let saved = false
+    const { calls } = mockApi({
+      'GET /api/v1/auth/me': () => json(user('admin')),
+      'GET /api/v1/ipdr/me': () => json(portalMe(true)),
+      'GET /api/v1/ipdr-routers': () =>
+        json({
+          listen: { syslog: ':5514', netflow: true },
+          unknown: [],
+          routers: saved ? [router] : [],
+        }),
+      'POST /api/v1/ipdr-routers': () => {
+        saved = true
+        return json(router, 201)
+      },
+      'GET /api/v1/ipdr-routers/r1/config': () =>
+        json([{ title: 'MikroTik: log', where: 'In a terminal.', text: '/system logging add' }]),
+    })
+    renderAt('/ipdr/routers')
+    await userEvent.click(await screen.findByRole('button', { name: 'Add a router' }))
+    await userEvent.type(screen.getByLabelText(/^Name/), 'mt1')
+    await userEvent.type(screen.getByLabelText(/^Addresses/), '192.0.2.1, 192.0.2.2')
+    await userEvent.click(screen.getByLabelText(/Read users and leases/))
+    await userEvent.type(screen.getByLabelText(/^Password/), 'pa55')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(saved).toBe(true))
+    const post = calls.find((c) => c.method === 'POST')
+    expect(post?.body).toMatchObject({
+      addresses: ['192.0.2.1', '192.0.2.2'],
+      syslog: 'mikrotik',
+      api: { user: 'ipdr', password: 'pa55', tls: true },
+    })
+    await userEvent.type(await screen.findByLabelText(/^Central's address/), '192.0.2.10')
+    await userEvent.click(screen.getByRole('button', { name: 'Show' }))
+    expect(await screen.findByText('/system logging add')).toBeInTheDocument()
+    expect(screen.getByText('Nothing received')).toBeInTheDocument()
+  })
+
+  it('computes the disk a log needs', () => {
+    expect(storage(2000, 5000, 365, 'both').bytes / 1e9).toBeCloseTo(180.3, 1)
+    expect(storage(2000, 5000, 365, 'start').perSecond).toBeCloseTo(115.7, 1)
+    expect(storage(2000, 5000, 365, 'blocks').bytes).toBeLessThan(1e9)
   })
 })

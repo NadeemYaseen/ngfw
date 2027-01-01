@@ -11,9 +11,10 @@ const delta = (now: number, prior: number) => (prior ? ((now - prior) / prior) *
 const points = (ps: Point[] | null): Array<[number, number]> =>
   (ps ?? []).map((p) => [p.ts, p.count])
 
-function link(a: Attention) {
+function link(a: Attention, admin: boolean) {
   if (a.link?.startsWith('case/')) return `/ipdr/cases/${a.link.slice(5)}`
   if (a.link === 'capacity') return '/ipdr/capacity'
+  if (a.link === 'routers' && admin) return '/ipdr/routers'
   return ''
 }
 
@@ -45,7 +46,11 @@ export function Overview() {
         <Alert
           key={a.text}
           tone={a.level === 'critical' ? 'danger' : a.level === 'warning' ? 'warning' : 'info'}
-          actions={link(a) ? <Link to={link(a)}>{t('ipdr.overview.open')}</Link> : undefined}
+          actions={
+            link(a, me.admin) ? (
+              <Link to={link(a, me.admin)}>{t('ipdr.overview.open')}</Link>
+            ) : undefined
+          }
         >
           {a.text}
         </Alert>

@@ -569,7 +569,7 @@ func (e *Engine) nameCandidates(ctx context.Context, sc Scope, p period, a *Answ
 		return nil
 	}
 	ls, err := e.logins(ctx, sc, overlap+` AND addr IN arrayMap(x -> toIPv6(x), {addrs:Array(String)})`,
-		map[string]string{"addrs": arrayParam(addrs), "lo": itoa(ms(p.lo.Add(-loginSlack))), "hi": itoa(ms(p.hi.Add(loginSlack)))}, 5000)
+		map[string]string{"addrs": ArrayParam(addrs), "lo": itoa(ms(p.lo.Add(-loginSlack))), "hi": itoa(ms(p.hi.Add(loginSlack)))}, 5000)
 	if err != nil {
 		return err
 	}

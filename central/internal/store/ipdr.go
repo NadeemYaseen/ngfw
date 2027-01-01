@@ -346,27 +346,37 @@ func (d *IPDR) Users(ctx context.Context) ([]string, error) {
 	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
-// IPDRSources names everything in the tenant that writes IPDR records, by device id: its
-// appliances and its routers.
-func (s *Store) IPDRSources(ctx context.Context) (map[string]string, error) {
+// IPDRSources names everything in the tenant that writes or wrote IPDR records, by device id: its
+// appliances, its routers, and those that were removed, which former tells.
+func (s *Store) IPDRSources(ctx context.Context) (names map[string]string, former map[string]bool, err error) {
 	tenant, err := writeTenant(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	rows, err := s.pool.Query(ctx, `SELECT id::text, name FROM devices WHERE tenant_id = $1 UNION ALL SELECT id::text, name FROM flow_sources WHERE tenant_id = $1`, tenant)
+	rows, err := s.pool.Query(ctx, `SELECT id::text, name || ' (removed)', true FROM ipdr_former WHERE tenant_id = $1
+		UNION ALL SELECT id::text, name, false FROM devices WHERE tenant_id = $1 UNION ALL SELECT id::text, name, false FROM flow_sources WHERE tenant_id = $1`, tenant)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer rows.Close()
-	out := map[string]string{}
+	names, former = map[string]string{}, map[string]bool{}
 	for rows.Next() {
 		var id, name string
-		if err := rows.Scan(&id, &name); err != nil {
-			return nil, err
+		var gone bool
+		if err := rows.Scan(&id, &name, &gone); err != nil {
+			return nil, nil, err
 		}
-		out[id] = name
+		if _, have := names[id]; have && gone {
+			continue // registered again
+		}
+		names[id] = name
+		if gone {
+			former[id] = true
+		} else {
+			delete(former, id)
+		}
 	}
-	return out, rows.Err()
+	return names, former, rows.Err()
 }
 
 // IPDRSigningKey returns the sealed key that signs evidence; the first caller stores the one it
