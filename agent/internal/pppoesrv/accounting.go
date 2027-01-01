@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/gencore/ngfw/pkg/appconfig"
+	"github.com/gencore/ngfw/pkg/ipdr"
 )
 
 // Accounting records (ADR-0093 §5) and external RADIUS accounting (§6).
@@ -61,6 +62,9 @@ func (s *Service) record(cfg *appconfig.Config, a *sessionAcct, typ, cause strin
 	r := Record{Type: typ, Time: now.UTC(), SessionID: a.id, User: a.s.User, MAC: a.s.MAC, Address: a.s.Address.String(),
 		Profile: a.s.Profile, Notice: a.s.Notice, Since: since.UTC(), Seconds: uint64(now.Sub(since) / time.Second),
 		InBytes: a.in, OutBytes: a.out, Cause: cause}
+	if s.OnRecord != nil {
+		s.OnRecord(r)
+	}
 	if dir := s.acctDir(); dir != "" {
 		if err := appendRecord(dir, r, now.In(s.location(cfg))); err != nil {
 			s.Log.Warn("writing a PPPoE accounting record", "err", err)
@@ -149,6 +153,7 @@ func CSV(rs []Record) []byte {
 	var b strings.Builder
 	b.WriteString("type,time,session_id,user,mac,address,profile,notice,since,seconds,in_bytes,out_bytes,cause\n")
 	q := func(v string) string {
+		v = ipdr.CSVSafe(v)
 		if strings.ContainsAny(v, ",\"\n") {
 			return `"` + strings.ReplaceAll(v, `"`, `""`) + `"`
 		}

@@ -57,6 +57,9 @@ type Options struct {
 	// so it is not repeated. Either may be nil.
 	License         func() (key, text string)
 	LicenseReminded func(key string)
+	// Cases returns the IPDR cases to remind of now, each once (the "ipdr" event, ADR-0183);
+	// may be nil.
+	Cases func(ctx context.Context) []string
 	// Send delivers mail (mailer.Send in production).
 	Send func(ctx context.Context, cfg mailer.Config, password string, m mailer.Message) error
 	// Poll is the state polling interval (default 30 s); Flush the batching interval (default 1 min).
@@ -253,6 +256,11 @@ func (n *Notifier) PollOnce(ctx context.Context) {
 			if n.o.LicenseReminded != nil {
 				n.o.LicenseReminded(key)
 			}
+		}
+	}
+	if n.o.Cases != nil && n.wants(cfg, "ipdr") {
+		for _, text := range n.o.Cases(ctx) {
+			events = append(events, "IPDR       "+text)
 		}
 	}
 	n.mu.Lock()

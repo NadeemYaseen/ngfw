@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"path"
 	"reflect"
 	"regexp"
 	"sort"
@@ -65,6 +66,9 @@ type Document struct {
 	ErrorResponses map[string]string
 	// SchemaNames gives stable component names to types whose Go names are ambiguous.
 	SchemaNames map[reflect.Type]string
+	// PackagePrefixes are put before the names of all types of a package (its base name), so a
+	// shared package's types are called the same in every document.
+	PackagePrefixes map[string]string
 }
 
 type doc struct {
@@ -104,7 +108,7 @@ type schemaBuilder struct {
 	names map[string]reflect.Type
 }
 
-func newSchemaBuilder(fixed map[reflect.Type]string) *schemaBuilder {
+func newSchemaBuilder(fixed map[reflect.Type]string, prefixes map[string]string) *schemaBuilder {
 	b := &schemaBuilder{defs: map[string]json.RawMessage{}, names: map[string]reflect.Type{}}
 	b.r = &jsonschema.Reflector{
 		RequiredFromJSONSchemaTags: true,
@@ -113,6 +117,9 @@ func newSchemaBuilder(fixed map[reflect.Type]string) *schemaBuilder {
 				return n
 			}
 			name := t.Name()
+			if p := prefixes[path.Base(t.PkgPath())]; p != "" {
+				return p + strings.TrimPrefix(name, p)
+			}
 			if prev, ok := b.names[name]; ok && prev != t {
 				// Qualify with the package base name on collision (e.g. policy.Zone vs Zone).
 				pkg := t.PkgPath()
@@ -150,7 +157,7 @@ var rePathParam = regexp.MustCompile(`\{([a-zA-Z_][a-zA-Z0-9_]*)\}`)
 // Generate renders the document. It fails on undeclared path parameters, duplicate routes,
 // schema name collisions and references to undefined error responses.
 func Generate(d Document, ops []Operation) ([]byte, error) {
-	b := newSchemaBuilder(d.SchemaNames)
+	b := newSchemaBuilder(d.SchemaNames, d.PackagePrefixes)
 	errSchema, err := b.inline(d.ErrorType)
 	if err != nil {
 		return nil, err

@@ -23,10 +23,14 @@ func (f *fakeCGNAT) CGNATSessions(_ context.Context, a netip.Addr) ([]CGNATSessi
 // 100.64.0.1).
 func TestCGNATEndpoint(t *testing.T) {
 	env := newEnv(t, true)
-	aud := env.login("aud", audPW)
-	aud.expect(http.MethodGet, "/api/v1/nat/cgnat", nil, 503)
+	auditor := env.login("aud", audPW)
+	auditor.expect(http.MethodGet, "/api/v1/nat/cgnat", nil, 503)
 	f := &fakeCGNAT{}
 	env.srv.opts.CGNAT = f
+	// Looking up a subscriber needs more than reading the mappings (ADR-0183).
+	auditor.expect(http.MethodGet, "/api/v1/nat/cgnat", nil, 200)
+	auditor.expect(http.MethodGet, "/api/v1/nat/cgnat?subscriber=100.64.0.10", nil, 403)
+	aud := env.login("admin", adminPW)
 	st := decode[CGNATStatus](t, aud.expect(http.MethodGet, "/api/v1/nat/cgnat?subscriber=100.64.0.10", nil, 200))
 	if l := st.Lookup; l == nil || l.Address != "203.0.113.0" || l.FirstPort != 41344 || l.LastPort != 45375 || l.Rule != "cgn" || len(l.Sessions) != 1 || f.asked.String() != "100.64.0.10" {
 		t.Fatalf("forward: %+v", st.Lookup)

@@ -9,12 +9,14 @@ import (
 	"net/netip"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/gencore/ngfw/agent/internal/netns"
 	"github.com/gencore/ngfw/agent/internal/telemetry"
+	"github.com/gencore/ngfw/pkg/ipfixseq"
 )
 
 // FlowRow mirrors gencore.flows (central/migrations/clickhouse/001_schema.sql).
@@ -81,6 +83,8 @@ type NATRow struct {
 	PoolID     uint32 `json:"pool_id"`
 	Limit      uint32 `json:"limit"`
 	Exporter   string `json:"exporter"`
+	// User was logged in at the inside address at that time (ADR-0183 §5).
+	User string `json:"user"`
 }
 
 // SessionEndRow mirrors gencore.session_ends (migration 008, ADR-0101): a flow the data plane
@@ -217,6 +221,8 @@ type Options struct {
 	DenyRule func(aclIndex, entry uint32) string
 	// User returns who was logged in at a client address at a time (ADR-0055); nil: no users.
 	User func(addr netip.Addr, at time.Time) string
+	// Lost follows the exporters' sequence numbers (ADR-0183 §7); nil: losses go unnoticed.
+	Lost *ipfixseq.Detector
 	// OnNAT is called for every NAT event (syslog/SIEM forwarding, ADR-0039); nil disables it.
 	OnNAT func(NATRow)
 }
@@ -242,6 +248,9 @@ type Collector struct {
 	endTable *telemetry.Table
 	// dhcpTable and dnsTable receive gdpi's DHCP messages and DNS answers (ADR-0129).
 	dhcpTable, dnsTable *telemetry.Table
+
+	lastFlow, lastNAT atomic.Int64 // unix ms
+	nats              atomic.Uint64
 
 	mPackets  prometheus.Counter
 	mRecords  *prometheus.CounterVec
@@ -408,8 +417,39 @@ func (c *Collector) Handle(packet []byte, exporter, deviceID string, table *tele
 			c.replay(deviceID, table)
 		}
 	}()
+	if c.opts.Lost != nil {
+		nat := slices.ContainsFunc(msg.Records, func(r Record) bool { return r.Kind == KindNAT })
+		c.opts.Lost.Message(exporter, msg.ObservationDomain, msg.Sequence, len(msg.Records), nat, c.opts.Now())
+	}
+	c.activity(msg)
 	c.emit(msg, exporter, deviceID, table)
 	c.mContexts.Set(float64(c.ctxs.len()))
+}
+
+// activity notes when flows and NAT events last came.
+func (c *Collector) activity(msg *Message) {
+	now := c.opts.Now().UnixMilli()
+	for _, r := range msg.Records {
+		switch r.Kind {
+		case KindNAT:
+			c.lastNAT.Store(now)
+			c.nats.Add(1)
+		case KindFlow:
+			c.lastFlow.Store(now)
+		}
+	}
+}
+
+// Activity is when the last flow record and NAT event came (zero: none since the start), and
+// how many NAT events there were.
+func (c *Collector) Activity() (flow, nat time.Time, nats uint64) {
+	at := func(v int64) time.Time {
+		if v == 0 {
+			return time.Time{}
+		}
+		return time.UnixMilli(v)
+	}
+	return at(c.lastFlow.Load()), at(c.lastNAT.Load()), c.nats.Load()
 }
 
 // noInterface is flowprobe's "no interface" (a receive record has no egress interface yet).
@@ -669,8 +709,13 @@ func (c *Collector) natRow(r *Record, exporter, deviceID string) NATRow {
 	if at.IsZero() {
 		at = r.ExportTime
 	}
+	user := ""
+	if c.opts.User != nil && r.Src.IsValid() {
+		user = c.opts.User(r.Src, at)
+	}
 	return NATRow{
-		TS: stamp(at), DeviceID: deviceID, Event: natEventName(r.NATEvent), IPVersion: r.IPVersion, Proto: r.Proto, VRF: r.VRF,
+		User: user,
+		TS:   stamp(at), DeviceID: deviceID, Event: natEventName(r.NATEvent), IPVersion: r.IPVersion, Proto: r.Proto, VRF: r.VRF,
 		SrcAddr: ip6(r.Src), SrcPort: r.SrcPort, NATSrcAddr: ip6(r.NATSrc), NATSrcPort: r.NATSrcPort,
 		DstAddr: ip6(r.Dst), DstPort: r.DstPort, NATDstAddr: ip6(r.NATDst), NATDstPort: r.NATDstPort,
 		PoolID: r.NATPoolID, Limit: r.NATQuota, Exporter: exporter,

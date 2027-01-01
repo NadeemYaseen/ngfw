@@ -330,7 +330,8 @@ func TestClientWebEndpoint(t *testing.T) {
 
 func TestNATLogEndpoint(t *testing.T) {
 	env := newEnv(t, true)
-	aud := env.login("aud", audPW)
+	env.login("op", opPW).expect(http.MethodGet, "/api/v1/analytics/nat-log", nil, 403) // personal data (ADR-0183)
+	aud := env.login("ipdr", ipdrPW)
 	fa := &fakeAnalytics{}
 	env.srv.opts.Analytics = fa
 	p := decode[NATLogPage](t, aud.expect(http.MethodGet, "/api/v1/analytics/nat-log?public=203.0.113.5&public_port=1024&at=2026-11-26T10:00:00Z", nil, 200))

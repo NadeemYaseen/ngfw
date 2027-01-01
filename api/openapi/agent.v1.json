@@ -40,6 +40,9 @@
       "name": "identity"
     },
     {
+      "name": "ipdr"
+    },
+    {
       "name": "network"
     },
     {
@@ -1552,7 +1555,7 @@
             "$ref": "#/components/responses/ServiceUnavailable"
           }
         },
-        "x-gencore-permission": "analytics:read",
+        "x-gencore-permission": "ipdr:use",
         "x-gencore-audited": true
       }
     },
@@ -5113,11 +5116,1540 @@
         "x-gencore-permission": "config:read"
       }
     },
+    "/api/v1/ipdr/archive": {
+      "get": {
+        "operationId": "ipdr.archive",
+        "summary": "All cases, searches, customers and settings as a ZIP (the portal's backup)",
+        "tags": [
+          "ipdr"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "application/pdf": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "application/zip": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The file"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "ipdr:manage",
+        "x-gencore-audited": true
+      },
+      "post": {
+        "operationId": "ipdr.archive_import",
+        "summary": "Add the records of an archive that are not here yet",
+        "description": "The body is the ZIP. Nothing that exists is overwritten.",
+        "tags": [
+          "ipdr"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IPDRArchiveResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "ipdr:manage",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/ipdr/capacity": {
+      "get": {
+        "operationId": "ipdr.capacity",
+        "summary": "How full the NAT was in the last 24 hours",
+        "tags": [
+          "ipdr"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IPDRCapacity"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "ipdr:use"
+      }
+    },
+    "/api/v1/ipdr/cases": {
+      "get": {
+        "operationId": "ipdr.cases",
+        "summary": "Cases the caller sees, newest first",
+        "tags": [
+          "ipdr"
+        ],
+        "parameters": [
+          {
+            "description": "open or closed",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "open",
+                "closed"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Text in the number, title, agency, reference or people",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/IPDRCase"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "ipdr:use"
+      },
+      "post": {
+        "operationId": "ipdr.case_create",
+        "summary": "Open a case",
+        "tags": [
+          "ipdr"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IPDRCaseFields"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IPDRCaseView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "ipdr:use",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/ipdr/cases/{id}": {
+      "get": {
+        "operationId": "ipdr.case_get",
+        "summary": "One case with its history and searches",
+        "tags": [
+          "ipdr"
+        ],
+        "parameters": [
+          {
+            "description": "Case",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IPDRCaseView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "ipdr:use"
+      },
+      "patch": {
+        "operationId": "ipdr.case_update",
+        "summary": "Change, assign, close or reopen a case",
+        "tags": [
+          "ipdr"
+        ],
+        "parameters": [
+          {
+            "description": "Case",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IPDRCaseUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IPDRCaseView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "ipdr:use",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/ipdr/cases/{id}/notes": {
+      "post": {
+        "operationId": "ipdr.case_note",
+        "summary": "Add a note to a case",
+        "tags": [
+          "ipdr"
+        ],
+        "parameters": [
+          {
+            "description": "Case",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IPDRNoteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IPDRCaseView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "ipdr:use",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/ipdr/cases/{id}/report": {
+      "get": {
+        "operationId": "ipdr.case_report",
+        "summary": "The case as PDF: facts, searches and history",
+        "tags": [
+          "ipdr"
+        ],
+        "parameters": [
+          {
+            "description": "Case",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "application/pdf": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "application/zip": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The file"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "ipdr:use",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/ipdr/connections": {
+      "get": {
+        "operationId": "ipdr.connections",
+        "summary": "A subscriber's or an address's connections, newest first",
+        "tags": [
+          "ipdr"
+        ],
+        "parameters": [
+          {
+            "description": "Subscriber",
+            "in": "query",
+            "name": "user",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Inside address",
+            "in": "query",
+            "name": "address",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Server",
+            "in": "query",
+            "name": "dst",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Server port",
+            "in": "query",
+            "name": "dst_port",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Unix ms",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Unix ms",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Only older ones (unix ms)",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Default 200, at most 1000",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The case this is looked up for",
+            "in": "query",
+            "name": "case_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Why, when there is no case",
+            "in": "query",
+            "name": "reason",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/IPDRConnection"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "ipdr:use",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/ipdr/contacts": {
+      "get": {
+        "operationId": "ipdr.contacts",
+        "summary": "Customers by subscriber name",
+        "tags": [
+          "ipdr"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/IPDRContact"
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "ipdr:manage"
+      },
+      "post": {
+        "operationId": "ipdr.contacts_import",
+        "summary": "Add, replace or (with null) remove customers",
+        "tags": [
+          "ipdr"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IPDRContactImport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "ipdr:manage",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/ipdr/me": {
+      "get": {
+        "operationId": "ipdr.me",
+        "summary": "The caller, the portal's settings and what it searches",
+        "tags": [
+          "ipdr"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IPDRMe"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "ipdr:use"
+      }
+    },
+    "/api/v1/ipdr/overview": {
+      "get": {
+        "operationId": "ipdr.overview",
+        "summary": "The portal's first page",
+        "tags": [
+          "ipdr"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IPDROverview"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "ipdr:use"
+      }
+    },
+    "/api/v1/ipdr/parse": {
+      "post": {
+        "operationId": "ipdr.parse",
+        "summary": "Read the questions in the text of a request",
+        "description": "Understands agencies' tables (date, time, address, port), plain lines, tcpdump and NetFlow lines, ACNS copyright notices and key: value abuse reports. Nothing is stored.",
+        "tags": [
+          "ipdr"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IPDRParseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IPDRParsed"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "ipdr:use"
+      }
+    },
+    "/api/v1/ipdr/searches": {
+      "get": {
+        "operationId": "ipdr.searches",
+        "summary": "Searches made, newest first",
+        "tags": [
+          "ipdr"
+        ],
+        "parameters": [
+          {
+            "description": "Only older ones (unix ms)",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "At most this many (default 100, at most 500)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Only this user's (administrators)",
+            "in": "query",
+            "name": "by",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/IPDRSearch"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "ipdr:use"
+      },
+      "post": {
+        "operationId": "ipdr.search",
+        "summary": "Search for subscribers, their logins or a server's visitors",
+        "description": "Every search needs a case or a reason, and is stored with its signed answer. A search that takes longer than a few seconds answers with status running; read it again with GET /searches/{id}.",
+        "tags": [
+          "ipdr"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IPDRSearchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IPDRSearchResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "ipdr:use",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/ipdr/searches/{id}": {
+      "get": {
+        "operationId": "ipdr.search_get",
+        "summary": "One search and its answers",
+        "tags": [
+          "ipdr"
+        ],
+        "parameters": [
+          {
+            "description": "Search",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IPDRSearchResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "ipdr:use"
+      }
+    },
+    "/api/v1/ipdr/searches/{id}/cancel": {
+      "post": {
+        "operationId": "ipdr.search_cancel",
+        "summary": "Stop a running search",
+        "tags": [
+          "ipdr"
+        ],
+        "parameters": [
+          {
+            "description": "Search",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IPDRSearchResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "ipdr:use",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/ipdr/searches/{id}/files/{format}": {
+      "get": {
+        "operationId": "ipdr.search_download",
+        "summary": "A search's report (pdf), table (csv), signed evidence (json) or all three (zip)",
+        "tags": [
+          "ipdr"
+        ],
+        "parameters": [
+          {
+            "description": "Search",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "",
+            "in": "path",
+            "name": "format",
+            "required": true,
+            "schema": {
+              "enum": [
+                "pdf",
+                "csv",
+                "json",
+                "zip"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "application/pdf": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "application/zip": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The file"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "ipdr:use",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/ipdr/settings": {
+      "get": {
+        "operationId": "ipdr.settings",
+        "summary": "The portal's name, logo, time zone and report text",
+        "tags": [
+          "ipdr"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IPDRSettings"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "ipdr:manage"
+      },
+      "put": {
+        "operationId": "ipdr.settings_update",
+        "summary": "Change the portal's settings",
+        "tags": [
+          "ipdr"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IPDRSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IPDRSettings"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "ipdr:manage",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/ipdr/subscriber": {
+      "get": {
+        "operationId": "ipdr.subscriber",
+        "summary": "One subscriber: logins, public addresses, destinations",
+        "tags": [
+          "ipdr"
+        ],
+        "parameters": [
+          {
+            "description": "",
+            "in": "query",
+            "name": "user",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Unix ms",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Unix ms",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The case this is looked up for",
+            "in": "query",
+            "name": "case_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Why, when there is no case",
+            "in": "query",
+            "name": "reason",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IPDRSubscriber"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "ipdr:use",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/ipdr/subscribers": {
+      "get": {
+        "operationId": "ipdr.subscribers",
+        "summary": "Find subscribers by name, customer, address or MAC; without q, those online",
+        "tags": [
+          "ipdr"
+        ],
+        "parameters": [
+          {
+            "description": "Name, customer, address or MAC",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The case this is looked up for",
+            "in": "query",
+            "name": "case_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Why, when there is no case",
+            "in": "query",
+            "name": "reason",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/IPDRFound"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "ipdr:use",
+        "x-gencore-audited": true
+      }
+    },
+    "/api/v1/ipdr/verify": {
+      "post": {
+        "operationId": "ipdr.verify",
+        "summary": "Check whether an evidence file is genuine",
+        "tags": [
+          "ipdr"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IPDRSigned"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IPDRVerdict"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestEntityTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-gencore-permission": "ipdr:use"
+      }
+    },
     "/api/v1/nat/cgnat": {
       "get": {
         "operationId": "nat.cgnat",
         "summary": "CGNAT: deterministic subscriber mappings and lookup (RFC 7422)",
-        "description": "The cgnat rules' mappings with their RFC 7422 parameters (FW-11, ADR-0140). Each subscriber owns one block of ports on one pool address, computed from the mapping, so no per-session log exists: ?subscriber=\u003cIPv4\u003e gives the subscriber's address, port block and live sessions; ?address=\u003cIPv4\u003e\u0026port=\u003cn\u003e names the subscriber that owned a public address and port (as long as the mapping was the same at that time: the configuration history and the mapping log record every change); ?blocks=true lists every subscriber's block. 404 cgnat.not_found when no subscriber matches. Lookups are audited.",
+        "description": "The cgnat rules' mappings with their RFC 7422 parameters (FW-11, ADR-0140). Each subscriber owns one block of ports on one pool address, computed from the mapping, so no per-session log exists: ?subscriber=\u003cIPv4\u003e gives the subscriber's address, port block and live sessions; ?address=\u003cIPv4\u003e\u0026port=\u003cn\u003e names the subscriber that owned a public address and port (as long as the mapping was the same at that time: the configuration history and the mapping log record every change); ?blocks=true lists every subscriber's block. 404 cgnat.not_found when no subscriber matches. Lookups need the permission ipdr:use (ADR-0183) and are audited.",
         "tags": [
           "firewall"
         ],
@@ -8419,8 +9951,10 @@
             "enum": [
               "admin",
               "operator",
-              "auditor"
-            ]
+              "auditor",
+              "ipdr"
+            ],
+            "description": "ipdr: only the IPDR portal (subscriber lookups and cases)"
           },
           "password_hash": {
             "type": "string",
@@ -12716,6 +14250,1420 @@
           "ports"
         ]
       },
+      "IPDRAnswer": {
+        "properties": {
+          "request": {
+            "$ref": "#/components/schemas/IPDRRequest"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "match",
+              "several",
+              "address",
+              "none",
+              "rejected"
+            ]
+          },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/IPDRCandidate"
+            },
+            "type": "array"
+          },
+          "logins": {
+            "items": {
+              "$ref": "#/components/schemas/IPDRLogin"
+            },
+            "type": "array"
+          },
+          "destinations": {
+            "items": {
+              "$ref": "#/components/schemas/IPDRDestinationUser"
+            },
+            "type": "array"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "searched": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "IPDRArchiveResult": {
+        "properties": {
+          "cases": {
+            "type": "integer"
+          },
+          "searches": {
+            "type": "integer"
+          },
+          "contacts": {
+            "type": "integer"
+          },
+          "skipped": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "IPDRAttention": {
+        "properties": {
+          "level": {
+            "type": "string",
+            "enum": [
+              "critical",
+              "warning",
+              "info"
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "link": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "IPDRCandidate": {
+        "properties": {
+          "device_id": {
+            "type": "string"
+          },
+          "device": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "nat_log",
+              "port_block",
+              "deterministic",
+              "login"
+            ]
+          },
+          "certainty": {
+            "type": "string",
+            "enum": [
+              "exact",
+              "near",
+              "likely"
+            ]
+          },
+          "user": {
+            "type": "string"
+          },
+          "mac": {
+            "type": "string"
+          },
+          "hostname": {
+            "type": "string"
+          },
+          "inside": {
+            "type": "string"
+          },
+          "inside_port": {
+            "type": "integer"
+          },
+          "public": {
+            "type": "string"
+          },
+          "public_port": {
+            "type": "integer"
+          },
+          "first_port": {
+            "type": "integer"
+          },
+          "last_port": {
+            "type": "integer"
+          },
+          "proto": {
+            "type": "integer"
+          },
+          "dst": {
+            "type": "string"
+          },
+          "dst_port": {
+            "type": "integer"
+          },
+          "sni": {
+            "type": "string"
+          },
+          "start": {
+            "type": "integer"
+          },
+          "end": {
+            "type": "integer"
+          },
+          "login": {
+            "$ref": "#/components/schemas/IPDRLogin"
+          },
+          "contact": {
+            "$ref": "#/components/schemas/IPDRContact"
+          },
+          "flags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "IPDRCapacity": {
+        "properties": {
+          "addresses": {
+            "items": {
+              "$ref": "#/components/schemas/IPDRPortUse"
+            },
+            "type": "array"
+          },
+          "subscribers": {
+            "items": {
+              "$ref": "#/components/schemas/IPDRPortUse"
+            },
+            "type": "array"
+          },
+          "pools": {
+            "items": {
+              "$ref": "#/components/schemas/IPDRPool"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "IPDRCase": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "number": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "agency": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "reference": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "officer": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "contact": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "legal_basis": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "received": {
+            "type": "integer",
+            "description": "Unix ms"
+          },
+          "due": {
+            "type": "integer",
+            "description": "Unix ms"
+          },
+          "request": {
+            "type": "string",
+            "maxLength": 100000
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "closed"
+            ]
+          },
+          "owner": {
+            "type": "string"
+          },
+          "assignees": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "created": {
+            "type": "integer"
+          },
+          "updated": {
+            "type": "integer"
+          },
+          "closed": {
+            "type": "integer"
+          },
+          "reminded": {
+            "type": "string"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/IPDREvent"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "title"
+        ]
+      },
+      "IPDRCaseFields": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "agency": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "reference": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "officer": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "contact": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "legal_basis": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "received": {
+            "type": "integer",
+            "description": "Unix ms"
+          },
+          "due": {
+            "type": "integer",
+            "description": "Unix ms"
+          },
+          "request": {
+            "type": "string",
+            "maxLength": 100000
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "title"
+        ]
+      },
+      "IPDRCaseUpdate": {
+        "properties": {
+          "revision": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "agency": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "reference": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "officer": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "contact": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "legal_basis": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "received": {
+            "type": "integer",
+            "description": "Unix ms"
+          },
+          "due": {
+            "type": "integer",
+            "description": "Unix ms"
+          },
+          "request": {
+            "type": "string",
+            "maxLength": 100000
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "",
+              "open",
+              "closed"
+            ]
+          },
+          "assignees": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 5000
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "revision",
+          "title"
+        ]
+      },
+      "IPDRCaseView": {
+        "properties": {
+          "case": {
+            "$ref": "#/components/schemas/IPDRCase"
+          },
+          "searches": {
+            "items": {
+              "$ref": "#/components/schemas/IPDRSearch"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "IPDRConnection": {
+        "properties": {
+          "device_id": {
+            "type": "string"
+          },
+          "device": {
+            "type": "string"
+          },
+          "ts": {
+            "type": "integer"
+          },
+          "proto": {
+            "type": "integer"
+          },
+          "user": {
+            "type": "string"
+          },
+          "inside": {
+            "type": "string"
+          },
+          "inside_port": {
+            "type": "integer"
+          },
+          "public": {
+            "type": "string"
+          },
+          "public_port": {
+            "type": "integer"
+          },
+          "dst": {
+            "type": "string"
+          },
+          "dst_port": {
+            "type": "integer"
+          },
+          "sni": {
+            "type": "string"
+          },
+          "app": {
+            "type": "string"
+          },
+          "country": {
+            "type": "string"
+          },
+          "asn": {
+            "type": "integer"
+          },
+          "network": {
+            "type": "string",
+            "description": "Owner of the destination's network"
+          },
+          "bytes": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "IPDRContact": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "phone": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "description": "Customer number or identity document"
+          },
+          "note": {
+            "type": "string"
+          },
+          "disabled": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "IPDRContactImport": {
+        "properties": {
+          "contacts": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/IPDRContact"
+            },
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "contacts"
+        ]
+      },
+      "IPDRDestinationUser": {
+        "properties": {
+          "device_id": {
+            "type": "string"
+          },
+          "device": {
+            "type": "string"
+          },
+          "user": {
+            "type": "string"
+          },
+          "inside": {
+            "type": "string"
+          },
+          "mac": {
+            "type": "string"
+          },
+          "connections": {
+            "type": "integer"
+          },
+          "bytes": {
+            "type": "integer"
+          },
+          "first": {
+            "type": "integer"
+          },
+          "last": {
+            "type": "integer"
+          },
+          "contact": {
+            "$ref": "#/components/schemas/IPDRContact"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "IPDRDevice": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "IPDREvent": {
+        "properties": {
+          "at": {
+            "type": "integer"
+          },
+          "by": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "created",
+              "changed",
+              "note",
+              "search",
+              "download",
+              "closed",
+              "reopened"
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "search": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "IPDRFeed": {
+        "properties": {
+          "device_id": {
+            "type": "string"
+          },
+          "device": {
+            "type": "string"
+          },
+          "last_nat": {
+            "type": "integer"
+          },
+          "last_login": {
+            "type": "integer"
+          },
+          "nat_24h": {
+            "type": "integer"
+          },
+          "online": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "IPDRFound": {
+        "properties": {
+          "user": {
+            "type": "string"
+          },
+          "mac": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "hostname": {
+            "type": "string"
+          },
+          "device": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "online": {
+            "type": "boolean"
+          },
+          "last_seen": {
+            "type": "integer"
+          },
+          "logins": {
+            "type": "integer"
+          },
+          "contact": {
+            "$ref": "#/components/schemas/IPDRContact"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "IPDRGap": {
+        "properties": {
+          "device_id": {
+            "type": "string"
+          },
+          "device": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "start": {
+            "type": "integer"
+          },
+          "end": {
+            "type": "integer"
+          },
+          "lost": {
+            "type": "integer"
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "IPDRItem": {
+        "properties": {
+          "request": {
+            "$ref": "#/components/schemas/IPDRRequest"
+          },
+          "format": {
+            "type": "string"
+          },
+          "raw": {
+            "type": "string"
+          },
+          "case": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "IPDRLogin": {
+        "properties": {
+          "device_id": {
+            "type": "string"
+          },
+          "device": {
+            "type": "string"
+          },
+          "login_id": {
+            "type": "string"
+          },
+          "user": {
+            "type": "string"
+          },
+          "mac": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "prefix6": {
+            "type": "string"
+          },
+          "pd6": {
+            "type": "string",
+            "description": "Delegated IPv6 prefix"
+          },
+          "source": {
+            "type": "string"
+          },
+          "nas": {
+            "type": "string"
+          },
+          "nas_port": {
+            "type": "string"
+          },
+          "profile": {
+            "type": "string"
+          },
+          "hostname": {
+            "type": "string"
+          },
+          "start": {
+            "type": "integer"
+          },
+          "stop": {
+            "type": "integer",
+            "description": "0 while the login lasts"
+          },
+          "last_seen": {
+            "type": "integer"
+          },
+          "start_exact": {
+            "type": "boolean"
+          },
+          "stop_cause": {
+            "type": "string"
+          },
+          "bytes_in": {
+            "type": "integer"
+          },
+          "bytes_out": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "IPDRMe": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "admin": {
+            "type": "boolean"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/IPDRSettings"
+          },
+          "time_zone": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string"
+          },
+          "devices": {
+            "items": {
+              "$ref": "#/components/schemas/IPDRDevice"
+            },
+            "type": "array"
+          },
+          "users": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "key_id": {
+            "type": "string"
+          },
+          "public_key": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "IPDRNoteRequest": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 5000
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "text"
+        ]
+      },
+      "IPDROverview": {
+        "properties": {
+          "open_cases": {
+            "type": "integer"
+          },
+          "overdue_cases": {
+            "type": "integer"
+          },
+          "searches_30d": {
+            "type": "integer"
+          },
+          "searches_prior_30d": {
+            "type": "integer"
+          },
+          "online": {
+            "type": "integer"
+          },
+          "logins_24h": {
+            "type": "integer"
+          },
+          "logins_prior_24h": {
+            "type": "integer"
+          },
+          "nat_24h": {
+            "type": "integer"
+          },
+          "nat_prior_24h": {
+            "type": "integer"
+          },
+          "timeline": {
+            "items": {
+              "$ref": "#/components/schemas/IPDRPoint"
+            },
+            "type": "array",
+            "description": "Translations per hour"
+          },
+          "login_timeline": {
+            "items": {
+              "$ref": "#/components/schemas/IPDRPoint"
+            },
+            "type": "array"
+          },
+          "feeds": {
+            "items": {
+              "$ref": "#/components/schemas/IPDRFeed"
+            },
+            "type": "array"
+          },
+          "gaps": {
+            "items": {
+              "$ref": "#/components/schemas/IPDRGap"
+            },
+            "type": "array"
+          },
+          "begins": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "description": "When the records of each table begin"
+          },
+          "attention": {
+            "items": {
+              "$ref": "#/components/schemas/IPDRAttention"
+            },
+            "type": "array"
+          },
+          "recent_searches": {
+            "items": {
+              "$ref": "#/components/schemas/IPDRSearch"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "IPDRParseRequest": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 524288
+          },
+          "time_zone": {
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "text"
+        ]
+      },
+      "IPDRParsed": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/IPDRItem"
+            },
+            "type": "array"
+          },
+          "unparsed": {
+            "items": {
+              "$ref": "#/components/schemas/IPDRUnparsed"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "IPDRPoint": {
+        "properties": {
+          "ts": {
+            "type": "integer"
+          },
+          "count": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "IPDRPool": {
+        "properties": {
+          "device": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "deterministic",
+              "blocks"
+            ]
+          },
+          "used": {
+            "type": "integer"
+          },
+          "of": {
+            "type": "integer"
+          },
+          "percent": {
+            "type": "number"
+          },
+          "ports": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "IPDRPortUse": {
+        "properties": {
+          "device": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "proto": {
+            "type": "string"
+          },
+          "ports": {
+            "type": "integer"
+          },
+          "of": {
+            "type": "integer"
+          },
+          "percent": {
+            "type": "number"
+          },
+          "at": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "IPDRPublicUse": {
+        "properties": {
+          "public": {
+            "type": "string"
+          },
+          "ports": {
+            "type": "integer"
+          },
+          "connections": {
+            "type": "integer"
+          },
+          "first": {
+            "type": "integer"
+          },
+          "last": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "IPDRRequest": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "public",
+              "private",
+              "user",
+              "mac",
+              "destination"
+            ]
+          },
+          "address": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "port": {
+            "type": "integer",
+            "description": "Public port (public) or server port (destination)"
+          },
+          "proto": {
+            "type": "string",
+            "enum": [
+              "",
+              "tcp",
+              "udp",
+              "icmp"
+            ]
+          },
+          "at": {
+            "type": "integer",
+            "description": "Unix ms"
+          },
+          "until": {
+            "type": "integer",
+            "description": "Unix ms; end of the period"
+          },
+          "from": {
+            "type": "integer",
+            "description": "Unix ms"
+          },
+          "to": {
+            "type": "integer",
+            "description": "Unix ms"
+          },
+          "dst": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "dst_port": {
+            "type": "integer"
+          },
+          "user": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "mac": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "window": {
+            "type": "integer",
+            "maximum": 3600,
+            "minimum": 0
+          },
+          "ref": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind"
+        ]
+      },
+      "IPDRSearch": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "lookup",
+              "view"
+            ]
+          },
+          "by": {
+            "type": "string"
+          },
+          "case_id": {
+            "type": "string"
+          },
+          "case": {
+            "type": "string",
+            "description": "The case's number"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "created": {
+            "type": "integer"
+          },
+          "finished": {
+            "type": "integer"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "running",
+              "done",
+              "failed",
+              "cancelled"
+            ]
+          },
+          "error": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "items": {
+            "type": "integer"
+          },
+          "done": {
+            "type": "integer"
+          },
+          "found": {
+            "type": "integer"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "key_id": {
+            "type": "string"
+          },
+          "signature": {
+            "type": "string"
+          },
+          "evidence": true
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "IPDRSearchRequest": {
+        "properties": {
+          "case_id": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "requests": {
+            "items": {
+              "$ref": "#/components/schemas/IPDRRequest"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "minItems": 1
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "requests"
+        ]
+      },
+      "IPDRSearchResult": {
+        "properties": {
+          "search": {
+            "$ref": "#/components/schemas/IPDRSearch"
+          },
+          "answers": {
+            "items": {
+              "$ref": "#/components/schemas/IPDRAnswer"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "IPDRSettings": {
+        "properties": {
+          "organisation": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "address": {
+            "type": "string",
+            "maxLength": 400
+          },
+          "contact": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "logo": {
+            "type": "string",
+            "maxLength": 400000
+          },
+          "logo_type": {
+            "type": "string",
+            "enum": [
+              "",
+              "image/png",
+              "image/jpeg"
+            ]
+          },
+          "color": {
+            "type": "string",
+            "pattern": "^(#[0-9a-fA-F]{6})?$"
+          },
+          "statement": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "time_zone": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "remind_hours": {
+            "type": "integer",
+            "maximum": 720,
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "IPDRShare": {
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "connections": {
+            "type": "integer"
+          },
+          "bytes": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "IPDRSigned": {
+        "properties": {
+          "evidence": true,
+          "sha256": {
+            "type": "string"
+          },
+          "key_id": {
+            "type": "string"
+          },
+          "public_key": {
+            "type": "string",
+            "description": "Ed25519"
+          },
+          "signature": {
+            "type": "string",
+            "description": "Ed25519 over the canonical form"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "IPDRSubscriber": {
+        "properties": {
+          "user": {
+            "type": "string"
+          },
+          "contact": {
+            "$ref": "#/components/schemas/IPDRContact"
+          },
+          "online": {
+            "type": "boolean"
+          },
+          "current": {
+            "items": {
+              "$ref": "#/components/schemas/IPDRLogin"
+            },
+            "type": "array"
+          },
+          "logins": {
+            "items": {
+              "$ref": "#/components/schemas/IPDRLogin"
+            },
+            "type": "array"
+          },
+          "from": {
+            "type": "integer"
+          },
+          "to": {
+            "type": "integer"
+          },
+          "connections": {
+            "type": "integer"
+          },
+          "timeline": {
+            "items": {
+              "$ref": "#/components/schemas/IPDRPoint"
+            },
+            "type": "array"
+          },
+          "public_use": {
+            "items": {
+              "$ref": "#/components/schemas/IPDRPublicUse"
+            },
+            "type": "array"
+          },
+          "destinations": {
+            "items": {
+              "$ref": "#/components/schemas/IPDRShare"
+            },
+            "type": "array"
+          },
+          "countries": {
+            "items": {
+              "$ref": "#/components/schemas/IPDRShare"
+            },
+            "type": "array"
+          },
+          "services": {
+            "items": {
+              "$ref": "#/components/schemas/IPDRShare"
+            },
+            "type": "array",
+            "description": "By server port and protocol"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "IPDRUnparsed": {
+        "properties": {
+          "raw": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "IPDRVerdict": {
+        "properties": {
+          "valid": {
+            "type": "boolean"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "known": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "by": {
+            "type": "string"
+          },
+          "case": {
+            "type": "string"
+          },
+          "created": {
+            "type": "integer"
+          },
+          "finished": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
       "IPSProfile": {
         "properties": {
           "name": {
@@ -14607,7 +17555,7 @@
               "type": "string"
             },
             "type": "array",
-            "description": "health (readiness checks fail or recover), vpn (IPsec connections go down or up), ids (critical IDS alerts), network (a data port loses its link, or a BGP session or a multi-WAN link goes down), subscribers (PPPoE users reach a quota or enter notice mode), l2 (critical ARP-spoofing and loop alerts), license (the licence is about to expire or has expired, or the evaluation ends); empty = all"
+            "description": "health (readiness checks fail or recover), vpn (IPsec connections go down or up), ids (critical IDS alerts), network (a data port loses its link, or a BGP session or a multi-WAN link goes down), subscribers (PPPoE users reach a quota or enter notice mode), l2 (critical ARP-spoofing and loop alerts), license (the licence is about to expire or has expired, or the evaluation ends), ipdr (a case is nearly due or overdue); empty = all"
           },
           "ids_severity": {
             "type": "integer",
@@ -16248,6 +19196,18 @@
             "minimum": 1,
             "description": "Zeek network sensor logs (installed: 30)"
           },
+          "logins_days": {
+            "type": "integer",
+            "maximum": 730,
+            "minimum": 1,
+            "description": "Login history, NAT port blocks and mappings (installed: 365)"
+          },
+          "ipdr_days": {
+            "type": "integer",
+            "maximum": 730,
+            "minimum": 1,
+            "description": "The NAT log, sessions and login history are kept at least this long (legal requirement); a shorter value for one of them is refused"
+          },
           "captures_days": {
             "type": "integer",
             "maximum": 730,
@@ -16272,6 +19232,12 @@
             "description": "Free bytes on ClickHouse's disk"
           },
           "disk_total": {
+            "type": "integer"
+          },
+          "growth": {
+            "type": "integer"
+          },
+          "days_to_full": {
             "type": "integer"
           },
           "last_error": {

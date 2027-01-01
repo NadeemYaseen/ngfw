@@ -52,7 +52,7 @@ func GenerateOpenAPI(routes []Route) ([]byte, error) {
 		op := openapi.Operation{
 			Method: rt.Method, Path: rt.Path, ID: rt.OperationID, Summary: rt.Summary, Description: rt.Description, Tag: rt.Tag,
 			Public: rt.Permission == PermNone, Permission: string(rt.Permission), Audited: rt.Audit, SessionOnly: rt.SessionOnly,
-			WebSocket: rt.WebSocket, Request: rt.Request, Response: rt.Response, RequestMedia: rt.RequestMedia, Status: rt.Status,
+			WebSocket: rt.WebSocket, Request: rt.Request, Response: rt.Response, RequestMedia: rt.RequestMedia, Status: rt.Status, RawSuccess: rt.RawSuccess,
 			NotFound: strings.Contains(rt.Path, "candidate"),
 		}
 		for _, p := range rt.Params {
@@ -68,7 +68,7 @@ func GenerateOpenAPI(routes []Route) ([]byte, error) {
 		case "auth.login", "auth.setup":
 			op.Errors = []string{"TooManyRequests"}
 		}
-		if rt.OperationID == "system.dataplane" || rt.OperationID == "system.hardware" || strings.HasPrefix(rt.OperationID, "analytics.") {
+		if rt.OperationID == "system.dataplane" || rt.OperationID == "system.hardware" || strings.HasPrefix(rt.OperationID, "analytics.") || strings.HasPrefix(rt.OperationID, "ipdr.") {
 			op.Errors = append(op.Errors, "ServiceUnavailable")
 		}
 		ops = append(ops, op)
@@ -97,6 +97,6 @@ func GenerateOpenAPI(routes []Route) ([]byte, error) {
 			"RequestEntityTooLarge": "Body exceeds the size limit",
 			"ServiceUnavailable":    "A subsystem (data plane, analytics store, hardware detection) is not available right now",
 		},
-		SchemaNames: schemaNames,
+		SchemaNames: schemaNames, PackagePrefixes: map[string]string{"ipdr": "IPDR"},
 	}, ops)
 }

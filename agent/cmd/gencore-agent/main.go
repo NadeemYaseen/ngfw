@@ -555,7 +555,12 @@ func run(args []string, stdout, stderr *os.File) int {
 	if lic != nil {
 		go licenseLoop(ctx, lic, log)
 	}
-	notifier := setupNotifier(cfg, log, store, checks, firewallFor(dpLink, stats), wanStatus, lic)
+	// The IPDR history and portal (ADR-0183).
+	ipdrl, err := newIPDRLink(cfg, log, store, dpLink, logins, pppoeSrv)
+	if err != nil {
+		log.Error("the IPDR portal is not available", "err", err)
+	}
+	notifier := setupNotifier(cfg, log, store, checks, firewallFor(dpLink, stats), wanStatus, lic, ipdrl)
 	subscriberEvent := notifier.Subscriber
 	pppoeSrv.notify.Store(&subscriberEvent)
 	go notifier.Run(ctx)
@@ -577,7 +582,7 @@ func run(args []string, stdout, stderr *os.File) int {
 				Fields: map[string]string{"interface": a.Interface, "addr": a.Addr, "mac": a.MAC, "prev_mac": a.PrevMAC, "rate": strconv.FormatUint(a.Rate, 10)}})
 			notifier.L2Alert(a.Severity == l2guard.Critical, a.Text)
 		}
-		runTelemetry, err := setupTelemetry(cfg, log, checks, hs.Prometheus(), stats, store, fwd, dpLink, notifier.IDSAlert, l2Alert, blocker, capTrigger, logins, zk)
+		runTelemetry, err := setupTelemetry(cfg, log, checks, hs.Prometheus(), stats, store, fwd, dpLink, notifier.IDSAlert, l2Alert, blocker, capTrigger, logins, zk, ipdrl)
 		if err != nil {
 			log.Error("cannot start telemetry pipeline", "err", err)
 			return exitStartup
@@ -658,7 +663,7 @@ func run(args []string, stdout, stderr *os.File) int {
 		}
 	}
 	if !cfg.API.Disabled {
-		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, live, liveApps, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier, diagnosticsFor(dpLink, stats, cfg.Dataplane.Netns, runnerFor(cfg)), logins, directory, sessions, blocker, capturesFor(cfg, dpLink, capTrigger), wanLinksFor(dpLink), haFor(dpLink), lldpFor(dpLink), ipsecFor(dpLink), osAPI, threatFeedsFor(dpLink), urlCategoriesFor(dpLink), pppoeServerFor(dpLink), reportSrc, accessFor(dpLink), openvpnLinkFor(dpLink), zk, lic)
+		serveAPI, err := setupAPI(cfg, log, store, bus, checks, dataplane, live, liveApps, fwd, updates, link, firewallFor(dpLink, stats), rulesetsFor(ruleMgr), notifier, diagnosticsFor(dpLink, stats, cfg.Dataplane.Netns, runnerFor(cfg)), logins, directory, sessions, blocker, capturesFor(cfg, dpLink, capTrigger), wanLinksFor(dpLink), haFor(dpLink), lldpFor(dpLink), ipsecFor(dpLink), osAPI, threatFeedsFor(dpLink), urlCategoriesFor(dpLink), pppoeServerFor(dpLink), reportSrc, accessFor(dpLink), openvpnLinkFor(dpLink), zk, lic, ipdrl)
 		if err != nil {
 			log.Error("cannot start management API", "err", err)
 			return exitStartup
@@ -738,7 +743,7 @@ func runValidate(args []string, stdout, stderr *os.File) int {
 }
 
 // setupAPI opens the API's stores and TLS material and returns the serve function.
-func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, live *livestats.Sampler, liveApps *livestats.AppSampler, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics, logins *radius.Table, directory *ldapdir.Directory, sessions *pppoe.Watcher, blocker *alertblock.Blocker, captures api.CaptureSource, wanLinks func() api.WANLinksStatus, haStatus func() api.HAStatus, lldpNeighbors func(context.Context) (api.LLDPStatus, error), ipsecCtl api.IPsecControl, osAPI api.OSSource, threatFeeds func() []api.ThreatFeed, urlCategories api.URLCategorySource, pppoeServer api.PPPoEServerControl, reportSrc *reportSource, acc *accessLink, ovpn *openvpnLink, zk *zeekLink, lic *licensing.Manager) (func(context.Context) error, error) {
+func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, bus *events.Bus, checks *health.Registry, dataplane *vppmetrics.Exporter, live *livestats.Sampler, liveApps *livestats.AppSampler, fwd *syslogfwd.Forwarder, updates api.Updates, link api.CentralLink, firewall api.FirewallSource, rulesets api.RulesetSource, notifier api.NotificationTester, diag api.Diagnostics, logins *radius.Table, directory *ldapdir.Directory, sessions *pppoe.Watcher, blocker *alertblock.Blocker, captures api.CaptureSource, wanLinks func() api.WANLinksStatus, haStatus func() api.HAStatus, lldpNeighbors func(context.Context) (api.LLDPStatus, error), ipsecCtl api.IPsecControl, osAPI api.OSSource, threatFeeds func() []api.ThreatFeed, urlCategories api.URLCategorySource, pppoeServer api.PPPoEServerControl, reportSrc *reportSource, acc *accessLink, ovpn *openvpnLink, zk *zeekLink, lic *licensing.Manager, ipdrl *ipdrLink) (func(context.Context) error, error) {
 	sec, err := openSecrets(cfg)
 	if err != nil {
 		return nil, err
@@ -795,6 +800,9 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		// (inside and outside prefix and mask, subscribers per address, ports each, first port;
 		// no reserved ports). The audit log is hash-chained and forwarded to syslog (ADR-0140).
 		rec := func(add bool, m policy.CGNATMapping) {
+			if ipdrl != nil {
+				ipdrl.feed.Changed(add, m)
+			}
 			action := "nat.cgnat_mapping_removed"
 			if add {
 				action = "nat.cgnat_mapping_added"
@@ -850,6 +858,7 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 		OS:              osAPI,
 		Firewall:        firewall,
 		CGNAT:           cgnat,
+		IPDR:            ipdrl.service(),
 		LiveClients:     liveClientsFor(firewall),
 		Blocks:          blocksFor(blocker),
 		Notifier:        notifier,
@@ -926,6 +935,7 @@ func setupAPI(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, b
 	}
 	return func(ctx context.Context) error {
 		defer auditLog.Close()
+		go ipdrl.backfill(ctx, auditLog.Walk)
 		return srv.Serve(ctx, ln, tlsConf)
 	}, nil
 }
@@ -2479,7 +2489,7 @@ func applianceEngines(cfg agentcfg.Config, ids idsHooks, pppoeServer render.PPPo
 }
 
 // setupTelemetry builds the ClickHouse writer, the disk buffer and the health source.
-func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Registry, reg *prometheus.Registry, stats *vppconn.Stats, store *configstore.Store, fwd *syslogfwd.Forwarder, dp *dataplaneLink, idsAlert func(severity int, signature, src, dst string), l2Alert func(l2guard.Alert), blocker *alertblock.Blocker, capTrigger *capture.Trigger, logins *radius.Table, zk *zeekLink) (func(context.Context) error, error) {
+func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Registry, reg *prometheus.Registry, stats *vppconn.Stats, store *configstore.Store, fwd *syslogfwd.Forwarder, dp *dataplaneLink, idsAlert func(severity int, signature, src, dst string), l2Alert func(l2guard.Alert), blocker *alertblock.Blocker, capTrigger *capture.Trigger, logins *radius.Table, zk *zeekLink, ipdrl *ipdrLink) (func(context.Context) error, error) {
 	id, err := deviceid.Load(cfg.DataDir)
 	if err != nil {
 		return nil, err
@@ -2572,7 +2582,18 @@ func setupTelemetry(cfg agentcfg.Config, log *slog.Logger, checks *health.Regist
 			ts, _ := time.Parse("2006-01-02T15:04:05.000Z07:00", n.TS)
 			fwd.Send(syslogfwd.NATMessage(ts, n.Event, n.Proto, unmapAddr(n.SrcAddr), n.SrcPort, unmapAddr(n.NATSrcAddr), n.NATSrcPort))
 		}
-		sources = append(sources, ipfix.New(opts))
+		if ipdrl != nil {
+			opts.Lost = ipdrl.lost
+		}
+		flows := ipfix.New(opts)
+		if ipdrl != nil {
+			ipdrl.flows = flows
+		}
+		sources = append(sources, flows)
+	}
+	if ipdrl != nil {
+		sources = append(sources, ipdrl.feed)
+		checks.Register("nat-log", ipdrl.feed.Health)
 	}
 	// DHCP leases → client_identity (TEL-05); harmless when Kea is not running.
 	// Captured sessions → capture_index (CAP-03, ADR-0060 §5).
@@ -3545,7 +3566,7 @@ func unmapAddr(s string) string {
 }
 
 // setupNotifier builds the e-mail notifier from the running configuration (AGT-12).
-func setupNotifier(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, checks *health.Registry, fw api.FirewallSource, wan func() []wanmon.Status, lic *licensing.Manager) *notify.Notifier {
+func setupNotifier(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, checks *health.Registry, fw api.FirewallSource, wan func() []wanmon.Status, lic *licensing.Manager, ipdrl *ipdrLink) *notify.Notifier {
 	var secret func(string) (string, error)
 	if sec, err := openSecrets(cfg); err == nil {
 		secret = sec.Resolve
@@ -3570,6 +3591,9 @@ func setupNotifier(cfg agentcfg.Config, log *slog.Logger, store *configstore.Sto
 			return out
 		},
 		Logger: log,
+	}
+	if ipdrl.service() != nil {
+		o.Cases = ipdrl.reminders
 	}
 	if fw != nil {
 		o.Tunnels = func(ctx context.Context) ([]notify.Tunnel, error) {

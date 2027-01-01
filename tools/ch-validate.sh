@@ -100,4 +100,20 @@ echo '{"ts":"2026-12-29 14:30:00.000","device_id":"dev-w","client":"::ffff:10.0.
   docker exec -i $name clickhouse-client -q "INSERT INTO gencore.web_requests FORMAT JSONEachRow"
 got=$(docker exec $name clickhouse-client -q "SELECT url, status, bytes FROM gencore.web_requests WHERE device_id = 'dev-w' AND client = toIPv6('10.0.1.20') FORMAT TSV")
 [ "$got" = "$(printf 'https://test.example/inspected?q=1\t200\t2048')" ] || { echo "web_requests: got '$got'"; exit 1; }
+# IPDR (022): a login rewritten as it goes on is one row with its latest state; a mapping, a port
+# block, a gap and a translation with its user, as the agent writes them (pkg/ipdr rows.go). The
+# file runs twice without harm.
+docker exec -i $name clickhouse-client -n < central/migrations/clickhouse/022_ipdr.sql
+docker exec -i $name clickhouse-client -n < central/migrations/clickhouse/022_ipdr.sql
+printf '%s\n' '{"device_id":"dev-i","login_id":"s1","user":"alice","mac":"02:00:00:00:00:01","addr":"::ffff:100.64.0.10","source":"pppoe","start_ts":"2027-01-01 08:00:00.000","stop_ts":"1970-01-01 00:00:00.000","last_seen":"2027-01-01 08:05:00.000","updated_at":"2027-01-01 08:05:00.000"}' \
+  '{"device_id":"dev-i","login_id":"s1","user":"alice","mac":"02:00:00:00:00:01","addr":"::ffff:100.64.0.10","source":"pppoe","start_ts":"2027-01-01 08:00:00.000","stop_ts":"2027-01-01 09:00:00.000","last_seen":"2027-01-01 09:00:00.000","updated_at":"2027-01-01 09:00:00.000"}' |
+  docker exec -i $name clickhouse-client -q "INSERT INTO gencore.logins FORMAT JSONEachRow"
+got=$(docker exec $name clickhouse-client -q "SELECT user, toString(stop_ts, 'UTC') FROM gencore.logins FINAL WHERE device_id = 'dev-i' FORMAT TSV")
+[ "$got" = "$(printf 'alice\t2027-01-01 09:00:00.000')" ] || { echo "logins: got '$got'"; exit 1; }
+echo '{"device_id":"dev-i","name":"cgn","host_first":"::ffff:100.64.0.0","host_last":"::ffff:100.64.0.255","public_ranges":"203.0.113.0-203.0.113.15","port_first":1024,"port_last":65535,"block_size":4032,"start_ts":"2027-01-01 08:00:00.000","stop_ts":"1970-01-01 00:00:00.000","updated_at":"2027-01-01 08:00:00.000"}' |
+  docker exec -i $name clickhouse-client -q "INSERT INTO gencore.nat_mappings FORMAT JSONEachRow"
+echo '{"device_id":"dev-i","kind":"lost","start_ts":"2027-01-01 08:00:00.000","end_ts":"2027-01-01 08:01:00.000","lost":6,"detail":"x"}' |
+  docker exec -i $name clickhouse-client -q "INSERT INTO gencore.ipdr_gaps FORMAT JSONEachRow"
+got=$(docker exec $name clickhouse-client -q "SELECT (SELECT count() FROM gencore.nat_mappings FINAL WHERE device_id = 'dev-i' AND block_size = 4032), (SELECT sum(lost) FROM gencore.ipdr_gaps), (SELECT count() FROM system.columns WHERE database = 'gencore' AND table = 'nat_events' AND name = 'user') FORMAT TSV")
+[ "$got" = "$(printf '1\t6\t1')" ] || { echo "ipdr: got '$got'"; exit 1; }
 echo "ClickHouse schema OK"

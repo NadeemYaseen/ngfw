@@ -269,7 +269,7 @@ type SNMPUser struct {
 type Notifications struct {
 	Email *EmailNotifications `json:"email,omitempty"`
 	// Events selects what is mailed; empty means all of them.
-	Events []string `json:"events,omitempty" jsonschema:"description=health (readiness checks fail or recover)\\, vpn (IPsec connections go down or up)\\, ids (critical IDS alerts)\\, network (a data port loses its link\\, or a BGP session or a multi-WAN link goes down)\\, subscribers (PPPoE users reach a quota or enter notice mode)\\, l2 (critical ARP-spoofing and loop alerts)\\, license (the licence is about to expire or has expired\\, or the evaluation ends); empty = all"`
+	Events []string `json:"events,omitempty" jsonschema:"description=health (readiness checks fail or recover)\\, vpn (IPsec connections go down or up)\\, ids (critical IDS alerts)\\, network (a data port loses its link\\, or a BGP session or a multi-WAN link goes down)\\, subscribers (PPPoE users reach a quota or enter notice mode)\\, l2 (critical ARP-spoofing and loop alerts)\\, license (the licence is about to expire or has expired\\, or the evaluation ends)\\, ipdr (a case is nearly due or overdue); empty = all"`
 	// IDSSeverity mails IDS alerts of this Suricata severity or more severe (1 = critical only).
 	IDSSeverity int `json:"ids_severity,omitempty" jsonschema:"minimum=1,maximum=3,default=1"`
 }
@@ -286,7 +286,7 @@ type EmailNotifications struct {
 }
 
 // NotificationEvents are the kinds of notification.
-var NotificationEvents = []string{"health", "vpn", "ids", "network", "subscribers", "l2", "license"}
+var NotificationEvents = []string{"health", "vpn", "ids", "network", "subscribers", "l2", "license", "ipdr"}
 
 // NTP configures time synchronisation (chrony).
 type NTP struct {
@@ -306,12 +306,14 @@ const (
 	RoleAdmin    Role = "admin"
 	RoleOperator Role = "operator"
 	RoleAuditor  Role = "auditor"
+	// RoleIPDR works on subscriber lookups and their cases, and on nothing else (ADR-0183).
+	RoleIPDR Role = "ipdr"
 )
 
 // AdminUser is a local management account.
 type AdminUser struct {
 	Name         string   `json:"name" jsonschema:"required,pattern=^[a-z_][a-z0-9_-]{0\\,31}$"`
-	Role         Role     `json:"role" jsonschema:"required,enum=admin,enum=operator,enum=auditor"`
+	Role         Role     `json:"role" jsonschema:"required,enum=admin,enum=operator,enum=auditor,enum=ipdr,description=ipdr: only the IPDR portal (subscriber lookups and cases)"`
 	PasswordHash string   `json:"password_hash,omitempty" jsonschema:"description=Argon2id/bcrypt hash or a secret:// reference"`
 	SSHKeys      []string `json:"ssh_keys,omitempty" jsonschema:"description=authorized_keys lines (console/SSH is disabled by default)"`
 	Disabled     bool     `json:"disabled,omitempty"`
@@ -1549,5 +1551,7 @@ type Retention struct {
 	SummaryDays  int `json:"summary_days,omitempty" jsonschema:"minimum=1,maximum=730,description=Hourly usage and site summaries that reports and long periods read (installed: 730)"`
 	HealthDays   int `json:"health_days,omitempty" jsonschema:"minimum=1,maximum=730,description=Appliance health metrics (installed: 90)"`
 	ZeekDays     int `json:"zeek_days,omitempty" jsonschema:"minimum=1,maximum=730,description=Zeek network sensor logs (installed: 30)"`
+	LoginsDays   int `json:"logins_days,omitempty" jsonschema:"minimum=1,maximum=730,description=Login history\\, NAT port blocks and mappings (installed: 365)"`
+	IPDRDays     int `json:"ipdr_days,omitempty" jsonschema:"minimum=1,maximum=730,description=The NAT log\\, sessions and login history are kept at least this long (legal requirement); a shorter value for one of them is refused"`
 	CapturesDays int `json:"captures_days,omitempty" jsonschema:"minimum=1,maximum=730,default=7,description=Packet captures on disk"`
 }

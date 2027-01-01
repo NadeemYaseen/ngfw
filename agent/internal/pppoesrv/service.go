@@ -98,6 +98,9 @@ type Options struct {
 	Counters func() map[uint16]Counters
 	// Notify reports subscriber events to the operator (quota reached, notice mode).
 	Notify func(line string)
+	// OnRecord is called with every accounting record (the login history, ADR-0183); it must
+	// not block or call back.
+	OnRecord func(Record)
 }
 
 // Service holds the server's state.

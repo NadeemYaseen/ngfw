@@ -34,17 +34,34 @@ type Dataset struct {
 	ID     string
 	Tables []Table
 	days   func(appconfig.Retention) int
+	// ipdr data sets are kept at least Retention.IPDRDays (ADR-0183 §6).
+	ipdr bool
+}
+
+// want is the TTL the configuration asks for, given the one in force; 0: leave it.
+func (d Dataset) want(r appconfig.Retention, cur int) int {
+	days := d.days(r)
+	if d.ipdr && days < r.IPDRDays {
+		if days == 0 && cur >= r.IPDRDays {
+			return 0 // kept longer already: never shortened unasked
+		}
+		days = r.IPDRDays
+	}
+	return days
 }
 
 // Datasets are the configurable data sets, in display order.
 var Datasets = []Dataset{
 	{ID: "flows", Tables: []Table{{"flows", "toDateTime(ts)"}, {"session_ends", "toDateTime(ts)"}}, days: func(r appconfig.Retention) int { return r.FlowsDays }},
-	{ID: "sessions", Tables: []Table{{"sessions", "toDateTime(start_ts)"}}, days: func(r appconfig.Retention) int { return r.SessionsDays }},
+	{ID: "sessions", Tables: []Table{{"sessions", "toDateTime(start_ts)"}}, days: func(r appconfig.Retention) int { return r.SessionsDays }, ipdr: true},
 	{ID: "web", Tables: []Table{{"dns_events", "toDateTime(ts)"}, {"tls_events", "toDateTime(ts)"}, {"http_events", "toDateTime(ts)"},
 		{"dhcp_events", "toDateTime(ts)"}, {"dns_answers", "toDateTime(ts)"}, {"email_events", "toDateTime(ts)"}, {"file_events", "toDateTime(ts)"}, {"dns_blocks", "toDateTime(ts)"},
 		{"web_requests", "toDateTime(ts)"}}, days: func(r appconfig.Retention) int { return r.WebDays }},
 	{ID: "alerts", Tables: []Table{{"ids_alerts", "toDateTime(ts)"}, {"l2_events", "toDateTime(ts)"}}, days: func(r appconfig.Retention) int { return r.AlertsDays }},
-	{ID: "nat", Tables: []Table{{"nat_events", "toDateTime(ts)"}}, days: func(r appconfig.Retention) int { return r.NATDays }},
+	{ID: "nat", Tables: []Table{{"nat_events", "toDateTime(ts)"}}, days: func(r appconfig.Retention) int { return r.NATDays }, ipdr: true},
+	// Who was logged in where, and which ports they had (ADR-0183).
+	{ID: "logins", Tables: []Table{{"logins", "toDateTime(last_seen)"}, {"nat_blocks", "toDateTime(updated_at)"}, {"nat_mappings", "toDateTime(updated_at)"}, {"ipdr_gaps", "toDateTime(end_ts)"}},
+		days: func(r appconfig.Retention) int { return r.LoginsDays }, ipdr: true},
 	{ID: "stats", Tables: []Table{{"client_stats_1m", "ts"}, {"app_stats_1m", "ts"}, {"user_stats_1m", "ts"}, {"country_stats_1m", "ts"},
 		{"dhcp_devices", "toDateTime(last_seen)"}}, days: func(r appconfig.Retention) int { return r.StatsDays }},
 	{ID: "traffic", Tables: []Table{{"client_traffic_1h", "ts"}}, days: func(r appconfig.Retention) int { return r.TrafficDays }},
@@ -75,6 +92,10 @@ type Status struct {
 	Datasets  []DatasetStatus `json:"datasets"`
 	DiskFree  uint64          `json:"disk_free" jsonschema:"description=Free bytes on ClickHouse's disk"`
 	DiskTotal uint64          `json:"disk_total"`
+	// Growth is how much more the data sets take once each holds its full period, at today's
+	// rate. DaysToFull is when the disk would be full before that (0: it fits).
+	Growth     uint64 `json:"growth"`
+	DaysToFull int    `json:"days_to_full"`
 	// LastError is the last failure to apply the configured retention ("" = applied).
 	LastError string `json:"last_error,omitempty"`
 }
@@ -180,12 +201,9 @@ func (m *Manager) apply(ctx context.Context, r appconfig.Retention) error {
 		return err
 	}
 	for _, d := range Datasets {
-		days := d.days(r)
-		if days <= 0 {
-			continue
-		}
 		for _, t := range d.Tables {
-			if cur[t.Name] == days {
+			days := d.want(r, cur[t.Name])
+			if days <= 0 || cur[t.Name] == days {
 				continue
 			}
 			// Shortening drops the expired parts when the TTL is materialised (by default, as
@@ -260,8 +278,42 @@ func (m *Manager) Status(ctx context.Context, r appconfig.Retention) (Status, er
 		}
 		st.Datasets = append(st.Datasets, ds)
 	}
+	st.forecast()
 	m.mu.Lock()
 	st.LastError = m.lastErr
 	m.mu.Unlock()
 	return st, nil
+}
+
+// forecast estimates when the disk is full: each data set grows at its daily rate until it
+// holds its period.
+func (st *Status) forecast() {
+	type set struct{ rate, days float64 }
+	var sets []set
+	for _, d := range st.Datasets {
+		if d.BytesPerDay == 0 || d.EffectiveDays == 0 {
+			continue
+		}
+		left := float64(d.EffectiveDays) - float64(d.Bytes)/float64(d.BytesPerDay)
+		if left <= 0 {
+			continue
+		}
+		sets = append(sets, set{float64(d.BytesPerDay), left})
+		st.Growth += uint64(left * float64(d.BytesPerDay))
+	}
+	if st.DiskTotal == 0 || st.Growth <= st.DiskFree {
+		return
+	}
+	free := float64(st.DiskFree)
+	for day := 1; day <= appconfig.MaxRetentionDays; day++ {
+		for _, s := range sets {
+			if float64(day) <= s.days {
+				free -= s.rate
+			}
+		}
+		if free <= 0 {
+			st.DaysToFull = day
+			return
+		}
+	}
 }

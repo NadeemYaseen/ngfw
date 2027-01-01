@@ -321,7 +321,7 @@ func (s *Server) routeTable() []Route {
 			Description: "The cgnat rules' mappings with their RFC 7422 parameters (FW-11, ADR-0140). Each subscriber owns one block of ports on one pool address, " +
 				"computed from the mapping, so no per-session log exists: ?subscriber=<IPv4> gives the subscriber's address, port block and live sessions; " +
 				"?address=<IPv4>&port=<n> names the subscriber that owned a public address and port (as long as the mapping was the same at that time: " +
-				"the configuration history and the mapping log record every change); ?blocks=true lists every subscriber's block. 404 cgnat.not_found when no subscriber matches. Lookups are audited.",
+				"the configuration history and the mapping log record every change); ?blocks=true lists every subscriber's block. 404 cgnat.not_found when no subscriber matches. Lookups need the permission ipdr:use (ADR-0183) and are audited.",
 			Params: []Param{
 				{Name: "subscriber", In: "query", Description: "Subscriber (inside) address", Schema: map[string]any{"type": "string"}},
 				{Name: "address", In: "query", Description: "Public (pool) address", Schema: map[string]any{"type": "string"}},
@@ -605,7 +605,7 @@ func (s *Server) routeTable() []Route {
 			Summary:  "Applications in a window: traffic, connections and distinct clients, with the throughput of the five largest over time",
 			Params:   []Param{{Name: "window", In: "query", Description: "15m, 1h, 6h, 24h (default) or 7d", Schema: map[string]any{"type": "string"}}},
 			Response: analytics.Applications{}, Handler: s.handleApplications},
-		{Method: http.MethodGet, Path: "/api/v1/analytics/nat-log", OperationID: "analytics.nat_log", Tag: "analytics", Permission: PermAnalyticsRead, Audit: true,
+		{Method: http.MethodGet, Path: "/api/v1/analytics/nat-log", OperationID: "analytics.nat_log", Tag: "analytics", Permission: PermIPDR, Audit: true,
 			Summary: "NAT translations active in a time range: which inside client used a public address and port (ADR-0039)",
 			Description: "Pairs NAT session create and delete events and adds the destination and client identity of the matching session. " +
 				"Give at (one moment, searched two minutes either side) or from/to (at most 31 days; default the last 24 hours). Every search is audited.",
@@ -768,4 +768,6 @@ func (s *Server) routeTable() []Route {
 
 // RouteTable returns the declared routes of a zero Server (for the OpenAPI CLI); handlers are
 // bound to the receiver but never invoked.
-func (s *Server) RouteTable() []Route { return s.routeTable() }
+func (s *Server) RouteTable() []Route { return s.allRoutes() }
+
+func (s *Server) allRoutes() []Route { return append(s.routeTable(), s.ipdrRoutes()...) }

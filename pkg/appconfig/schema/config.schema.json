@@ -172,8 +172,10 @@
           "enum": [
             "admin",
             "operator",
-            "auditor"
-          ]
+            "auditor",
+            "ipdr"
+          ],
+          "description": "ipdr: only the IPDR portal (subscriber lookups and cases)"
         },
         "password_hash": {
           "type": "string",
@@ -2031,7 +2033,7 @@
             "type": "string"
           },
           "type": "array",
-          "description": "health (readiness checks fail or recover), vpn (IPsec connections go down or up), ids (critical IDS alerts), network (a data port loses its link, or a BGP session or a multi-WAN link goes down), subscribers (PPPoE users reach a quota or enter notice mode), l2 (critical ARP-spoofing and loop alerts), license (the licence is about to expire or has expired, or the evaluation ends); empty = all"
+          "description": "health (readiness checks fail or recover), vpn (IPsec connections go down or up), ids (critical IDS alerts), network (a data port loses its link, or a BGP session or a multi-WAN link goes down), subscribers (PPPoE users reach a quota or enter notice mode), l2 (critical ARP-spoofing and loop alerts), license (the licence is about to expire or has expired, or the evaluation ends), ipdr (a case is nearly due or overdue); empty = all"
         },
         "ids_severity": {
           "type": "integer",
@@ -2874,6 +2876,18 @@
           "maximum": 730,
           "minimum": 1,
           "description": "Zeek network sensor logs (installed: 30)"
+        },
+        "logins_days": {
+          "type": "integer",
+          "maximum": 730,
+          "minimum": 1,
+          "description": "Login history, NAT port blocks and mappings (installed: 365)"
+        },
+        "ipdr_days": {
+          "type": "integer",
+          "maximum": 730,
+          "minimum": 1,
+          "description": "The NAT log, sessions and login history are kept at least this long (legal requirement); a shorter value for one of them is refused"
         },
         "captures_days": {
           "type": "integer",

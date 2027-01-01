@@ -5,11 +5,7 @@
 package radius
 
 import (
-	"crypto/md5" //nolint:gosec // RFC 2866 defines the authenticators with MD5
-	"crypto/subtle"
-	"encoding/binary"
 	"errors"
-	"fmt"
 	"maps"
 	"net/netip"
 	"slices"
@@ -17,27 +13,9 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode"
-	"unicode/utf8"
-)
 
-// RADIUS codes and attributes used here.
-const (
-	codeAccountingRequest  = 4
-	codeAccountingResponse = 5
-
-	attrUserName        = 1
-	attrFramedIPAddress = 8
-	attrFilterID        = 11
-	attrClass           = 25
-	attrAcctStatusType  = 40
-	attrAcctSessionID   = 44
-
-	statusStart   = 1
-	statusStop    = 2
-	statusInterim = 3
-	statusOn      = 7 // Accounting-On: the client restarted; its sessions are gone
-	statusOff     = 8
+	"github.com/gencore/ngfw/pkg/logins"
+	"github.com/gencore/ngfw/pkg/radacct"
 )
 
 // Login is one user logged in at an address.
@@ -69,7 +47,29 @@ type Table struct {
 	refused uint64
 	// groupsOf gives the directory groups of a user (ADR-0091, ADR-0152).
 	groupsOf func(user string) []string
+	history  *History
 }
+
+// History is where logins are also recorded for IPDR (ADR-0183 §4).
+type History struct {
+	Tracker *logins.Tracker
+	Device  string
+	// Describe completes a login that a source knows only by address and user.
+	Describe func(source string, l *logins.Login)
+	// Skip is the source that reports its logins to the tracker itself.
+	Skip string
+}
+
+// SetHistory makes the table record every login in the history; nil stops it.
+func (t *Table) SetHistory(h *History) {
+	t.mu.Lock()
+	t.history = h
+	t.mu.Unlock()
+}
+
+func (t *Table) hist() *History { t.mu.Lock(); defer t.mu.Unlock(); return t.history }
+
+func (t *Table) timeoutNow() time.Duration { t.mu.Lock(); defer t.mu.Unlock(); return t.timeout }
 
 // SetDirectory sets how the table finds the directory groups of a user: the network user
 // directory (ADR-0091) or LDAP (ADR-0152). Every login gets them besides its own; nil: none.
@@ -331,8 +331,19 @@ func (t *Table) removeSource(src string) {
 // ones are.
 func (t *Table) SyncSource(source string, want map[netip.Addr]string) {
 	now := t.now()
+	if h := t.hist(); h != nil && source != h.Skip {
+		ls := make([]logins.Login, 0, len(want))
+		for ip, user := range want {
+			l := logins.Login{User: radacct.Printable([]byte(user)), Addr: ip}
+			if h.Describe != nil {
+				h.Describe(source, &l)
+			}
+			ls = append(ls, l)
+		}
+		h.Tracker.Sync(h.Device, source, "", ls, now)
+	}
 	for ip, user := range want {
-		user = printable([]byte(user))
+		user = radacct.Printable([]byte(user))
 		if !ip.IsValid() || user == "" {
 			continue
 		}
@@ -358,8 +369,8 @@ type Client struct {
 // Errors of Handle; a request that fails is dropped without an answer (RFC 2866 §2).
 var (
 	ErrUnknownClient = errors.New("radius: request from an unknown client")
-	ErrMalformed     = errors.New("radius: malformed packet")
-	ErrAuthenticator = errors.New("radius: wrong request authenticator (shared secret mismatch)")
+	ErrMalformed     = radacct.ErrMalformed
+	ErrAuthenticator = radacct.ErrAuthenticator
 )
 
 // Handle processes one Accounting-Request from src and returns the Accounting-Response to send.
@@ -374,93 +385,32 @@ func (t *Table) Handle(pkt []byte, src netip.Addr, clients []Client) ([]byte, er
 	if secret == nil {
 		return nil, ErrUnknownClient
 	}
-	if len(pkt) < 20 || pkt[0] != codeAccountingRequest {
-		return nil, ErrMalformed
-	}
-	n := int(binary.BigEndian.Uint16(pkt[2:4]))
-	if n < 20 || n > len(pkt) || n > 4096 {
-		return nil, ErrMalformed
-	}
-	pkt = pkt[:n]
-	// Request Authenticator = MD5(Code+Identifier+Length+16 zero octets+Attributes+Secret).
-	h := md5.New() //nolint:gosec // RFC 2866
-	h.Write(pkt[:4])
-	h.Write(make([]byte, 16))
-	h.Write(pkt[20:])
-	h.Write(secret)
-	if subtle.ConstantTimeCompare(h.Sum(nil), pkt[4:20]) != 1 {
-		return nil, ErrAuthenticator
-	}
-	attrs, err := parseAttrs(pkt[20:])
+	r, err := radacct.Decode(pkt, secret)
 	if err != nil {
 		return nil, err
 	}
-	status := uint32(0)
-	if v := attrs[attrAcctStatusType]; len(v) > 0 && len(v[0]) == 4 {
-		status = binary.BigEndian.Uint32(v[0])
-	}
 	source := src.Unmap().String()
-	var ip netip.Addr
-	if v := attrs[attrFramedIPAddress]; len(v) > 0 && len(v[0]) == 4 {
-		ip = netip.AddrFrom4([4]byte(v[0]))
-	}
-	user := ""
-	if v := attrs[attrUserName]; len(v) > 0 {
-		user = printable(v[0])
-	}
-	switch status {
-	case statusStart, statusInterim:
-		if ip.IsValid() && user != "" {
-			var groups []string
-			for _, a := range []byte{attrClass, attrFilterID} {
-				for _, v := range attrs[a] {
-					if g := printable(v); g != "" && !slices.Contains(groups, g) {
-						groups = append(groups, g)
-					}
-				}
-			}
-			slices.Sort(groups)
-			now := t.now()
-			t.set(Login{IP: ip, User: user, Groups: groups, Source: source, Since: now, Expires: now.Add(t.timeout)})
+	now := t.now()
+	switch r.Status {
+	case radacct.Start, radacct.Interim:
+		if r.Addr.IsValid() && r.User != "" {
+			t.set(Login{IP: r.Addr, User: r.User, Groups: r.Groups, Source: source, Since: now, Expires: now.Add(t.timeoutNow())})
 		}
-	case statusStop:
-		if ip.IsValid() {
-			t.remove(ip, user)
+	case radacct.Stop:
+		if r.Addr.IsValid() {
+			t.remove(r.Addr, r.User)
 		}
-	case statusOn, statusOff:
+	case radacct.On, radacct.Off:
 		t.removeSource(source)
 	}
-	// Response Authenticator = MD5(Code+Identifier+Length+RequestAuth+Attributes+Secret).
-	resp := make([]byte, 20)
-	resp[0], resp[1] = codeAccountingResponse, pkt[1]
-	binary.BigEndian.PutUint16(resp[2:4], 20)
-	h = md5.New() //nolint:gosec // RFC 2866
-	h.Write(resp[:4])
-	h.Write(pkt[4:20])
-	h.Write(secret)
-	copy(resp[4:20], h.Sum(nil))
-	return resp, nil
-}
-
-// printable is an attribute as text: valid UTF-8 without control characters, trimmed. User and
-// group names reach logs, the UI and rule matching; a client cannot put escape sequences there.
-func printable(b []byte) string {
-	return strings.TrimSpace(strings.Map(func(r rune) rune {
-		if r == utf8.RuneError || unicode.IsControl(r) {
-			return -1
+	if h := t.hist(); h != nil {
+		nas := source
+		if r.NASID != "" {
+			nas = r.NASID
+		} else if r.NASAddr.IsValid() {
+			nas = r.NASAddr.String()
 		}
-		return r
-	}, string(b)))
-}
-
-func parseAttrs(b []byte) (map[byte][][]byte, error) {
-	out := map[byte][][]byte{}
-	for len(b) > 0 {
-		if len(b) < 2 || int(b[1]) < 2 || int(b[1]) > len(b) {
-			return nil, fmt.Errorf("%w: attribute overruns the packet", ErrMalformed)
-		}
-		out[b[0]] = append(out[b[0]], b[2:b[1]])
-		b = b[b[1]:]
+		r.Track(h.Tracker, h.Device, "radius", nas, now)
 	}
-	return out, nil
+	return radacct.Response(pkt, secret), nil
 }

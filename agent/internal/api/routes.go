@@ -53,6 +53,8 @@ type Route struct {
 	Status       int // success status (default 200, or 204 when Response is nil)
 	Params       []Param
 	WebSocket    bool
+	// RawSuccess documents a success answer that is not JSON.
+	RawSuccess map[string]any
 	// MaxBody and Timeout replace the server's body limit and handler timeout for this route
 	// (uploads of update bundles).
 	MaxBody int64

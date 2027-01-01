@@ -14,6 +14,23 @@ import (
 	"unicode"
 )
 
+const (
+	codeAccountingRequest  = 4
+	codeAccountingResponse = 5
+
+	attrUserName        = 1
+	attrFramedIPAddress = 8
+	attrFilterID        = 11
+	attrClass           = 25
+	attrAcctStatusType  = 40
+	attrAcctSessionID   = 44
+
+	statusStart   = 1
+	statusStop    = 2
+	statusInterim = 3
+	statusOn      = 7
+)
+
 // request builds an Accounting-Request as a RADIUS client does (RFC 2866 §3).
 func request(t *testing.T, id byte, secret string, attrs ...[]byte) []byte {
 	t.Helper()

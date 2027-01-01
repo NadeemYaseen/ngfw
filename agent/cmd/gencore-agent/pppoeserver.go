@@ -38,6 +38,8 @@ type pppoeServerLink struct {
 	// run before anything reports).
 	notify atomic.Pointer[func(string)]
 	bus    *events.Bus
+	// record takes accounting records into the login history (ADR-0183), once it is open.
+	record atomic.Pointer[func(pppoesrv.Record)]
 }
 
 func newPPPoEServerLink(cfg agentcfg.Config, log *slog.Logger) (*pppoeServerLink, error) {
@@ -59,6 +61,11 @@ func newPPPoEServerLink(cfg agentcfg.Config, log *slog.Logger) (*pppoeServerLink
 		SecretFile: filepath.Join(cfg.DataDir, "pppoe-server", "radius.secret"),
 		StateDir:   filepath.Join(cfg.DataDir, "pppoe-server"),
 		Counters:   l.counters,
+		OnRecord: func(r pppoesrv.Record) {
+			if f := l.record.Load(); f != nil {
+				(*f)(r)
+			}
+		},
 		Notify: func(line string) {
 			if f := l.notify.Load(); f != nil {
 				(*f)(line)

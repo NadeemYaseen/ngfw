@@ -34,6 +34,7 @@ const (
 	adminPW = "admin-password-12345"
 	opPW    = "operator-password-123"
 	audPW   = "auditor-password-1234"
+	ipdrPW  = "ipdr-password-123456"
 )
 
 type failingApplier struct{ fail bool }
@@ -105,6 +106,7 @@ func newEnv(t *testing.T, withUsers bool) *testEnv {
 		cfg.System.AdminUsers = append(cfg.System.AdminUsers,
 			appconfig.AdminUser{Name: "op", Role: appconfig.RoleOperator, PasswordHash: "secret://op-password"},
 			appconfig.AdminUser{Name: "aud", Role: appconfig.RoleAuditor, PasswordHash: h(audPW)},
+			appconfig.AdminUser{Name: "ipdr", Role: appconfig.RoleIPDR, PasswordHash: h(ipdrPW)},
 		)
 		if err := store.SetCandidate(cfg); err != nil {
 			t.Fatal(err)
@@ -332,6 +334,7 @@ func TestAuthzMatrix(t *testing.T) {
 		appconfig.RoleAdmin:    env.login("admin", adminPW),
 		appconfig.RoleOperator: env.login("op", opPW),
 		appconfig.RoleAuditor:  env.login("aud", audPW),
+		appconfig.RoleIPDR:     env.login("ipdr", ipdrPW),
 	}
 	public := map[string]bool{}
 	for _, rt := range env.srv.Routes() {
@@ -395,11 +398,11 @@ func TestAuthzMatrix(t *testing.T) {
 }
 
 func (c *client) userFor(r appconfig.Role) string {
-	return map[appconfig.Role]string{appconfig.RoleAdmin: "admin", appconfig.RoleOperator: "op", appconfig.RoleAuditor: "aud"}[r]
+	return map[appconfig.Role]string{appconfig.RoleAdmin: "admin", appconfig.RoleOperator: "op", appconfig.RoleAuditor: "aud", appconfig.RoleIPDR: "ipdr"}[r]
 }
 
 func (c *client) pwFor(r appconfig.Role) string {
-	return map[appconfig.Role]string{appconfig.RoleAdmin: adminPW, appconfig.RoleOperator: opPW, appconfig.RoleAuditor: audPW}[r]
+	return map[appconfig.Role]string{appconfig.RoleAdmin: adminPW, appconfig.RoleOperator: opPW, appconfig.RoleAuditor: audPW, appconfig.RoleIPDR: ipdrPW}[r]
 }
 
 func TestConfigLifecycle(t *testing.T) {
@@ -727,7 +730,7 @@ func TestPasswordManagement(t *testing.T) {
 	admin.expect(http.MethodPut, "/api/v1/auth/users/ghost/password", ResetPasswordRequest{NewPassword: "reset-by-admin-pass-1"}, 404)
 
 	users := decode[UserList](t, admin.expect(http.MethodGet, "/api/v1/auth/users", nil, 200))
-	if len(users.Users) != 3 || users.Users[0].Name != "admin" || !users.Users[0].CredentialSet || users.Users[0].CredentialRef != "secret://admin-password" || users.Users[1].CredentialRef != "" {
+	if len(users.Users) != 4 || users.Users[0].Name != "admin" || !users.Users[0].CredentialSet || users.Users[0].CredentialRef != "secret://admin-password" || users.Users[1].CredentialRef != "" {
 		t.Fatalf("users = %+v", users)
 	}
 	sessions := decode[SessionList](t, admin.expect(http.MethodGet, "/api/v1/auth/sessions", nil, 200))

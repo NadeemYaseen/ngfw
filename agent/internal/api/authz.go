@@ -24,17 +24,24 @@ const (
 	// PermCaptureRead lists and downloads captured packets (ADR-0060 §7): traffic contents, so
 	// not for auditors.
 	PermCaptureRead Permission = "capture:read"
+	// PermIPDR looks up subscribers and works on cases: personal data, so only for the ipdr
+	// role and administrators (ADR-0183 §2).
+	PermIPDR Permission = "ipdr:use"
+	// PermIPDRManage changes the portal's settings and customers.
+	PermIPDRManage Permission = "ipdr:manage"
 )
 
-// grants is the role → permission matrix. Roles are cumulative: operator ⊇ auditor, admin ⊇ operator.
+// grants is the role → permission matrix. Roles are cumulative: operator ⊇ auditor, admin ⊇
+// operator; the ipdr role stands apart.
 var grants = map[appconfig.Role][]Permission{
 	appconfig.RoleAuditor:  {PermSelf, PermSystemRead, PermConfigRead, PermAuditRead, PermEventsRead, PermAnalyticsRead},
 	appconfig.RoleOperator: {PermSelf, PermSystemRead, PermConfigRead, PermAuditRead, PermEventsRead, PermAnalyticsRead, PermConfigWrite, PermConfigCommit, PermCaptureRead},
-	appconfig.RoleAdmin:    {PermSelf, PermSystemRead, PermConfigRead, PermAuditRead, PermEventsRead, PermAnalyticsRead, PermConfigWrite, PermConfigCommit, PermCaptureRead, PermAPIKeysManage, PermUsersManage, PermSystemBackup, PermSystemReset},
+	appconfig.RoleAdmin:    {PermSelf, PermSystemRead, PermConfigRead, PermAuditRead, PermEventsRead, PermAnalyticsRead, PermConfigWrite, PermConfigCommit, PermCaptureRead, PermAPIKeysManage, PermUsersManage, PermSystemBackup, PermSystemReset, PermIPDR, PermIPDRManage},
+	appconfig.RoleIPDR:     {PermSelf, PermIPDR},
 }
 
 // AllPermissions lists every permission (documentation and tests).
-var AllPermissions = []Permission{PermSelf, PermAnalyticsRead, PermSystemRead, PermConfigRead, PermConfigWrite, PermConfigCommit, PermAuditRead, PermEventsRead, PermAPIKeysManage, PermUsersManage, PermSystemBackup, PermSystemReset, PermCaptureRead}
+var AllPermissions = []Permission{PermSelf, PermAnalyticsRead, PermSystemRead, PermConfigRead, PermConfigWrite, PermConfigCommit, PermAuditRead, PermEventsRead, PermAPIKeysManage, PermUsersManage, PermSystemBackup, PermSystemReset, PermCaptureRead, PermIPDR, PermIPDRManage}
 
 // Allowed reports whether role holds permission p.
 func Allowed(role appconfig.Role, p Permission) bool {
@@ -64,7 +71,7 @@ func RoleRank(role appconfig.Role) int {
 		return 3
 	case appconfig.RoleOperator:
 		return 2
-	case appconfig.RoleAuditor:
+	case appconfig.RoleAuditor, appconfig.RoleIPDR:
 		return 1
 	}
 	return 0

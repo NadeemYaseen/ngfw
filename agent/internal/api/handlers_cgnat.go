@@ -65,7 +65,10 @@ type CGNATSession struct {
 	State       string `json:"state"`
 }
 
-func (s *Server) handleCGNAT(_ http.ResponseWriter, r *http.Request, _ *Principal) (any, error) {
+func (s *Server) handleCGNAT(_ http.ResponseWriter, r *http.Request, p *Principal) (any, error) {
+	if q := r.URL.Query(); !Allowed(p.Role, PermIPDR) && (q.Get("subscriber") != "" || q.Get("address") != "" || q.Get("blocks") != "") {
+		return nil, errf(http.StatusForbidden, "auth.forbidden", "role %q lacks permission %q to look up subscribers", p.Role, PermIPDR)
+	}
 	if s.opts.CGNAT == nil {
 		return nil, errf(http.StatusServiceUnavailable, "dataplane.unavailable", "the data-plane renderer is off on this appliance (dataplane.enabled=false)")
 	}

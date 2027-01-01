@@ -43,6 +43,7 @@ import (
 	"github.com/gencore/ngfw/agent/internal/updater"
 	"github.com/gencore/ngfw/agent/internal/vppconn"
 	"github.com/gencore/ngfw/pkg/appconfig"
+	"github.com/gencore/ngfw/pkg/ipdr"
 )
 
 // Options wires the server to its collaborators.
@@ -115,6 +116,8 @@ type Options struct {
 	BootSecurity BootSecuritySource
 	// Firewall is the live firewall state (FW-05); nil when the data-plane renderer is off.
 	Firewall FirewallSource
+	// IPDR is the subscriber lookup and case service (ADR-0183); nil: no records here.
+	IPDR *ipdr.Service
 	// CGNAT is the deterministic CGNAT state (FW-11, ADR-0140); nil when the renderer is off.
 	CGNAT CGNATSource
 	// Blocks is alert-driven blocking (IDS-12, ADR-0054); nil when the data-plane renderer is off.
@@ -303,7 +306,7 @@ func New(opts Options) (*Server, error) {
 		opts.RequestTimeout = 2 * time.Minute
 	}
 	s := &Server{opts: opts, log: opts.Logger.With("component", "api"), mux: http.NewServeMux(), enrollments: map[string]pendingEnrollment{}}
-	s.routes = s.routeTable()
+	s.routes = s.allRoutes()
 	s.largeBody = map[string]bool{}
 	for _, rt := range s.routes {
 		s.mux.Handle(rt.Method+" "+rt.Path, s.wrap(rt))

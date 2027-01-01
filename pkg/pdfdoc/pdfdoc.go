@@ -3,14 +3,17 @@
 // Helvetica fonts (PDF's base-14 fonts, so nothing is embedded). Text is encoded in
 // WinAnsiEncoding; characters outside it print as "?".
 //
-// It is deliberately small: reports need no images, embedded fonts or forms, and this keeps a
-// third-party PDF library out of the appliance.
+// It is deliberately small: reports need no embedded fonts or forms, and a logo is the only
+// image, which keeps a third-party PDF library out of the appliance.
 package pdfdoc
 
 import (
 	"bytes"
 	"compress/zlib"
 	"fmt"
+	"image"
+	_ "image/jpeg" // logo formats
+	_ "image/png"
 	"math"
 	"strings"
 	"time"
@@ -49,6 +52,50 @@ type Doc struct {
 	pages   []*bytes.Buffer
 	cur     *bytes.Buffer
 	y       float64 // the next line's top, from the page top
+	logo    *bytes.Buffer
+	logoW   int
+	logoH   int
+}
+
+// maxLogoPixels bounds the memory an image takes, whatever its file's size.
+const maxLogoPixels = 4 << 20
+
+// Logo places a PNG or JPEG image in the top right corner of the first page, at most 120 by
+// 44 points, over white. Call it once, before the heading.
+func (d *Doc) Logo(data []byte) error {
+	c, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	if c.Width < 1 || c.Height < 1 || c.Width > maxLogoPixels || c.Height > maxLogoPixels || c.Width*c.Height > maxLogoPixels {
+		return fmt.Errorf("the image has %dx%d pixels; %d at most", c.Width, c.Height, maxLogoPixels)
+	}
+	img, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	b := img.Bounds()
+	rgb := make([]byte, 0, b.Dx()*b.Dy()*3)
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			r, g, bl, a := img.At(x, y).RGBA() // premultiplied
+			w := 0xffff - a
+			rgb = append(rgb, byte((r+w)>>8), byte((g+w)>>8), byte((bl+w)>>8))
+		}
+	}
+	var z bytes.Buffer
+	zw := zlib.NewWriter(&z)
+	if _, err := zw.Write(rgb); err != nil {
+		return err
+	}
+	if err := zw.Close(); err != nil {
+		return err
+	}
+	d.logo, d.logoW, d.logoH = &z, b.Dx(), b.Dy()
+	k := math.Min(120/float64(d.logoW), 44/float64(d.logoH))
+	w, h := k*float64(d.logoW), k*float64(d.logoH)
+	fmt.Fprintf(d.pages[0], "q %.2f 0 0 %.2f %.2f %.2f cm /Im1 Do Q\n", w, h, PageW-Margin-w, PageH-Margin+10-h)
+	return nil
 }
 
 // New starts a document; title goes in the metadata and every page's footer.
@@ -306,16 +353,27 @@ func (d *Doc) Bytes() []byte {
 	}
 	obj(fmt.Sprintf("<< /Title <%s> /Producer (Gencore NGFW) /CreationDate (D:%s) >>",
 		title, d.created.UTC().Format("20060102150405Z")))
+	xobj := ""
+	if d.logo != nil {
+		xobj = fmt.Sprintf(" /XObject << /Im1 %d 0 R >>", 6+2*n)
+	}
 	for i, p := range d.pages {
 		var z bytes.Buffer
 		zw := zlib.NewWriter(&z)
 		_, _ = zw.Write(p.Bytes())
 		_ = zw.Close()
-		obj(fmt.Sprintf("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %.2f %.2f] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents %d 0 R >>",
-			PageW, PageH, 7+2*i))
+		obj(fmt.Sprintf("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %.2f %.2f] /Resources << /Font << /F1 3 0 R /F2 4 0 R >>%s >> /Contents %d 0 R >>",
+			PageW, PageH, xobj, 7+2*i))
 		offsets = append(offsets, out.Len())
 		fmt.Fprintf(&out, "%d 0 obj\n<< /Length %d /Filter /FlateDecode >>\nstream\n", len(offsets), z.Len())
 		out.Write(z.Bytes())
+		out.WriteString("\nendstream\nendobj\n")
+	}
+	if d.logo != nil {
+		offsets = append(offsets, out.Len())
+		fmt.Fprintf(&out, "%d 0 obj\n<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceRGB /BitsPerComponent 8 /Length %d /Filter /FlateDecode >>\nstream\n",
+			len(offsets), d.logoW, d.logoH, d.logo.Len())
+		out.Write(d.logo.Bytes())
 		out.WriteString("\nendstream\nendobj\n")
 	}
 	xref := out.Len()

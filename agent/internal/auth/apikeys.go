@@ -242,9 +242,9 @@ func (k *APIKeys) DeleteAll() (int, error) {
 	return n, k.saveLocked()
 }
 
-// RoleKnown reports whether r is one of the three management roles.
+// RoleKnown reports whether r is one of the management roles.
 func RoleKnown(r appconfig.Role) bool {
-	return r == appconfig.RoleAdmin || r == appconfig.RoleOperator || r == appconfig.RoleAuditor
+	return r == appconfig.RoleAdmin || r == appconfig.RoleOperator || r == appconfig.RoleAuditor || r == appconfig.RoleIPDR
 }
 
 func (k *APIKeys) indexLocked(id string) int {

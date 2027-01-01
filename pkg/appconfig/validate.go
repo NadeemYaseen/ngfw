@@ -554,7 +554,7 @@ func (v *validator) system() {
 			if !u.Disabled {
 				admins++
 			}
-		case RoleOperator, RoleAuditor:
+		case RoleOperator, RoleAuditor, RoleIPDR:
 		default:
 			v.err(up+"/role", "sys.user_role", "unknown role %q", u.Role)
 		}
@@ -2597,9 +2597,15 @@ func (v *validator) telemetry() {
 	v.reports()
 	r := t.Retention
 	for name, d := range map[string]int{"flows_days": r.FlowsDays, "sessions_days": r.SessionsDays, "web_days": r.WebDays, "alerts_days": r.AlertsDays,
-		"nat_days": r.NATDays, "stats_days": r.StatsDays, "traffic_days": r.TrafficDays, "summary_days": r.SummaryDays, "health_days": r.HealthDays, "captures_days": r.CapturesDays} {
+		"nat_days": r.NATDays, "stats_days": r.StatsDays, "traffic_days": r.TrafficDays, "summary_days": r.SummaryDays, "health_days": r.HealthDays, "logins_days": r.LoginsDays, "ipdr_days": r.IPDRDays, "captures_days": r.CapturesDays} {
 		if d != 0 && (d < 1 || d > MaxRetentionDays) {
 			v.err(ptr("telemetry", "retention", name), "tel.retention", "%s out of range 1..%d (two years)", name, MaxRetentionDays)
+		}
+	}
+	// What IPDR answers from must not expire before the time the law asks for (ADR-0183 §6).
+	for name, d := range map[string]int{"sessions_days": r.SessionsDays, "nat_days": r.NATDays, "logins_days": r.LoginsDays} {
+		if d != 0 && d < r.IPDRDays {
+			v.err(ptr("telemetry", "retention", name), "tel.retention_ipdr", "%s is %d, but IPDR records must be kept %d days (ipdr_days)", name, d, r.IPDRDays)
 		}
 	}
 }

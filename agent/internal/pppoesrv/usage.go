@@ -197,7 +197,7 @@ func (s *Service) account(cfg *appconfig.Config, srv *appconfig.PPPoEServer, liv
 			if since.IsZero() || since.After(now) {
 				since = now
 			}
-			a = &sessionAcct{s: x, id: fmt.Sprintf("%04X%08X", x.ID, since.Unix()), last: now, lastInterim: now}
+			a = &sessionAcct{s: x, id: sessionID(x.ID, since), last: now, lastInterim: now}
 			if c, ok := counters[x.ID]; ok && first {
 				a.seen, a.haveCounters = c, true // traffic from before this agent started was counted by it
 			}
@@ -376,3 +376,8 @@ func (s *Service) UsageReport() []UserUsage {
 	sort.Slice(out, func(i, j int) bool { return out[i].User < out[j].User })
 	return out
 }
+
+func sessionID(id uint16, since time.Time) string { return fmt.Sprintf("%04X%08X", id, since.Unix()) }
+
+// SessionID is the accounting id of a session (Record.SessionID).
+func SessionID(x Session) string { return sessionID(x.ID, x.Since) }
