@@ -24,11 +24,14 @@ Update at the end of every working session. Newest entry first.
 
 ## 2027-01-01: an IPDR portal studied and compared
 
-- Read an ISP's IPDR (CGNAT compliance) portal supplied by the owner and compared it with our
-  product: `docs/research/03-ipdr-portal-comparison.md`. Nothing was built.
-- **Found in our product:** the NAT log loses the user and destination after 90 days (sessions)
-  while NAT events are kept 180; CGNAT answers give no user; past CGNAT mappings depend on the
-  rotating audit log; RADIUS logins are not stored; every role can search the NAT log.
+- Read the owner's IPDR (CGNAT compliance) portal in full, in two passes, and compared every
+  capability with our product: `docs/research/03-ipdr-portal-comparison.md`. Nothing was built.
+  The owner allows its code to be reused; it is Python, so logic is ported to Go and React.
+- **Found in our product:** the NAT log page and CSV omit the user the API returns, are cut at 100
+  rows without saying so, and the CSV does not neutralise formulas; the user and destination are
+  lost after 90 days while NAT events are kept 180; CGNAT answers give no user; past CGNAT
+  mappings depend on the rotating audit log; logins are not stored; lost IPFIX messages are not
+  noticed; every role can search the NAT log.
 - **Next:** the owner decides on steps A (appliance), B (cases in Central) and C (other
   vendors' routers) of that document; then tasks and an ADR.
 
