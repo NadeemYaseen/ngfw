@@ -22,6 +22,16 @@ Update at the end of every working session. Newest entry first.
   KVM-lab numbers are marked unverified.
 - **Next:** deliver 0.0.4; then the runs listed in `12-remaining-work.md` §4.
 
+## 2027-01-01: an IPDR portal studied and compared
+
+- Read an ISP's IPDR (CGNAT compliance) portal supplied by the owner and compared it with our
+  product: `docs/research/03-ipdr-portal-comparison.md`. Nothing was built.
+- **Found in our product:** the NAT log loses the user and destination after 90 days (sessions)
+  while NAT events are kept 180; CGNAT answers give no user; past CGNAT mappings depend on the
+  rotating audit log; RADIUS logins are not stored; every role can search the NAT log.
+- **Next:** the owner decides on steps A (appliance), B (cases in Central) and C (other
+  vendors' routers) of that document; then tasks and an ADR.
+
 ## 2026-12-31 (release): 0.0.4 lab runs passed
 
 - **Bundle** `/root/work/release/gencore-ngfw-v0.0.4.tar.gz`, sha256

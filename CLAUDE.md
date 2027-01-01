@@ -53,6 +53,7 @@ docs/OPEN-QUESTIONS.md        ← decisions still needed from product owner / cl
 docs/GLOSSARY.md              ← terms and acronyms
 docs/research/01-landscape.md ← market/tech research, evaluated foundations, component matrix
 docs/research/02-license-policy.md ← allowed/forbidden components, dependency register
+docs/research/03-ipdr-portal-comparison.md ← an ISP's IPDR/CGNAT compliance portal compared with ours; proposed work
 docs/adr/NNNN-*.md            ← Architecture Decision Records (never edit a decided ADR; supersede it)
 docs/plan/00-vision-and-scope.md ← product definition, tiers, personas, non-goals
 docs/plan/01-architecture.md  ← system architecture, components, data flows, interfaces
