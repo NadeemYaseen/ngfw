@@ -256,7 +256,15 @@ func (s *Store) DeleteTenant(ctx context.Context, id string) error {
 		if devices+users+tokens+idps > 0 {
 			return fmt.Errorf("%w: the tenant still has %d devices, %d users, %d API tokens and %d identity providers", ErrConflict, devices, users, tokens, idps)
 		}
-		for _, table := range []string{"license_assignments", "licenses", "rollouts", "report_templates", "alert_rules", "alert_events", "alert_channels",
+		var cases, searches int
+		if err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM ipdr_cases WHERE tenant_id::text = $1), (SELECT count(*) FROM ipdr_searches WHERE tenant_id::text = $1)`, id).
+			Scan(&cases, &searches); err != nil {
+			return err
+		}
+		if cases+searches > 0 {
+			return fmt.Errorf("%w: the tenant has %d IPDR cases and %d searches, which are never deleted; disable the tenant instead", ErrConflict, cases, searches)
+		}
+		for _, table := range []string{"ipdr_contacts", "ipdr_settings", "license_assignments", "licenses", "rollouts", "report_templates", "alert_rules", "alert_events", "alert_channels",
 			"flow_sources", "central_secrets", "enrollment_tokens", "device_groups", "config_templates", "policy_packages", "api_tokens"} {
 			if _, err := tx.Exec(ctx, `DELETE FROM `+table+` WHERE tenant_id::text = $1`, id); err != nil {
 				return err

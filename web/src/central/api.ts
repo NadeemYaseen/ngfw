@@ -1,4 +1,4 @@
-import { ApiError } from '../api/client'
+import { ApiError, attachmentName, saveBlob } from '../api/client'
 import type { ApiProblem } from '../api/types'
 
 /** Central's CSRF header and the readable cookie that carries the token (ADR-0016/0017). */
@@ -47,8 +47,12 @@ export function selectTenant(id: string | null): void {
 export interface CallOptions {
   method?: string
   body?: unknown
+  /** A body that is not JSON. */
+  raw?: { body: Blob; contentType: string }
   query?: Record<string, string | number | undefined>
   quiet401?: boolean
+  /** The tenant to ask about before a sign-in chose one. */
+  tenant?: string
   /** Do not ask for a re-authentication on auth.reauth_required (the re-authentication calls). */
   noReauth?: boolean
 }
@@ -95,8 +99,10 @@ export async function call<T>(path: string, opts: CallOptions = {}): Promise<T> 
 async function callOnce<T>(path: string, opts: CallOptions): Promise<T> {
   const method = (opts.method ?? 'GET').toUpperCase()
   const headers: Record<string, string> = { Accept: 'application/json' }
-  if (selectedTenant) headers[TENANT_HEADER] = selectedTenant
-  if (opts.body !== undefined) headers['Content-Type'] = 'application/json'
+  const tenant = opts.tenant ?? selectedTenant
+  if (tenant) headers[TENANT_HEADER] = tenant
+  if (opts.raw) headers['Content-Type'] = opts.raw.contentType
+  else if (opts.body !== undefined) headers['Content-Type'] = 'application/json'
   if (method !== 'GET' && method !== 'HEAD') {
     const token = csrf()
     if (token) headers[CSRF_HEADER] = token
@@ -113,7 +119,7 @@ async function callOnce<T>(path: string, opts: CallOptions): Promise<T> {
     res = await fetch(url, {
       method,
       headers,
-      body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+      body: opts.raw?.body ?? (opts.body === undefined ? undefined : JSON.stringify(opts.body)),
       credentials: 'same-origin',
     })
   } catch (err) {
@@ -129,7 +135,20 @@ async function callOnce<T>(path: string, opts: CallOptions): Promise<T> {
   return data as T
 }
 
-export type Role = 'auditor' | 'operator' | 'admin'
+/** Downloads a file with the session's tenant. */
+export async function download(path: string, fallback: string): Promise<void> {
+  const headers: Record<string, string> = {}
+  if (selectedTenant) headers[TENANT_HEADER] = selectedTenant
+  const res = await fetch(path, { headers, credentials: 'same-origin' })
+  if (!res.ok) {
+    if (res.status === 401) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
+    const data: unknown = await res.json().catch(() => undefined)
+    throw new ApiError(res.status, data as ApiProblem | undefined, res.statusText)
+  }
+  saveBlob(await res.blob(), attachmentName(res, fallback))
+}
+
+export type Role = 'ipdr' | 'auditor' | 'operator' | 'admin'
 
 /** When the session counts as authenticated from (step-up, ADR-0159). */
 export interface ReauthResult {

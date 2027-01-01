@@ -58,6 +58,23 @@ func (c Config) exec(ctx context.Context, sql string) (string, error) {
 	return string(body), nil
 }
 
+// Exec runs one schema statement, rewritten for the cluster when there is one.
+func Exec(ctx context.Context, cfg Config, stmt string) error {
+	all := []string{stmt}
+	if cfg.Cluster != "" {
+		var err error
+		if all, err = chschema.ClusterStatements(stmt, cfg.Cluster); err != nil {
+			return err
+		}
+	}
+	for _, q := range all {
+		if _, err := cfg.exec(ctx, q); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Migrate applies pending migrations from fsys/dir and returns the versions it applied.
 func Migrate(ctx context.Context, cfg Config, fsys fs.FS, dir string, log *slog.Logger) ([]int, error) {
 	migs, err := db.Load(fsys, dir)

@@ -32,6 +32,7 @@ const KINDS = [
   'config_drift',
   'cert_expiring',
   'license_expiring',
+  'ipdr_case_due',
   'ids_alerts',
   'audit_denied',
   'local_override',

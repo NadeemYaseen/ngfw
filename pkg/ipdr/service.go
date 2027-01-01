@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"io"
 	"log/slog"
 	"net/http"
 	"regexp"
@@ -42,6 +43,8 @@ type Host struct {
 	// Detach returns a context that outlives the request but keeps what Store and Scope read
 	// from it (the tenant). nil: context.WithoutCancel.
 	Detach func(ctx context.Context) context.Context
+	// Realm names the tenant of ctx; nil: there is one.
+	Realm func(ctx context.Context) string
 	// TimeZone is used when the settings have none.
 	TimeZone func() *time.Location
 	// Attention adds the host's own warnings to the overview (retention, disk).
@@ -86,6 +89,9 @@ func New(h Host) *Service {
 	if h.Detach == nil {
 		h.Detach = context.WithoutCancel
 	}
+	if h.Realm == nil {
+		h.Realm = func(context.Context) string { return "" }
+	}
 	if h.Logger == nil {
 		h.Logger = slog.Default()
 	}
@@ -125,8 +131,22 @@ type Call struct {
 	Detail map[string]any
 }
 
+// errReader ends a body with the error its reading had.
+type errReader struct{ err error }
+
+func (e errReader) Read([]byte) (int, error) {
+	if e.err == nil {
+		return 0, io.EOF
+	}
+	return 0, e.err
+}
+
 func (c *Call) body(v any) error {
-	d := json.NewDecoder(c.HTTP.Body)
+	b, err := io.ReadAll(c.HTTP.Body)
+	if err == nil && bytes.Contains(b, []byte(`\u0000`)) {
+		return bad("the text contains a NUL character")
+	}
+	d := json.NewDecoder(io.MultiReader(bytes.NewReader(b), errReader{err}))
 	d.DisallowUnknownFields()
 	if err := d.Decode(v); err != nil {
 		var big *http.MaxBytesError
@@ -546,7 +566,7 @@ func (s *Service) view(ctx context.Context, c *Call, title string) error {
 		return err
 	}
 	now := s.h.Now()
-	key := fmt.Sprintf("%p/%s/%s/%s/%s", s.h.Store, c.Actor.Name, p.CaseID, p.Reason, title)
+	key := fmt.Sprintf("%s/%s/%s/%s/%s", s.h.Realm(ctx), c.Actor.Name, p.CaseID, p.Reason, title)
 	s.mu.Lock()
 	for k, t := range s.viewed {
 		if now.Sub(t) > 10*time.Minute {

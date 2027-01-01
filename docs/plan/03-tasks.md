@@ -164,14 +164,14 @@ Design: [ADR-0183](../adr/0183-ipdr-service.md). Origin: the comparison with an 
 
 | ID | Title | Ph | Size | Depends | Status |
 |---|---|---|---|---|---|
-| IPDR-01 | Shared core `pkg/ipdr`: lookups from a public address and port, private address, user, MAC or server at a time; all candidates with confidence and notes; request parser (tables, tcpdump, NetFlow, ACNS, abuse reports) | 2 | L | TEL-09 | doing |
-| IPDR-02 | Identity history on the appliance: logins (PPPoE, RADIUS, VPN, portal, DHCP), users in NAT events, deterministic mappings with their times, backfilled from the audit log | 2 | L | IPDR-01 | doing |
-| IPDR-03 | Gaps and health: lost IPFIX messages, times without collection, NAT events that stop; notes on affected answers | 2 | M | IPDR-02 | doing |
-| IPDR-04 | Retention: login data set, IPDR floor (`ipdr_days`), disk forecast | 2 | S | IPDR-02 | doing |
-| IPDR-05 | Searches with a case or a reason, in bulk and in the background; cases; signed evidence as PDF, CSV, JSON and ZIP; verification; archive | 2 | L | IPDR-01 | doing |
-| IPDR-06 | Role `ipdr`, permissions, appliance API, due date reminders | 2 | M | IPDR-05 | doing |
-| IPDR-07 | IPDR portal: its own sign-in page and frame without the rest of the product, and the same pages in the main console for administrators | 2 | L | IPDR-06 | todo |
-| IPDR-08 | Central: ingest of the IPDR tables, cases per tenant in PostgreSQL, role, lookups over all appliances of a tenant, portal | 3 | L | IPDR-07, CEN-09 | todo |
+| IPDR-01 | Shared core `pkg/ipdr`: lookups from a public address and port, private address, user, MAC or server at a time; all candidates with confidence and notes; request parser (tables, tcpdump, NetFlow, ACNS, abuse reports) | 2 | L | TEL-09 | done |
+| IPDR-02 | Identity history on the appliance: logins (PPPoE, RADIUS, VPN, portal, DHCP), users in NAT events, deterministic mappings with their times, backfilled from the audit log | 2 | L | IPDR-01 | done |
+| IPDR-03 | Gaps and health: lost IPFIX messages, times without collection, NAT events that stop; notes on affected answers | 2 | M | IPDR-02 | done |
+| IPDR-04 | Retention: login data set, IPDR floor (`ipdr_days`), disk forecast | 2 | S | IPDR-02 | done |
+| IPDR-05 | Searches with a case or a reason, in bulk and in the background; cases; signed evidence as PDF, CSV, JSON and ZIP; verification; archive | 2 | L | IPDR-01 | done |
+| IPDR-06 | Role `ipdr`, permissions, appliance API, due date reminders | 2 | M | IPDR-05 | done |
+| IPDR-07 | IPDR portal: its own sign-in page and frame without the rest of the product, and the same pages in the main console for administrators | 2 | L | IPDR-06 | done |
+| IPDR-08 | Central: ingest of the IPDR tables, cases per tenant in PostgreSQL, role, lookups over all appliances of a tenant, portal | 3 | L | IPDR-07, CEN-09 | done |
 | IPDR-09 | NAT events of other vendors' routers: IPFIX and NetFlow v9 (RFC 8158), MikroTik and Juniper syslog over UDP and TCP, Juniper port blocks and deterministic NAT | 3 | L | IPDR-08 | todo |
 | IPDR-10 | Logins of other vendors' routers: RADIUS accounting receiver, MikroTik API polling | 3 | M | IPDR-09 | todo |
 | IPDR-11 | Router onboarding: generated RouterOS, Junos and FreeRADIUS configuration, last message seen, storage calculator | 3 | M | IPDR-09 | todo |

@@ -8,6 +8,7 @@ import { IPDRSection, PortalShell } from './Layout'
 const BASE = '/api/v1/ipdr'
 
 const client: IPDRClient = {
+  portal: `${window.location.origin}/ipdr/login`,
   call: (path, opts) => api(BASE + path, opts),
   download: async (path) => {
     const res = await request(BASE + path)

@@ -29,7 +29,7 @@ func ValidUsername(name string) bool { return reUsername.MatchString(name) }
 
 // Binding grants a role globally (GroupID nil) or on one device group.
 type Binding struct {
-	Role    string  `json:"role" jsonschema:"required,enum=auditor,enum=operator,enum=admin"`
+	Role    string  `json:"role" jsonschema:"required,enum=ipdr,enum=auditor,enum=operator,enum=admin"`
 	GroupID *string `json:"group_id" jsonschema:"description=Device group; null = all groups (global)"`
 }
 
@@ -78,7 +78,10 @@ func scanUser(r pgx.Row) (User, error) {
 func validBindings(bs []Binding) error {
 	seen := map[string]bool{}
 	for _, b := range bs {
-		if roleLevelOf(b.Role) == 0 {
+		if b.Role == RoleIPDR && b.GroupID != nil {
+			return fmt.Errorf("%w: the ipdr role is for the whole fleet, not one device group", ErrInvalid)
+		}
+		if roleLevelOf(b.Role) == 0 && b.Role != RoleIPDR {
 			return fmt.Errorf("%w: role %q", ErrInvalid, b.Role)
 		}
 		k := "global"

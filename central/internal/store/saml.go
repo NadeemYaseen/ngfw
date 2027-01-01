@@ -54,7 +54,7 @@ func (in *SAMLProviderInput) normalise() (email, display, groups string, mapping
 		in.Mappings = []Mapping{}
 	}
 	for _, m := range in.Mappings {
-		if m.Claim == "" || roleLevelOf(m.Role) == 0 {
+		if m.Claim == "" || roleLevelOf(m.Role) == 0 && m.Role != RoleIPDR {
 			return "", "", "", nil, fmt.Errorf("%w: mapping %+v", ErrInvalid, m)
 		}
 	}

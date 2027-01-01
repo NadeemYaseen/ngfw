@@ -41,7 +41,7 @@ type Params struct {
 }
 
 // Kinds lists the supported rule kinds.
-var Kinds = []string{"device_offline", "config_failed", "config_drift", "cert_expiring", "license_expiring", "ids_alerts", "audit_denied", "local_override", "telemetry_query", "telemetry_anomaly"}
+var Kinds = []string{"device_offline", "config_failed", "config_drift", "cert_expiring", "license_expiring", "ipdr_case_due", "ids_alerts", "audit_denied", "local_override", "telemetry_query", "telemetry_anomaly"}
 
 // ParseParams decodes and validates params for kind.
 func ParseParams(kind string, raw json.RawMessage) (Params, error) {
@@ -104,6 +104,9 @@ func ParseParams(kind string, raw json.RawMessage) (Params, error) {
 	case "license_expiring":
 		// Days before the assigned licence expires (DOC-04, ADR-0173); an expired one fires too.
 		return p, def(&p.Days, 30, 1, 365, "days")
+	case "ipdr_case_due":
+		// Days before an IPDR case is due (ADR-0183); an overdue one fires too.
+		return p, def(&p.Days, 1, 1, 90, "days")
 	case "local_override":
 		// Minutes the override has been on before the rule fires (default one day, max 30 days).
 		return p, def(&p.Minutes, 1440, 1, 43200, "minutes")
@@ -185,6 +188,7 @@ func message(r store.AlertRule, p Params, sub store.Subject, transition string) 
 		"config_drift":     fmt.Sprintf("device %s runs a configuration that differs from Central's", sub.Name),
 		"cert_expiring":    fmt.Sprintf("device %s certificate expires within %d days", sub.Name, p.Days),
 		"license_expiring": licenseMessage(sub, p.Days),
+		"ipdr_case_due":    caseMessage(sub),
 		"ids_alerts":       fmt.Sprintf("device %s raised %.0f IDS alerts of severity %d or worse in %d minutes", sub.Name, sub.Value, p.Severity, p.WindowMinutes),
 		"audit_denied":     fmt.Sprintf("%.0f denied requests to Central in %d minutes", sub.Value, p.WindowMinutes),
 		"local_override":   fmt.Sprintf("device %s has refused Central changes (local override) for more than %d minutes", sub.Name, p.Minutes),
@@ -208,6 +212,8 @@ func (e *Engine) match(ctx context.Context, r store.AlertRule, p Params) ([]stor
 		return e.St.CertExpiringDevices(ctx, r.GroupID, p.Days)
 	case "license_expiring":
 		return e.St.LicenseExpiringDevices(ctx, r.GroupID, p.Days)
+	case "ipdr_case_due":
+		return e.St.IPDRCasesDue(ctx, p.Days)
 	case "local_override":
 		return e.St.OverrideDevices(ctx, r.GroupID, p.Minutes)
 	case "telemetry_query":
@@ -354,6 +360,9 @@ func (e *Engine) notification(r store.AlertRule, p Params, sub store.Subject, tr
 	if e.PublicURL != "" && sub.ID != "fleet" {
 		dev, _, _ := strings.Cut(sub.ID, "/") // client subjects are <device>/<address>
 		n.Link = strings.TrimRight(e.PublicURL, "/") + "/devices/" + dev
+		if r.Kind == "ipdr_case_due" {
+			n.Link = strings.TrimRight(e.PublicURL, "/") + "/ipdr/cases/" + sub.ID
+		}
 	}
 	return n
 }
@@ -646,4 +655,13 @@ func licenseMessage(sub store.Subject, days int) string {
 		return fmt.Sprintf("device %s licence expires in %d days", sub.Name, left)
 	}
 	return fmt.Sprintf("device %s licence expires within %d days", sub.Name, days)
+}
+
+// caseMessage names the case by its number only: a mail is not the place for its details.
+func caseMessage(sub store.Subject) string {
+	due := time.UnixMilli(int64(sub.Value)).UTC()
+	if due.Before(time.Now()) {
+		return fmt.Sprintf("IPDR case %s was due at %s UTC", sub.Name, due.Format("2006-01-02 15:04"))
+	}
+	return fmt.Sprintf("IPDR case %s is due at %s UTC", sub.Name, due.Format("2006-01-02 15:04"))
 }

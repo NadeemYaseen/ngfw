@@ -29,8 +29,8 @@ func (c AlertChannel) SealedSecret() string { return c.sealed }
 type AlertRule struct {
 	ID         string          `json:"id"`
 	Name       string          `json:"name" jsonschema:"required"`
-	Kind       string          `json:"kind" jsonschema:"required,enum=device_offline,enum=config_failed,enum=config_drift,enum=cert_expiring,enum=license_expiring,enum=ids_alerts,enum=audit_denied,enum=local_override,enum=telemetry_query,enum=telemetry_anomaly"`
-	Params     json.RawMessage `json:"params" jsonschema:"description=device_offline and local_override: {minutes}; cert_expiring and license_expiring: {days}; ids_alerts: {count\\, severity\\, window_minutes}; audit_denied: {count\\, window_minutes}; telemetry_query: {query\\, window_minutes} (ADR-0117); telemetry_anomaly: {query\\, baseline\\, window_minutes} (ADR-0123)"`
+	Kind       string          `json:"kind" jsonschema:"required,enum=device_offline,enum=config_failed,enum=config_drift,enum=cert_expiring,enum=license_expiring,enum=ipdr_case_due,enum=ids_alerts,enum=audit_denied,enum=local_override,enum=telemetry_query,enum=telemetry_anomaly"`
+	Params     json.RawMessage `json:"params" jsonschema:"description=device_offline and local_override: {minutes}; cert_expiring\\, license_expiring and ipdr_case_due: {days}; ids_alerts: {count\\, severity\\, window_minutes}; audit_denied: {count\\, window_minutes}; telemetry_query: {query\\, window_minutes} (ADR-0117); telemetry_anomaly: {query\\, baseline\\, window_minutes} (ADR-0123)"`
 	GroupID    *string         `json:"group_id"`
 	Severity   string          `json:"severity" jsonschema:"enum=critical,enum=warning,enum=info"`
 	ChannelIDs []string        `json:"channel_ids"`

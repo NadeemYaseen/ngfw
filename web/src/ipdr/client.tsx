@@ -18,6 +18,8 @@ export interface IPDRClient {
   call: <T>(path: string, opts?: CallOptions) => Promise<T>
   /** Downloads a file of the service. */
   download: (path: string) => Promise<void>
+  /** The portal's own sign-in page, as its users open it. */
+  portal: string
 }
 
 const Ctx = createContext<IPDRClient | null>(null)

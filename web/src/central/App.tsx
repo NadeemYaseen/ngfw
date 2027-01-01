@@ -1,5 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router'
 import { t } from '../i18n'
+import { ipdrRoutes } from '../ipdr/routes'
+import { IPDRFrame, PortalGate } from './IPDRHost'
 import { CentralShell } from './Shell'
 import { DeviceDetail } from './pages/DeviceDetail'
 import { Devices } from './pages/Devices'
@@ -32,7 +34,12 @@ export function CentralApp() {
   return (
     <Routes>
       <Route path="login" element={<CentralLogin />} />
-      <Route element={<CentralShell />}>
+      <Route path="ipdr/login" element={<CentralLogin portal />} />
+      <Route element={<PortalGate console={<CentralShell />} />}>
+        <Route path="ipdr" element={<IPDRFrame />}>
+          {ipdrRoutes}
+          <Route path="account" element={<Account />} />
+        </Route>
         <Route index element={<Navigate to="/devices" replace />} />
         <Route path="devices" element={<Devices />} />
         <Route path="devices/:id" element={<DeviceDetail />} />

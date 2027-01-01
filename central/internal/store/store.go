@@ -401,6 +401,9 @@ func (s *Store) DeleteDevice(ctx context.Context, id string) error {
 // Roles in order of privilege.
 var Roles = []string{"auditor", "operator", "admin"}
 
+// RoleIPDR gives the IPDR operations only (ADR-0183); it is not in the order of Roles.
+const RoleIPDR = "ipdr"
+
 // Token is an API token (the secret is only returned by CreateToken).
 type Token struct {
 	ID         string     `json:"id"`
@@ -431,7 +434,7 @@ func (s *Store) CreateToken(ctx context.Context, name, role, createdBy string, t
 	if err != nil {
 		return Token{}, "", err
 	}
-	ok := false
+	ok := role == RoleIPDR
 	for _, r := range Roles {
 		ok = ok || r == role
 	}

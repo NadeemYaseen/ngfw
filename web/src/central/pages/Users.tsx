@@ -18,7 +18,7 @@ import { api } from '../api'
 import type { Binding, Role, User } from '../api'
 import { useCentralAuth } from '../auth'
 
-const ROLES: Role[] = ['auditor', 'operator', 'admin']
+const ROLES: Role[] = ['ipdr', 'auditor', 'operator', 'admin']
 
 /**
  * Users with their role bindings; create, disable, reset MFA, delete (global admins only).

@@ -4,7 +4,7 @@ import { useTheme } from '../design/theme/ThemeProvider'
 import { t } from '../i18n'
 import type { MessageKey } from '../i18n'
 import '../layout/shell.css'
-import { can } from './access'
+import { can, canIPDR } from './access'
 import type { Me } from './api'
 import { useCentralAuth } from './auth'
 import { ReauthProvider } from './Reauth'
@@ -17,6 +17,7 @@ const NAV: Array<{ to: string; key: MessageKey; need?: (me: Me) => boolean }> = 
   { to: '/alerts', key: 'central.nav.alerts' },
   { to: '/reports', key: 'central.nav.reports', need: (me) => can(me, 'auditor') },
   { to: '/flows', key: 'central.nav.flows', need: (me) => can(me, 'auditor') },
+  { to: '/ipdr', key: 'nav.ipdr', need: canIPDR },
   // Release and rollout routes need a global role (they are not group-scoped).
   { to: '/releases', key: 'central.nav.releases', need: (me) => can(me, 'auditor') },
   {

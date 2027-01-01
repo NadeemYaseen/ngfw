@@ -54,6 +54,7 @@ import (
 	"github.com/gencore/ngfw/central/internal/db"
 	"github.com/gencore/ngfw/central/internal/flows"
 	"github.com/gencore/ngfw/central/internal/ingest"
+	"github.com/gencore/ngfw/central/internal/ipdrhost"
 	"github.com/gencore/ngfw/central/internal/release"
 	"github.com/gencore/ngfw/central/internal/reporting"
 	"github.com/gencore/ngfw/central/internal/seal"
@@ -62,7 +63,9 @@ import (
 	"github.com/gencore/ngfw/central/internal/wake"
 	"github.com/gencore/ngfw/central/migrations"
 	"github.com/gencore/ngfw/pkg/authn"
+	"github.com/gencore/ngfw/pkg/chquery"
 	"github.com/gencore/ngfw/pkg/enroll"
+	"github.com/gencore/ngfw/pkg/ipdr"
 	"github.com/gencore/ngfw/pkg/license"
 	"github.com/gencore/ngfw/pkg/syslogfwd"
 	webui "github.com/gencore/ngfw/web"
@@ -359,20 +362,15 @@ func serve(ctx context.Context, log *slog.Logger, s *store.Store, authority *ca.
 	var gw *ingest.Gateway
 	chPassword := ""
 	if u := os.Getenv("GENCORE_CENTRAL_CLICKHOUSE_URL"); u != "" {
-		pw := ""
-		if f := os.Getenv("GENCORE_CENTRAL_CLICKHOUSE_PASSWORD_FILE"); f != "" {
-			b, err := os.ReadFile(f)
-			if err != nil {
-				return err
-			}
-			pw = strings.TrimSpace(string(b))
+		ch, err := clickhouse()
+		if err != nil {
+			return err
 		}
+		pw, chUser := ch.Password, ch.Username
 		chPassword = pw
-		chUser := os.Getenv("GENCORE_CENTRAL_CLICKHOUSE_USER")
-		if _, err := chmigrate.Migrate(ctx, chmigrate.Config{URL: u, Username: chUser, Password: pw, Cluster: os.Getenv("GENCORE_CENTRAL_CLICKHOUSE_CLUSTER")}, migrations.ClickHouse, "clickhouse", log); err != nil {
+		if _, err := chmigrate.Migrate(ctx, ch, migrations.ClickHouse, "clickhouse", log); err != nil {
 			return fmt.Errorf("clickhouse schema: %w", err)
 		}
-		var err error
 		if gw, err = ingest.New(ingest.Config{URL: u, Username: chUser, Password: pw}); err != nil {
 			return err
 		}
@@ -462,7 +460,11 @@ func serve(ctx context.Context, log *slog.Logger, s *store.Store, authority *ca.
 	// Device wake (ADR-0157): database notifications wake the devices this replica holds.
 	hub := wake.NewHub()
 	go wake.Listen(ctx, s.Pool(), hub, log.With("component", "wake"))
-	h := api.New(api.Options{Backend: s, CA: authority, Seal: box, Logger: log, Version: version, PublicURL: os.Getenv("GENCORE_CENTRAL_PUBLIC_URL"), UI: ui, Ingest: gw, Forwarder: fwd, Alerts: alerts, Release: rel, Reports: rep,
+	svc, err := startIPDR(ctx, s, box, log)
+	if err != nil {
+		return err
+	}
+	h := api.New(api.Options{IPDR: svc, Backend: s, CA: authority, Seal: box, Logger: log, Version: version, PublicURL: os.Getenv("GENCORE_CENTRAL_PUBLIC_URL"), UI: ui, Ingest: gw, Forwarder: fwd, Alerts: alerts, Release: rel, Reports: rep,
 		HeartbeatInterval: heartbeat, FIDOMetadataURL: os.Getenv("GENCORE_CENTRAL_FIDO_MDS_URL"), Flows: flowOpts, LicenseKeys: licKeys, Wake: hub})
 	// Staged configuration rollouts (ADR-0160), on the replica holding their leader lock.
 	go h.RunConfigRollouts(ctx, 15*time.Second)
@@ -556,6 +558,42 @@ func serve(ctx context.Context, log *slog.Logger, s *store.Store, authority *ca.
 		}
 	}
 	return firstErr
+}
+
+// startIPDR starts subscriber lookups and cases (ADR-0183); nil without ClickHouse or a secrets key.
+func startIPDR(ctx context.Context, s *store.Store, box *seal.Box, log *slog.Logger) (*ipdr.Service, error) {
+	days, err := ipdrhost.ParseDays(os.Getenv("GENCORE_CENTRAL_IPDR_DAYS"))
+	if err != nil {
+		return nil, err
+	}
+	u, err := clickhouse()
+	if err != nil || u.URL == "" {
+		return nil, err
+	}
+	if box == nil {
+		log.Warn("the IPDR portal is off: it needs GENCORE_CENTRAL_SECRETS_KEY_FILE")
+		return nil, nil
+	}
+	q := &chquery.ClickHouse{URL: u.URL, Username: u.Username, Password: u.Password, Timeout: ipdrhost.QueryTimeout, MaxRows: 300000}
+	if days > 0 {
+		if err := ipdrhost.Retain(ctx, u, q, days); err != nil {
+			return nil, err
+		}
+	}
+	return ipdrhost.New(ctx, ipdrhost.Options{Store: s, Box: box, Query: q, Version: "Central " + version, Logger: log.With("component", "ipdr")})
+}
+
+// clickhouse is the telemetry store from the environment; its URL is "" when there is none.
+func clickhouse() (chmigrate.Config, error) {
+	c := chmigrate.Config{URL: os.Getenv("GENCORE_CENTRAL_CLICKHOUSE_URL"), Username: os.Getenv("GENCORE_CENTRAL_CLICKHOUSE_USER"), Cluster: os.Getenv("GENCORE_CENTRAL_CLICKHOUSE_CLUSTER")}
+	if f := os.Getenv("GENCORE_CENTRAL_CLICKHOUSE_PASSWORD_FILE"); c.URL != "" && f != "" {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			return c, err
+		}
+		c.Password = strings.TrimSpace(string(b))
+	}
+	return c, nil
 }
 
 // startFlows starts the third-party flow collector and the SNMP poller (TEL-09, ADR-0125).

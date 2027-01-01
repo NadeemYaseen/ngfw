@@ -37,7 +37,7 @@ type GroupInput struct {
 // TokenInput creates an API token.
 type TokenInput struct {
 	Name     string `json:"name" jsonschema:"required,minLength=1,maxLength=64"`
-	Role     string `json:"role" jsonschema:"required,enum=auditor,enum=operator,enum=admin"`
+	Role     string `json:"role" jsonschema:"required,enum=ipdr,enum=auditor,enum=operator,enum=admin"`
 	TTLHours int    `json:"ttl_hours,omitempty" jsonschema:"minimum=0,maximum=87600,description=0 = no expiry"`
 }
 

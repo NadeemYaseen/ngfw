@@ -34,6 +34,8 @@ var Tables = map[string]bool{
 	"dns_blocks": true,
 	// The TLS inspection proxy's connections and requests (ADR-0181 §6).
 	"web_requests": true,
+	// Who held which address and port (ADR-0183): translations, logins, port blocks, mappings, gaps.
+	"nat_events": true, "logins": true, "nat_blocks": true, "nat_mappings": true, "ipdr_gaps": true,
 	// The Zeek sensor's logs (IDS-10, ADR-0126).
 	"zeek_conn": true, "zeek_dns": true, "zeek_http": true, "zeek_ssl": true, "zeek_files": true, "zeek_notice": true, "zeek_weird": true,
 }

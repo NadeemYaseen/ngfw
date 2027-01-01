@@ -27,6 +27,7 @@ import (
 	"github.com/gencore/ngfw/central/internal/wake"
 	"github.com/gencore/ngfw/pkg/appconfig"
 	"github.com/gencore/ngfw/pkg/enroll"
+	"github.com/gencore/ngfw/pkg/ipdr"
 	"github.com/gencore/ngfw/pkg/license"
 	"github.com/gencore/ngfw/pkg/openapi"
 	"github.com/gencore/ngfw/pkg/syslogfwd"
@@ -105,6 +106,8 @@ type Principal struct {
 	// Scope is the tenant scope the request runs in (selectTenant).
 	Scope  tenancy.Scope
 	scoped bool
+	// detail is what the handler adds to the audit entry.
+	detail map[string]any
 }
 
 // level is the caller's role level for a device group (nil = ungrouped / fleet-wide).
@@ -382,6 +385,8 @@ type Options struct {
 	LicenseKeys license.Keyring
 	// Wake serves the devices' wait long-poll (nil: it answers 503; ADR-0157).
 	Wake *wake.Hub
+	// IPDR serves subscriber lookups and cases (nil: its routes answer 503; ADR-0183).
+	IPDR *ipdr.Service
 }
 
 // Server serves the operator API and the device listener.
@@ -414,6 +419,7 @@ type Server struct {
 	// licenseKeys verify licence files (ADR-0132).
 	licenseKeys license.Keyring
 	wake        *wake.Hub
+	ipdr        *ipdr.Service
 }
 
 // New builds the server.
@@ -429,6 +435,7 @@ func New(o Options) *Server {
 	s.fb, s.flows = o.Backend, o.Flows
 	s.licenseKeys = o.LicenseKeys
 	s.wake = o.Wake
+	s.ipdr = o.IPDR
 	s.heartbeat = o.HeartbeatInterval
 	if s.heartbeat < 10*time.Second || s.heartbeat > time.Hour {
 		s.heartbeat = HeartbeatInterval
@@ -440,7 +447,7 @@ func New(o Options) *Server {
 	for _, k := range []accountKind{tenantAccounts, providerAccounts} {
 		s.routes = append(append(s.routes, s.userRoutes(k)...), s.tokenRoutes(k)...)
 	}
-	s.routes = append(s.routes, s.providerAuditRoutes()...)
+	s.routes = append(append(s.routes, s.providerAuditRoutes()...), s.ipdrRoutes()...)
 	for i := range s.routes {
 		if providerOnly[s.routes[i].ID] {
 			s.routes[i].Provider = true
@@ -506,6 +513,9 @@ func (w *statusWriter) Write(b []byte) (int, error) {
 	}
 	return w.ResponseWriter.Write(b)
 }
+
+// Unwrap lets http.ResponseController reach the connection.
+func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 func written(w http.ResponseWriter) bool {
 	sw, ok := w.(*statusWriter)
@@ -589,9 +599,11 @@ func (s *Server) authenticate(r *http.Request, rt Route) (Principal, error) {
 	switch {
 	case rt.SessionOnly && p.Kind != KindUser:
 		return p, errf(http.StatusForbidden, "auth.session_only", "%s needs a user session, not an API token", rt.ID)
+	case rt.MinRole == RoleIPDR && !ipdrAllowed(p):
+		return p, errf(http.StatusForbidden, "auth.forbidden", "%s may not %s (needs the ipdr or admin role)", p.Name, rt.ID)
 	case p.Restricted && !rt.SelfService:
 		return p, errf(http.StatusForbidden, "auth.mfa_enrollment_required", "administrators must enrol a second factor before using Central (POST /api/v1/auth/mfa/totp)")
-	case rt.MinRole == RoleSelf:
+	case rt.MinRole == RoleSelf, rt.MinRole == RoleIPDR:
 		return p, nil
 	case rt.Scoped && p.maxLevel() < roleLevel[rt.MinRole], !rt.Scoped && !p.global(rt.MinRole):
 		return p, errf(http.StatusForbidden, "auth.forbidden", "%s may not %s (needs %s%s)", p.Name, rt.ID, rt.MinRole, map[bool]string{true: " on a device group", false: " globally"}[rt.Scoped])
@@ -689,7 +701,11 @@ func (s *Server) audit(r *http.Request, rt Route, p Principal, status int) {
 	}
 	ctx, cancel := context.WithTimeout(auditScope(context.WithoutCancel(r.Context()), p), 5*time.Second)
 	defer cancel()
-	e, err := s.b.AppendAudit(ctx, store.AuditEntry{Actor: actor, Method: method, Action: rt.ID, Target: target, Result: result, Status: status, SourceIP: clientIP(r)})
+	var detail json.RawMessage
+	if len(p.detail) > 0 {
+		detail, _ = json.Marshal(p.detail)
+	}
+	e, err := s.b.AppendAudit(ctx, store.AuditEntry{Detail: detail, Actor: actor, Method: method, Action: rt.ID, Target: target, Result: result, Status: status, SourceIP: clientIP(r)})
 	if err != nil {
 		s.log.Error("audit append failed", "op", rt.ID, "err", err)
 		return
@@ -821,6 +837,9 @@ func GenerateOpenAPI(routes []Route) ([]byte, error) {
 		if rt.ID == "auth.totp_setup" || rt.ID == "auth.totp_confirm" {
 			op.Errors = append(op.Errors, "ServiceUnavailable")
 		}
+		if rt.Tag == "ipdr" {
+			op.Errors = append(op.Errors, "ServiceUnavailable")
+		}
 		if rt.Tag == "device-channel" {
 			op.Description = "Served on the device listener (default :8443, TLS 1.3, CA-issued server certificate), not on the operator API."
 		}
@@ -835,15 +854,16 @@ func GenerateOpenAPI(routes []Route) ([]byte, error) {
 	return openapi.Generate(openapi.Document{
 		Title:       "Gencore Central API",
 		Version:     APIVersion,
-		Description: "Fleet management API of Gencore Central: users and sign-in, device inventory and groups, enrolment, API tokens and the audit log; plus the device channel served on the separate device listener. Authenticate with an API token or session token (Authorization: Bearer …) or the browser session cookie. `x-gencore-permission` is the minimum role (auditor < operator < admin; `self` = any signed-in caller); group-scoped operations accept that role on the resource's device group. Errors use RFC 9457 problem details with a stable `code`.",
+		Description: "Fleet management API of Gencore Central: users and sign-in, device inventory and groups, enrolment, API tokens and the audit log; plus the device channel served on the separate device listener. Authenticate with an API token or session token (Authorization: Bearer …) or the browser session cookie. `x-gencore-permission` is the minimum role (auditor < operator < admin; `ipdr` = that role or admin; `self` = any signed-in caller); group-scoped operations accept that role on the resource's device group. Errors use RFC 9457 problem details with a stable `code`.",
 		Servers:     []map[string]any{{"url": "/", "description": "This Central instance"}},
 		SecuritySchemes: map[string]any{
 			"bearerAuth":    map[string]any{"type": "http", "scheme": "bearer", "description": "API token (gct_…) from `gencore-central create-token` or POST /api/v1/tokens, or a session token (gcs_…) from POST /api/v1/auth/login"},
 			"sessionCookie": map[string]any{"type": "apiKey", "in": "cookie", "name": SessionCookie, "description": "Browser session from POST /api/v1/auth/login; changes must also send " + CSRFHeader},
 			"deviceCert":    map[string]any{"type": "mutualTLS", "description": "Device certificate issued at enrolment (URI SAN urn:gencore:device:<uuid>); the device must be active and the certificate current"},
 		},
-		Security:  []map[string][]string{{"bearerAuth": {}}, {"sessionCookie": {}}},
-		ErrorType: Error{},
+		PackagePrefixes: map[string]string{"ipdr": "IPDR"},
+		Security:        []map[string][]string{{"bearerAuth": {}}, {"sessionCookie": {}}},
+		ErrorType:       Error{},
 		ErrorResponses: map[string]string{
 			"BadRequest":            "Malformed request (code request.*)",
 			"TooManyRequests":       "Too many login attempts or account locked (Retry-After)",

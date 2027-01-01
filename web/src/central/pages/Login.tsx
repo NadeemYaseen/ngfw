@@ -6,14 +6,25 @@ import { ApiError } from '../../api/client'
 import { Alert, Button, Card, Input } from '../../design/components'
 import { t } from '../../i18n'
 import '../../pages/auth/auth.css'
-import { api } from '../api'
+import { Brand } from '../../ipdr/Layout'
+import type { Branding } from '../../ipdr/types'
+import { api, call } from '../api'
 import { useCentralAuth } from '../auth'
 import { webauthnSupported } from '../webauthn'
 
-/** Sign-in: password with a TOTP step when the account has MFA, plus one button per OIDC or SAML provider. */
-export function CentralLogin() {
+/** Sign-in: password with a TOTP step when the account has MFA, plus one button per OIDC or SAML provider. portal:
+ *  the IPDR portal's own page, with the operator's name; ?tenant=<id> names a tenant's portal. */
+export function CentralLogin({ portal }: { portal?: boolean }) {
+  const home = portal ? '/ipdr' : '/devices'
   const { status, login, loginWithKey, loginWithPasskey } = useCentralAuth()
   const location = useLocation()
+  const tenant = new URLSearchParams(location.search).get('tenant') ?? undefined
+  const branding = useQuery({
+    queryKey: ['ipdr', 'branding', tenant],
+    queryFn: () => call<Branding>('/api/v1/ipdr/branding', { quiet401: true, tenant }),
+    enabled: !!portal,
+    retry: false,
+  })
   const providers = useQuery({
     queryKey: ['central', 'providers'],
     queryFn: api.providers,
@@ -37,7 +48,7 @@ export function CentralLogin() {
 
   if (status === 'authenticated') {
     const from = (location.state as { from?: string } | null)?.from
-    return <Navigate to={from && from !== '/login' ? from : '/devices'} replace />
+    return <Navigate to={from && from !== '/login' ? from : home} replace />
   }
 
   const showError = (err: unknown) => {
@@ -101,8 +112,8 @@ export function CentralLogin() {
   return (
     <div className="gc-auth">
       <Card
-        title={t('central.login.title')}
-        subtitle={t('central.login.subtitle')}
+        title={portal ? <Brand b={branding.data} /> : t('central.login.title')}
+        subtitle={t(portal ? 'ipdr.login.subtitle' : 'central.login.subtitle')}
         className="gc-auth__card"
       >
         <form onSubmit={onSubmit} className="gc-form" noValidate>
@@ -177,7 +188,7 @@ export function CentralLogin() {
                 <a
                   key={p.id}
                   className="gc-btn gc-btn--secondary"
-                  href={`${p.start_path}?return_to=${encodeURIComponent('/devices')}`}
+                  href={`${p.start_path}?return_to=${encodeURIComponent(home)}`}
                 >
                   {t('central.login.ssoWith', { name: p.name })}
                 </a>

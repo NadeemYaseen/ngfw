@@ -78,6 +78,9 @@ function Portal({ initial }: { initial: Data }) {
           save.mutate()
         }}
       >
+        <p>
+          {t('ipdr.settings.signIn')} <code className="mono">{api.portal}</code>
+        </p>
         <div className="gc-form__row">
           <Input
             label={t('ipdr.settings.organisation')}

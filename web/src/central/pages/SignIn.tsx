@@ -20,7 +20,7 @@ import { api } from '../api'
 import type { Group, IdPCertificate, IdPMapping, OIDCProvider, Role, SAMLProvider } from '../api'
 import { AttestationCard, SAMLKeysCard } from './SignInSecurity'
 
-const ROLES: Role[] = ['auditor', 'operator', 'admin']
+const ROLES: Role[] = ['ipdr', 'auditor', 'operator', 'admin']
 const DAY = 86_400_000
 
 /** Identity providers for single sign-on: OIDC and SAML (CEN-03, ADR-0017, ADR-0025). */

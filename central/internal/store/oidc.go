@@ -17,7 +17,7 @@ const OIDCStateTTL = 10 * time.Minute
 // Mapping grants a role (optionally on a device group) to members of an IdP group.
 type Mapping struct {
 	Claim   string  `json:"claim" jsonschema:"required,description=Value of the provider's groups claim"`
-	Role    string  `json:"role" jsonschema:"required,enum=auditor,enum=operator,enum=admin"`
+	Role    string  `json:"role" jsonschema:"required,enum=ipdr,enum=auditor,enum=operator,enum=admin"`
 	GroupID *string `json:"group_id" jsonschema:"description=Device group; null = global"`
 }
 
@@ -96,7 +96,7 @@ func (in *ProviderInput) normalise() error {
 		in.Mappings = []Mapping{}
 	}
 	for _, m := range in.Mappings {
-		if m.Claim == "" || roleLevelOf(m.Role) == 0 {
+		if m.Claim == "" || roleLevelOf(m.Role) == 0 && m.Role != RoleIPDR {
 			return fmt.Errorf("%w: mapping %+v", ErrInvalid, m)
 		}
 	}
