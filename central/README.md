@@ -213,6 +213,38 @@ Central collects NetFlow v5/v9, IPFIX and sFlow v5 from routers and switches.
   load balancer), so its NetFlow v9 and IPFIX templates stay in one place. The Helm chart's
   `flowCollector` values do this and keep the source address.
 
+## IPDR: subscriber lookups (ADR-0183)
+
+Who held a public address and port at a time, over every appliance and router of a tenant, with
+cases and signed reports. The pages are under **IPDR** for administrators. Users with the role
+`ipdr` sign in at `/ipdr/login` (for a tenant: `/ipdr/login?tenant=<id>`) and see nothing else.
+
+- **Needs** ClickHouse for the records. Cases, searches and the signing key are in PostgreSQL;
+  the key is sealed with `GENCORE_CENTRAL_SECRETS_KEY_FILE`.
+- **Retention:** `GENCORE_CENTRAL_IPDR_DAYS` (1 to 3650). Cases are never deleted, and a tenant
+  that has cases cannot be deleted.
+- **Other vendors' routers** are added under IPDR › Routers, which also generates their
+  configuration. Central takes:
+  - NAT logs by syslog of MikroTik (RouterOS) and Juniper (Junos: sessions, port block
+    allocation, deterministic NAT), on `GENCORE_CENTRAL_SYSLOG_LISTEN`, UDP and TCP;
+  - NAT events in IPFIX and NetFlow v9 (RFC 8158), on `GENCORE_CENTRAL_FLOW_LISTEN`;
+  - logins by RADIUS accounting, on `GENCORE_CENTRAL_RADIUS_LISTEN`, and read from MikroTik's API
+    every minute (PPP users, DHCP leases, delegated IPv6 prefixes).
+- **Accepted senders** are registered addresses only, so the router's source address must reach
+  Central unchanged: no source NAT in front (some
+  Docker setups rewrite it: the sender then shows under IPDR › Routers as refused). Syslog has no authentication: restrict
+  the ports to your routers with an ACL.
+- **Times** are those of arrival at Central, not the router's clock. Keep Central on NTP.
+- **Nothing is dropped silently:** records wait in memory while ClickHouse is away (512 MiB per
+  table); beyond that, and for lost IPFIX messages, a router's silence or Central's own downtime,
+  an interruption is stored and answers about that period say so.
+- **Several replicas:** keep each router on one replica (the Helm chart's `ipdr.receiver` does).
+- **Measured** (one development machine with ClickHouse beside it, 2027-01-01): 137,000
+  syslog messages a second over TCP and 20,000 over UDP without loss; at 60,000 over UDP 0.02%
+  were lost with the system's small default buffer. Not measured with real routers.
+- **UDP buffer:** set `net.core.rmem_max=33554432` (sysctl) on Central's host, so that bursts of
+  UDP syslog fit. Messages the kernel still drops are noticed and stored as an interruption.
+
 ## Fleet reports (ADR-0116)
 
 Reports are the appliance's reports (ADR-0111) over many appliances: the same sections and
@@ -245,6 +277,8 @@ time zone. One replica sends them, holding a PostgreSQL lock. A failed delivery 
 | `GENCORE_CENTRAL_FIDO_MDS_URL` | where the FIDO metadata is downloaded from (default `https://mds3.fidoalliance.org/`; ADR-0115) |
 | `GENCORE_CENTRAL_CLICKHOUSE_URL`, `_USER`, `_PASSWORD_FILE` | telemetry store; enables the ingest gateway and ClickHouse migrations |
 | `GENCORE_CENTRAL_FLOW_LISTEN`, `GENCORE_CENTRAL_SFLOW_LISTEN` | UDP addresses of the third-party flow collector (NetFlow v5/v9 and IPFIX; sFlow v5), for example `:2055` and `:6343`; need ClickHouse; off when unset (ADR-0125) |
+| `GENCORE_CENTRAL_SYSLOG_LISTEN`, `GENCORE_CENTRAL_RADIUS_LISTEN` | addresses for routers' NAT logs (syslog, UDP and TCP), for example `:5514`, and RADIUS accounting, `:1813`; need ClickHouse; off when unset (ADR-0183) |
+| `GENCORE_CENTRAL_IPDR_DAYS` | days the NAT log, sessions and logins are kept (1 to 3650); unset: as the tables were created |
 | `GENCORE_CENTRAL_CLICKHOUSE_CLUSTER` | name of a ClickHouse cluster (`remote_servers`): the schema is created sharded by device and replicated (ADR-0107); the user's profile must carry the settings in `deploy/clickhouse-cluster/users.xml`, which Central checks at start |
 
 ## Tests

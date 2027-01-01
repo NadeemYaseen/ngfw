@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net"
 	"net/netip"
 	"strings"
 	"testing"
@@ -145,3 +146,45 @@ func TestSnippets(t *testing.T) {
 }
 
 func discard() *slog.Logger { return slog.New(slog.DiscardHandler) }
+
+func TestDrops(t *testing.T) {
+	c, err := net.ListenUDP("udp", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close() }()
+	_ = c.SetReadBuffer(1)
+	read, err := udpDrops(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := read(); n != 0 || err != nil {
+		t.Fatal(n, err)
+	}
+	to, err := net.DialUDP("udp", nil, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: c.LocalAddr().(*net.UDPAddr).Port})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = to.Close() }()
+	for range 200 {
+		_, _ = to.Write(make([]byte, 1000))
+	}
+	if n, err := read(); n == 0 || err != nil {
+		t.Errorf("%d drops, %v", n, err)
+	}
+
+	var count uint64
+	t0 := time.Date(2027, 1, 1, 10, 0, 0, 0, time.UTC)
+	d := &dropWatch{read: func() (uint64, error) { return count, nil }, at: t0}
+	at := func(sec int, n uint64) uint64 {
+		count = n
+		from, to, lost := d.check(t0.Add(time.Duration(sec) * time.Second))
+		if lost > 0 && (!from.Equal(t0.Add(15*time.Second)) || !to.Equal(t0.Add(60*time.Second))) {
+			t.Errorf("%s to %s", from, to)
+		}
+		return lost
+	}
+	if a, b, c, e, f := at(15, 0), at(30, 5), at(45, 9), at(60, 9), at(75, 9); a+b+c != 0 || e != 9 || f != 0 {
+		t.Error(a, b, c, e, f)
+	}
+}

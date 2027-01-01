@@ -203,7 +203,7 @@ can add capacity), not to skip its prerequisites.
 | OpenVPN | Built (ADR-0113; OpenVPN Connect on Windows and Android open) | DP-20 | M3 |
 | DDoS protection beyond v1 | Done: zone flood protection and per-source limits on gfw v2 (ADR-0134) | FW-06 on FW-08 | 0.0.3 |
 | SSL monitoring | Done: TLS inspection, full URLs, decrypted traffic to the IDS/IPS (ADR-0181, ADR-0182) | DPI-10 | 0.0.4 |
-| IPDR: who held a public address and port, cases, signed reports, a portal with its own sign-in, other vendors' routers | Being built (ADR-0183) | IPDR-01..12 | 0.0.5 |
+| IPDR: who held a public address and port, cases, signed reports, a portal with its own sign-in, other vendors' routers | Built (ADR-0183); lab run and real routers open | IPDR-01..12 | 0.0.5 |
 | PPTP, WebVPN | Declined (security) | – | – |
 
 ## 7. Risks
@@ -232,8 +232,8 @@ Settled by industry practice unless the owner decides otherwise:
 
 ## 9. Next actions (2026-12-31)
 
-0. **Build the IPDR portal** (IPDR-01 to IPDR-12, ADR-0183), pulled forward by the owner
-   (2027-01-01), for release 0.0.5.
+0. **Release 0.0.5 with the IPDR portal** (IPDR-01 to IPDR-12, ADR-0183; built 2027-01-01):
+   CI, a bundle, the lab runs, and a trial with a real MikroTik or Juniper router.
 1. **Deliver 0.0.4** (released 2026-12-31) to the site: the upgrade from the hand-patched 0.0.2
    passed on a VMware-like VM. Delivered unsigned, checked by SHA-256, as 0.0.3 was.
 2. **Gates of the first shipment to an external customer**, deferred by the owner to the end of

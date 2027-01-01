@@ -76,3 +76,24 @@ administrators see it inside the main console.
 - The appliance's signing key must survive a restore: it is in the secret store and the backup.
 - Court use needs a lawyer's view of the report's wording; the citation is configurable and empty
   by default.
+
+## Addendum (2027-01-01): as built
+
+The decisions stand; these points were refined while building.
+
+- **§9:** the appliance's cases are not in the configuration backup, which would grow without
+  bound. The archive (one ZIP) is their backup; the signing key is in the appliance backup.
+- **§10, matching logins:** lookups join a translation with logins of the same `device_id`. An
+  access server whose users another router translates therefore has the setting `nat_router`, and
+  its logins are stored under that router. A RADIUS server's requests are assigned by their
+  NAS-IP-Address.
+- **§10, times:** the arrival time is stored, not the router's clock, which is often wrong. For
+  IPFIX the age of a record, by the exporter's own clock, is subtracted.
+- **§10, makers that log only the start** of a translation (MikroTik's firewall log) are stored
+  with the exporter `start-only`, and their answers are never more certain than "near".
+- **§10, polling** runs on one Central replica, chosen by a PostgreSQL advisory lock. Certificates
+  of router APIs are pinned at first use.
+- **Removed appliances and routers** stay searchable: their names are kept in `ipdr_former`.
+- **Overload:** rows wait in memory (512 MiB per table) while ClickHouse is away, TCP senders are
+  slowed down, and what is shed beyond that, or dropped by the
+  kernel's UDP buffer, is recorded as an interruption.

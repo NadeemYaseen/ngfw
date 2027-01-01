@@ -64,6 +64,20 @@ spec:
               value: ":{{ .Values.flowCollector.sflowPort }}"
             {{- end }}
             {{- end }}
+            {{- with .Values.ipdr.retentionDays }}
+            - name: GENCORE_CENTRAL_IPDR_DAYS
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if .Values.ipdr.receiver.enabled }}
+            {{- if .Values.ipdr.receiver.syslogPort }}
+            - name: GENCORE_CENTRAL_SYSLOG_LISTEN
+              value: ":{{ .Values.ipdr.receiver.syslogPort }}"
+            {{- end }}
+            {{- if .Values.ipdr.receiver.radiusPort }}
+            - name: GENCORE_CENTRAL_RADIUS_LISTEN
+              value: ":{{ .Values.ipdr.receiver.radiusPort }}"
+            {{- end }}
+            {{- end }}
             {{- with .Values.publicURL }}
             - name: GENCORE_CENTRAL_PUBLIC_URL
               value: {{ . | quote }}
@@ -106,6 +120,15 @@ spec:
             - { name: http, containerPort: 8080 }
             {{- if .Values.deviceCA.existingSecret }}
             - { name: device, containerPort: 8443 }
+            {{- end }}
+            {{- if .Values.ipdr.receiver.enabled }}
+            {{- with .Values.ipdr.receiver.syslogPort }}
+            - { name: syslog, containerPort: {{ . }}, protocol: UDP }
+            - { name: syslog-tcp, containerPort: {{ . }}, protocol: TCP }
+            {{- end }}
+            {{- with .Values.ipdr.receiver.radiusPort }}
+            - { name: radius, containerPort: {{ . }}, protocol: UDP }
+            {{- end }}
             {{- end }}
             {{- if and .Values.flowCollector.enabled .Values.flowCollector.netflowPort }}
             - { name: netflow, containerPort: {{ .Values.flowCollector.netflowPort }}, protocol: UDP }

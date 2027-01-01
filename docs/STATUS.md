@@ -2,7 +2,7 @@
 
 Update at the end of every working session. Newest entry first.
 
-## Current snapshot (2026-12-31)
+## Current snapshot (2027-01-01)
 
 - **Releases:** 0.0.1 delivered 2026-12-02 (tag `v0.0.1`). 0.0.2 (tag `v0.0.2`, bundle sha256
   `14eaff38…`) runs at the customer's site on a VMware VM (VMXNET3), installed on
@@ -11,8 +11,8 @@ Update at the end of every working session. Newest entry first.
   of 2026-12-29). **0.0.4** (TLS inspection, DPI-10) released 2026-12-31 (tag `v0.0.4` on 34d44e1, bundle
   sha256 `ce6c20ce…`), every lab run passed.
 - **Where the roadmap is:** M1 to M3 are built, and most of M4's session engine too. What is
-  left is mostly lab, device, cloud-account, hardware and third-party runs. ADRs 0001–0182.
-- **Task table** (`docs/plan/03-tasks.md`, 166 tasks): 124 done, 30 doing, 11 todo, 1 blocked
+  left is mostly lab, device, cloud-account, hardware and third-party runs. ADRs 0001–0183.
+- **Task table** (`docs/plan/03-tasks.md`, 178 tasks): 136 done, 30 doing, 11 todo, 1 blocked
   (LAB-01: no reference hardware will be bought, OPEN-Q2). Per milestone, generated:
   `docs/plan/12-remaining-work.md` (`make remaining-work`; CI checks it is current).
 - **Documents:** every feature with its release and guide section: `docs/guide/features.md`.
@@ -20,7 +20,23 @@ Update at the end of every working session. Newest entry first.
 - **Quality:** PERF-05 soak passed in the virtual lab (59.3 h re-soak on the 0.0.2 bundle,
   2026-12-15). CI green on 643af41 (ci and live). Hardware performance numbers do not exist;
   KVM-lab numbers are marked unverified.
-- **Next:** deliver 0.0.4; then the runs listed in `12-remaining-work.md` §4.
+- **Next:** deliver 0.0.4; CI, bundle and lab runs of 0.0.5 (IPDR); then the runs listed in `12-remaining-work.md` §4.
+
+## 2027-01-01 (later): the IPDR portal built (ADR-0183, IPDR-01 to IPDR-12)
+
+- **Built:** lookups, cases, signed reports and a portal with its own sign-in on the appliance
+  (A), the same in Central over a tenant's fleet (B), and records of MikroTik, Juniper and other
+  routers in Central (C), with generated router configuration and a storage calculator. This
+  also closes the gaps of our product that the comparison below found.
+- **Measured** on the development machine, ClickHouse beside Central: 137,000 syslog messages a
+  second over TCP and 20,000 over UDP without loss, 0.02% lost at 60,000 over UDP
+  (`tools/ipdr-load`); no loss while the
+  database was paused for 20 s at 30,000 a second; a lookup in 4 million records 0.1 s; about 19
+  bytes of disk per stored start or end of a connection.
+- **Changed behaviour:** operators and auditors lost the NAT log (release notes).
+- **Not done:** CI has not run on it (not pushed yet); no lab run from a bundle; no real MikroTik
+  or Juniper router; not run on a ClickHouse cluster; network owners (ASN names) are not shown.
+- **Next:** push and watch CI, then a 0.0.5 bundle and its lab runs.
 
 ## 2027-01-01: an IPDR portal studied and compared
 

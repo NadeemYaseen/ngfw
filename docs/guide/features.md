@@ -16,6 +16,7 @@ in section 12 of the guide. "Not on hardware" means measured or tested in virtua
 | 0.0.2 | released 2026-12-08; runs at the customer's site |
 | 0.0.3 | released 2026-12-31 |
 | 0.0.4 | released 2026-12-31: TLS inspection |
+| 0.0.5 | in preparation, not yet released: IPDR |
 
 ## Installation and platform
 
@@ -176,6 +177,10 @@ in section 12 of the guide. "Not on hardware" means measured or tested in virtua
 | Web activity | Sites clients visited with categories, users and traffic, over up to 12 months. | 0.0.3 | 9.4 | Full addresses with TLS inspection (0.0.4) |
 | Connection log (sessions) | Searchable history of every connection: who, to what, when, how much, which application, which rule, how it ended, any alert. Flow records and saved views. | 0.0.1 | 9.5 | |
 | NAT log | Answers "who used our public address X, port Y at time T". | 0.0.1 | 9.6 | |
+| IPDR: subscriber lookups | Who had a public address and port at a time: subscriber, device and login, with how sure the answer is. One question, a pasted request, or a server and who contacted it. Every search needs a case or a reason. | 0.0.5 | 9.6 | |
+| IPDR: cases and signed reports | Requests with agency, legal basis, due date, people and history; PDF reports and evidence files with a signature that can be checked later. | 0.0.5 | 9.6 | Kept in the archive, not in the configuration backup |
+| IPDR portal | Its own sign-in page and role: its users see the IPDR pages and nothing else. Organisation, logo and colour can be set. | 0.0.5 | 9.6 | |
+| Subscriber history and NAT capacity | Logins, addresses and connections of a subscriber; ports in use per public address; disk calculator. | 0.0.5 | 9.6 | |
 | Retention per data set | How long flows, sessions, web activity, alerts, the NAT log and summaries are kept, up to two years, with a disk estimate. | 0.0.1 | 9.7 | Per data set since 0.0.3 |
 | Reports | Daily, weekly and monthly PDF and CSV reports, downloaded or mailed on a schedule. | 0.0.3 | 9.8 | |
 
@@ -185,7 +190,7 @@ in section 12 of the guide. "Not on hardware" means measured or tested in virtua
 | --- | --- | --- | --- | --- |
 | Web interface and API | Everything is managed from a browser or the documented REST API (OpenAPI); forms instead of JSON. | 0.0.1 | 4 | |
 | Commit, versions and rollback | Changes are validated and committed as a whole; every commit is a version you can compare and go back to; commit-confirmed undoes a change that cut you off. | 0.0.1 | 5 | |
-| Accounts, roles and two-factor login | One account per person; admin, operator and auditor roles; TOTP codes; lockout after failed logins. | 0.0.1 | 4.3 | |
+| Accounts, roles and two-factor login | One account per person; admin, operator and auditor roles, and a role for the IPDR portal only (0.0.5); TOTP codes; lockout after failed logins. | 0.0.1 | 4.3 | |
 | API keys | Keys for scripts with a role and an expiry, revocable and audited. | 0.0.1 | 4.3 | |
 | Own TLS certificate | Your certificate for the web interface. | 0.0.1 | 4.2 | |
 | Services on the data networks | The appliance answers on its data networks only for the services you configured. | 0.0.3 | 4.4 | |
@@ -214,3 +219,5 @@ in section 12 of the guide. "Not on hardware" means measured or tested in virtua
 | Alert rules and unusual traffic | Alerts on conditions built from a form, and on traffic far from what is usual at that time. | 0.0.3 | 10.15 | |
 | Router and switch flows | Collects NetFlow, IPFIX and sFlow from routers and switches. | 0.0.3 | 10.15 | Not yet tested with a real router |
 | Sign-in hardening | SAML key rotation and FIDO metadata checks for security keys. | 0.0.3 | 10.15 | |
+| IPDR for a fleet | Lookups over all appliances and routers of a tenant, with cases and the portal in Central. | 0.0.5 | 10.16 | |
+| IPDR from MikroTik, Juniper and other routers | NAT logs by syslog, IPFIX or NetFlow v9; logins from RADIUS accounting or the MikroTik API; generated router configuration. | 0.0.5 | 10.16 | Not yet tested with real routers |

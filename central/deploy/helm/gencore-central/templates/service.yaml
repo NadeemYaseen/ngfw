@@ -43,6 +43,29 @@ spec:
     - { name: sflow, port: {{ .Values.flowCollector.sflowPort }}, targetPort: sflow, protocol: UDP }
     {{- end }}
 {{- end }}
+{{- if .Values.ipdr.receiver.enabled }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "gc.name" . }}-ipdr
+  labels: {{- include "gc.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.ipdr.receiver.service.type }}
+  {{- if ne .Values.ipdr.receiver.service.type "ClusterIP" }}
+  externalTrafficPolicy: Local
+  {{- end }}
+  sessionAffinity: ClientIP
+  selector: {{- include "gc.selector" . | nindent 4 }}
+  ports:
+    {{- with .Values.ipdr.receiver.syslogPort }}
+    - { name: syslog, port: {{ . }}, targetPort: syslog, protocol: UDP }
+    - { name: syslog-tcp, port: {{ . }}, targetPort: syslog-tcp, protocol: TCP }
+    {{- end }}
+    {{- with .Values.ipdr.receiver.radiusPort }}
+    - { name: radius, port: {{ . }}, targetPort: radius, protocol: UDP }
+    {{- end }}
+{{- end }}
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget

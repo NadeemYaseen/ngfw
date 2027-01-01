@@ -61,6 +61,17 @@ flowCollector:
   sflowPort: 6343
   service:
     type: LoadBalancer
+# IPDR: subscriber lookups (ADR-0183). The receiver takes the NAT logs and logins of MikroTik,
+# Juniper and other routers registered under IPDR > Routers. Needs clickhouse.url. Its Service
+# keeps the router's source address and sends each router to one pod, like flowCollector's.
+ipdr:
+  retentionDays: 0       # days the NAT log, sessions and logins are kept; 0: as created
+  receiver:
+    enabled: false
+    syslogPort: 5514     # UDP and TCP; 0 turns it off
+    radiusPort: 1813     # RADIUS accounting, UDP; 0 turns it off
+    service:
+      type: LoadBalancer
 deviceService:
   type: LoadBalancer   # mTLS terminates in the pod: do not put an HTTP ingress in front
   port: 8443

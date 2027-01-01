@@ -180,7 +180,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fs := flag.NewFlagSet("create-token", flag.ContinueOnError)
 		fs.SetOutput(stderr)
 		name := fs.String("name", "bootstrap-admin", "token name")
-		role := fs.String("role", "admin", "auditor | operator | admin")
+		role := fs.String("role", "admin", "ipdr | auditor | operator | admin")
 		ttl := fs.Duration("ttl", 0, "lifetime (0 = no expiry)")
 		tenant := fs.String("tenant", "", "tenant id for a tenant token (default: a provider token, CEN-09)")
 		if err := fs.Parse(args[1:]); err != nil {
@@ -203,7 +203,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fs := flag.NewFlagSet("create-user", flag.ContinueOnError)
 		fs.SetOutput(stderr)
 		name := fs.String("name", "", "user name (lower case)")
-		role := fs.String("role", "admin", "global role: auditor | operator | admin")
+		role := fs.String("role", "admin", "global role: ipdr | auditor | operator | admin")
 		display := fs.String("display-name", "", "display name")
 		tenant := fs.String("tenant", "", "tenant id for a tenant user (default: a provider user, CEN-09)")
 		if err := fs.Parse(args[1:]); err != nil {

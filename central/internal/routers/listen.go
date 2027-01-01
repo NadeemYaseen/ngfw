@@ -27,8 +27,9 @@ const (
 func sendsSyslog(r *router) bool { return r.set.Syslog != "" }
 
 // listen opens the sockets and serves them; the returned function closes them.
-func (s *Service) listen(ctx context.Context) (func(), error) {
+func (s *Service) listen(ctx context.Context) (func(), *dropWatch, error) {
 	var open []io.Closer
+	var drops *dropWatch
 	stop := func() {
 		for _, c := range open {
 			_ = c.Close()
@@ -45,6 +46,13 @@ func (s *Service) listen(ctx context.Context) (func(), error) {
 		}
 		_ = c.SetReadBuffer(readBuffer)
 		open = append(open, c)
+		if addr == s.cfg.SyslogAddr {
+			if read, err := udpDrops(c); err != nil {
+				s.log.Warn("lost syslog messages cannot be noticed", "err", err)
+			} else {
+				drops = &dropWatch{read: read, at: s.cfg.Now()}
+			}
+		}
 		go func() {
 			b := make([]byte, 65535)
 			for {
@@ -62,12 +70,12 @@ func (s *Service) listen(ctx context.Context) (func(), error) {
 	if s.cfg.SyslogAddr != "" {
 		if err := udp(s.cfg.SyslogAddr, func(p []byte, from netip.AddrPort, _ *net.UDPConn) { s.Syslog(p, from.Addr()) }); err != nil {
 			stop()
-			return nil, fmt.Errorf("syslog: %w", err)
+			return nil, nil, fmt.Errorf("syslog: %w", err)
 		}
 		l, err := net.Listen("tcp", s.cfg.SyslogAddr)
 		if err != nil {
 			stop()
-			return nil, fmt.Errorf("syslog: %w", err)
+			return nil, nil, fmt.Errorf("syslog: %w", err)
 		}
 		open = append(open, l)
 		go s.accept(ctx, l)
@@ -80,11 +88,11 @@ func (s *Service) listen(ctx context.Context) (func(), error) {
 			}
 		}); err != nil {
 			stop()
-			return nil, fmt.Errorf("RADIUS accounting: %w", err)
+			return nil, nil, fmt.Errorf("RADIUS accounting: %w", err)
 		}
 		s.log.Info("receiving RADIUS accounting", "addr", s.cfg.RADIUSAddr)
 	}
-	return stop, nil
+	return stop, drops, nil
 }
 
 // Syslog takes one datagram; some routers put several lines in one.

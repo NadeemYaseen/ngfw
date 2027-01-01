@@ -54,6 +54,13 @@ services:
       # and publish the UDP ports below.
       GENCORE_CENTRAL_FLOW_LISTEN: ${CENTRAL_FLOW_LISTEN:-}
       GENCORE_CENTRAL_SFLOW_LISTEN: ${CENTRAL_SFLOW_LISTEN:-}
+      # IPDR from MikroTik, Juniper and other routers (ADR-0183 §10; needs ClickHouse): NAT logs by
+      # syslog over UDP and TCP, e.g. ":5514", and RADIUS accounting, e.g. ":1813". Publish the
+      # ports below; the router's address must arrive unchanged (see README, IPDR).
+      GENCORE_CENTRAL_SYSLOG_LISTEN: ${CENTRAL_SYSLOG_LISTEN:-}
+      GENCORE_CENTRAL_RADIUS_LISTEN: ${CENTRAL_RADIUS_LISTEN:-}
+      # Days the NAT log, sessions and logins are kept in Central's ClickHouse (empty: as created).
+      GENCORE_CENTRAL_IPDR_DAYS: ${CENTRAL_IPDR_DAYS:-}
       GENCORE_CENTRAL_RELEASE_DIR: /var/lib/gencore-central/release # TUF release service (ADR-0022)
       # Artefacts in an S3-compatible bucket instead of the release volume (ADR-0163); the
       # volume then only holds uploads while they are checked. Credentials: AWS_ACCESS_KEY_ID
@@ -64,7 +71,7 @@ services:
       GENCORE_CENTRAL_RELEASE_S3_REGION: ${CENTRAL_RELEASE_S3_REGION:-}
     secrets: [db-url, secrets-key]
     volumes: [ca:/var/lib/gencore-central/ca, release:/var/lib/gencore-central/release]
-    ports: ["127.0.0.1:8080:8080", "8443:8443"]   # flows: add "2055:2055/udp", "6343:6343/udp"
+    ports: ["127.0.0.1:8080:8080", "8443:8443"]   # flows: add "2055:2055/udp", "6343:6343/udp"; IPDR: "5514:5514/udp", "5514:5514/tcp", "1813:1813/udp"
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

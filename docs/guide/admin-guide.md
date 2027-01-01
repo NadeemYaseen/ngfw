@@ -1,7 +1,7 @@
 # Gencore NGFW: installation, configuration and operation guide
 
 For the network administrator who installs and runs the appliance. Version of this guide:
-2026-12-31, for release 0.0.4, matching the installation bundle `gencore-ngfw-<version>.tar.gz`
+2027-01-01, for release 0.0.5, matching the installation bundle `gencore-ngfw-<version>.tar.gz`
 it ships in. What each release added is in the release notes; every feature with the release
 that brought it and its section here is in `features.md`, next to this guide.
 
@@ -598,7 +598,8 @@ own certificate authority:
 - **System › My account**: change your password and turn on two-factor login (TOTP: Google
   Authenticator, Microsoft Authenticator, and so on). Do this for every administrator.
 - **System › Users**: create one account per person. Roles: *admin* (everything), *operator*
-  (configuration and connections) and *auditor* (read only, including the audit log).
+  (configuration and connections), *auditor* (read only, including the audit log) and *ipdr*
+  (only the IPDR portal, 9.6).
 - Five failed logins lock an account for 15 minutes. Sessions end after 30 minutes without
   activity.
 
@@ -2594,48 +2595,76 @@ Typical questions it answers:
 
 ![Sessions with the public address and the rule](img/14b-sessions-public.png)
 
-### 9.6 NAT log: who used a public address
+### 9.6 IPDR: who used a public address
 
 All LAN clients reach the Internet behind the firewall's public address. When someone outside
-reports an incident, they can only name that public address, a port and a time. For example: an
-abuse report, a CERT notice, or a request from the authorities. The **NAT log** answers which
-inside client it was.
+reports an incident, they can only name that public address, a port and a time: an abuse report,
+a CERT notice, a request from the authorities. **IPDR** (Internet Protocol Detail Records)
+answers which subscriber or device it was, and keeps the request, the searches and the signed
+answer together.
 
-The firewall records every address translation: when it was created and removed, the inside
-address and port, and the public address and port. This is the standard NAT logging of
-enterprise firewalls and carrier NAT (RFC 8158).
+The firewall records every address translation (when it was created and removed, the inside
+address and port, the public address and port, the user), every login (PPPoE, RADIUS, VPN,
+captive portal) and every DHCP lease.
 
-**Clients › NAT log**:
+#### Who can use it
 
-1. Enter the **public address** and **public port** from the request.
-2. Enter the **time** from the request, in your browser's time zone. Convert it from the
-   request's time zone if needed; reports often give UTC.
-3. The list shows the translations active within two minutes of that time. Each row has:
-   - the inside client address and port, with its name and MAC when the firewall's DHCP server
-     gave it its address;
-   - the destination and the server name, when known;
-   - the time of the connection's last packet.
-4. **Download CSV** saves the result, with UTC times, for a written answer.
+- **Administrators** find it in the main menu: **IPDR**.
+- **People who only answer such requests** get the role *ipdr* (**System › Users**). They sign in
+  at `https://<appliance>/ipdr/login` and see only the IPDR pages, nothing else of the appliance.
+  They see the cases they opened or were assigned.
+- *Operators* and *auditors* cannot look up subscribers.
 
-Without a time, the last 24 hours are searched. **Inside address** lists the public ports one
-client used.
+#### Answering a request
 
-![NAT log for one public address](img/26-nat-log.png)
+1. **Cases › New case**: a title, who asks, their reference, the legal basis and the due date. A
+   case is optional; without one, write a **reason**. Every search needs one of the two and is
+   recorded: who, when, what was asked, what was answered.
+2. **Search › One question**: enter the public address, the public port and the time, in the time
+   zone shown. If the request names the server that was contacted, enter it too: it confirms the
+   answer.
+3. Or **Search › Paste a request**: paste the whole message. The questions in it are read out;
+   compare them with the request, then search for all of them at once.
+4. Read the answer:
 
-![NAT log at a given time](img/27-nat-log-at.png)
+| Result | Meaning |
+| --- | --- |
+| One subscriber | One login fits |
+| Several fit | More than one fits, usually because the port or an exact time is missing. All are listed; do not pick one |
+| Address only | The inside address is known, but no login or lease names its user |
+| No record | Nothing was recorded; the notes say why this may be, for example that the time is before the oldest record |
+
+   Each answer says how sure it is (*covers the time*, *near the time*, *likely*) and carries
+   notes, for example that records may be missing at that time.
+5. **Report (PDF)** or **Signed evidence** (a file that proves the report was made here and not
+   changed). **Verify a report** checks such a file later; the public key on that page lets others
+   check it themselves.
+6. **Close the case** with its outcome. Nothing of a case is deleted.
+
+#### The other pages
+
+- **Subscribers**: find a subscriber by name, address or MAC address, or list who is online; see
+  their logins, public addresses and connections.
+- **Search log**: who looked up what, when and why.
+- **Capacity**: how many ports of each public address are in use, and a calculator for the disk a
+  NAT log needs.
+- **Settings** (administrators): organisation, logo, colour and closing text of the portal and
+  reports, time zone, reminders before a case is due, the customer list (CSV import, so that
+  answers show names), and the **archive**.
 
 Notes:
 
-- *Removed* is when the firewall freed the translation. It frees closed connections lazily, so
-  this can be minutes after the last packet. The public port is not given to another client
-  before then, so the answer stays unambiguous. *not removed yet* means the translation still
-  exists.
-- Every NAT log search is recorded in the **audit log** with the person and the time. The NAT log
-  is personal data: give the *operator* or *auditor* role only to people who handle such
-  requests.
-- To send the NAT log to your SIEM or log archive as well, tick *Also forward the NAT log* on
-  that destination in **System › Remote logging** (10.4). It sends one message per translation
-  created or removed, which is a high volume.
+- **Back up the archive** (IPDR › Settings): the configuration backup does not contain the cases,
+  searches and customers.
+- The report's wording is not legal advice: have the closing text checked by your lawyer, and
+  answer only requests you are obliged or allowed to answer.
+- **Overview › Interruptions** lists periods in which records may be missing.
+- In a **high-availability pair** each node holds the records of the time it was active: search
+  on both, or use Gencore Central.
+- An appliance that sends its telemetry to Gencore Central keeps no records itself: use the
+  portal of Central (10.16).
+- The **NAT log** (Clients › NAT log, administrators only) still lists raw translations. To send
+  it to your SIEM as well, tick *Also forward the NAT log* in **System › Remote logging** (10.4).
 
 ### 9.7 Retention
 
@@ -2648,6 +2677,7 @@ Notes:
 | Web activity | 30 days | DNS queries, TLS handshakes, HTTP requests, unencrypted e-mail (sender, recipients, subject) |
 | Alerts | 180 days | IDS/IPS and layer-2 alerts |
 | NAT log | 180 days | address translations |
+| Logins | 365 days | logins, DHCP leases, port blocks and fixed port mappings |
 | Per-minute statistics | 365 days | traffic by client, application and user, per minute |
 | Hourly client traffic | 730 days | upload and download per client and application |
 | Usage summaries | 730 days | usage and sites per hour; reports and yearly views read these |
@@ -2662,7 +2692,9 @@ Leave a field empty to keep the installed value. The installer's `FLOW_RETENTION
 `SESSION_RETENTION_DAYS` and `NAT_RETENTION_DAYS` set the installed values for flows, sessions
 and the NAT log.
 
-Set the NAT log to what local law requires of you; ask your legal advisor.
+Set the NAT log to what local law requires of you; ask your legal advisor. The IPDR minimum
+(*IPDR retention*) keeps the NAT log, sessions and logins at least that long: a shorter value for
+one of them is then refused.
 
 A change takes effect when it is committed: records older than a shortened retention are
 deleted at once, a day at a time. Captured packets have their own setting (section 8.4).
@@ -3212,6 +3244,44 @@ get `403 auth.reauth_required`, with the methods in `reauth_methods`. They confi
   model against the FIDO Alliance's metadata, optionally only listed models; keys of a model
   later reported compromised stop working.
 
+### 10.16 Gencore Central: IPDR for a fleet and for other vendors' routers
+
+Central has the same IPDR pages as the appliance (9.6), over all appliances and routers of the
+tenant. Administrators find them under **IPDR**; users with the role *ipdr* sign in at
+`https://<central>/ipdr/login`. The cases are kept in Central's database.
+
+**IPDR › Routers** adds routers of other makers, whose records are then searched like an
+appliance's:
+
+1. **Add a router**: its name, the addresses it sends from, and what it provides.
+2. **Configuration** shows what to enter on the router and on FreeRADIUS. Replace the marked
+   passwords.
+3. The list shows when the last translation and login arrived, and messages that could not be
+   read. Senders that are not set up are listed at the bottom.
+
+What each router can provide:
+
+| Router | NAT log | Logins |
+| --- | --- | --- |
+| MikroTik | Firewall log over syslog (only the start of a connection), or IPFIX with NAT events | Read from the router every minute (PPP users, DHCP leases), or RADIUS accounting |
+| Juniper | Syslog: sessions, port blocks, deterministic NAT | RADIUS accounting |
+| Others | IPFIX or NetFlow v9 with NAT events (RFC 8158) | RADIUS accounting |
+
+When one device logs the users in and another translates them, set **Translated by** on the
+access server.
+
+Notes:
+
+- The receivers are off until their ports are set on Central (`central/README.md`). Syslog
+  messages can be forged and, over UDP, lost: use TCP where the router can, and let only your
+  routers reach the ports.
+- Use the encrypted API (api-ssl) for MikroTik. Central remembers the router's certificate at
+  the first contact and refuses another one until you accept it. RouterOS 6.43 or later.
+- Logging every connection costs a MikroTik processor time: watch its load. IPFIX costs less.
+- Records of a deleted router stay searchable.
+- Tested with recorded message formats and simulated routers, **not yet with real ones**: check
+  a few answers against a connection you made yourself before you rely on them.
+
 ## 11. Troubleshooting
 
 | Symptom | Check |
@@ -3255,6 +3325,9 @@ Known limits of this release, with work planned:
 - **NAT log**: connections in the first 20 seconds after the data plane starts may lack their
   translation, until the data plane has sent its record formats. The destination of a translation
   is filled in from the session history, so it appears about two minutes after the connection.
+- **IPDR** (9.6): each node of a high-availability pair holds only its own records. Cases are not
+  in the configuration backup but in the archive. Other vendors' routers (10.16) were tested with
+  simulated routers only.
 - **IPv6 inspection**: application identification, application and web-category blocking,
   bandwidth limits, attack inspection (IDS/IPS), alert blocks, capture, queues and live
   client rates cover IPv6. Multi-WAN covers IPv6 when the LANs' IPv6 prefix is set (6.2).

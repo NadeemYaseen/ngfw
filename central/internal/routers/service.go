@@ -424,7 +424,7 @@ func (s *Service) Run(ctx context.Context) error {
 	if err := s.Reload(ctx); err != nil {
 		s.log.Warn("routers not loaded", "err", err)
 	}
-	stop, err := s.listen(ctx)
+	stop, drops, err := s.listen(ctx)
 	if err != nil {
 		return err
 	}
@@ -461,6 +461,9 @@ func (s *Service) Run(ctx context.Context) error {
 					what = "records"
 				}
 				s.gap(l.Exporter, ipdr.GapLost, l.Start, l.End, l.Lost, fmt.Sprintf("%d IPFIX or NetFlow %s of the router did not arrive", l.Lost, what))
+			}
+			if drops != nil {
+				s.noteDrops(drops)
 			}
 			s.report(ctx)
 		}

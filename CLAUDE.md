@@ -73,7 +73,7 @@ Source code layout (single Go module `github.com/gencore/ngfw` at repo root; `ma
 
 ```text
 go.mod, Makefile, CODEOWNERS, CONTRIBUTING.md, .github/workflows/  ← CI (lint/test/build/schema/SBOM; VPP build and fuzzing on GitHub-hosted runners)
-pkg/        shared Go packages: policy (FW-01 model+schema), appconfig (AGT-02 appliance document+validation+schema), hwprofile (DP-02 core/queue layout, startup.conf render)
+pkg/        shared Go packages: policy (FW-01 model+schema), appconfig (AGT-02 appliance document+validation+schema), hwprofile (DP-02 core/queue layout, startup.conf render), ipdr (ADR-0183 lookups, cases, evidence; used by agent and Central), natsyslog (MikroTik/Juniper NAT logs), rosapi (RouterOS API)
 agent/      gencore-agent (Go): cmd/gencore-agent (validate/openapi/set-password subcommands), internal/{agentcfg,health,vppconn,configstore,api,auth,audit,secrets,events,version}
 api/        openapi/agent.v1.json — generated OpenAPI 3.1 contract of the agent API (make schema; CI-checked)
 central/    Gencore Central (Go services) + migrations/{postgres,clickhouse} (ClickHouse schema v1 validated by tools/ch-validate.sh)

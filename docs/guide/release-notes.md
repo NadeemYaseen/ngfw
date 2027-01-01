@@ -1,5 +1,40 @@
 # Gencore NGFW release notes
 
+## 0.0.5 (in preparation, not yet released)
+
+IPDR: find out which subscriber used a public address at a time, and answer such requests with
+cases and signed reports, in the appliance and in Gencore Central.
+
+### Changed behaviour
+
+- **Operators and auditors can no longer see the NAT log.** It is personal data, and looking up
+  subscribers is now the work of administrators and of the new role *ipdr*. Give that role to the
+  people who answer such requests. API keys with the role operator or auditor are affected too.
+
+### What is new
+
+- **New: IPDR** (guide 9.6): lookups by public address, port and time, by inside or IPv6 address,
+  subscriber, device or server. Requests can be pasted as they arrived. Answers list everyone who
+  fits, say how sure they are, and say when records may be missing.
+- **New: cases and signed reports**: each search belongs to a case or has a written reason.
+- **New: an IPDR portal** with its own sign-in (`/ipdr/login`) for people who should see nothing
+  else of the appliance.
+- **New: login history**: logins and DHCP leases are kept for a year (can be changed).
+- **New in Gencore Central** (guide 10.16): the same over all appliances of a tenant, and over
+  MikroTik, Juniper and other routers.
+
+### Known limits
+
+- The history begins with this update: for earlier times, answers often give the inside address
+  without the subscriber.
+- Cases are not in the configuration backup: download the archive (IPDR › Settings).
+- Each node of a high-availability pair holds only its own records.
+
+### Not yet verified
+
+- On a lab appliance installed from a bundle, and on your site.
+- With real MikroTik and Juniper routers; tested with simulated ones.
+
 ## 0.0.4 (December 2026)
 
 TLS inspection: the appliance can decrypt the HTTPS of the clients you choose, so the full

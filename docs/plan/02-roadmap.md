@@ -191,7 +191,7 @@ PERF-06 wait for hardware, SEC-06 for a third party.
 
 ## Phase 5+ — Differentiators (post-GA)
 
-TLS inspection (forward proxy, DPI-10; done early, release 0.0.4), IPDR portal for ISPs, with other vendors' routers (IPDR-01 to IPDR-12, ADR-0183; planned for release 0.0.5), AV/file control (ClamAV as separate process), URL categorization engine beyond DPI-09, SD-WAN steering, identity agents, ML encrypted-traffic analytics, DPU/SmartNIC offload, Terraform provider, MSSP multi-tenancy (CEN-09; done early, release 0.0.3), certifications (ICSA Labs firewall, Common Criteria NDcPP readiness).
+TLS inspection (forward proxy, DPI-10; done early, release 0.0.4), IPDR portal for ISPs, with other vendors' routers (IPDR-01 to IPDR-12, ADR-0183; built, for release 0.0.5), AV/file control (ClamAV as separate process), URL categorization engine beyond DPI-09, SD-WAN steering, identity agents, ML encrypted-traffic analytics, DPU/SmartNIC offload, Terraform provider, MSSP multi-tenancy (CEN-09; done early, release 0.0.3), certifications (ICSA Labs firewall, Common Criteria NDcPP readiness).
 
 ## Milestone summary
 

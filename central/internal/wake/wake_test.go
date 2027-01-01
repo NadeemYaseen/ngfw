@@ -70,21 +70,14 @@ func TestListenTriggers(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Listen wakes everyone once it listens. Subscribed before it starts, the probe cannot miss that.
+	ready, cancel, _ := h.Subscribe("probe")
+	defer cancel()
 	go Listen(ctx, pool, h, nil)
-	// Listen wakes everyone once it listens; a wait that sees that wake knows it is ready.
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		ch, cancel, _ := h.Subscribe("probe")
-		select {
-		case <-ch:
-		case <-time.After(200 * time.Millisecond):
-			cancel()
-			if time.Now().After(deadline) {
-				t.Fatal("listener did not start")
-			}
-			continue
-		}
-		break
+	select {
+	case <-ready:
+	case <-time.After(30 * time.Second):
+		t.Fatal("listener did not start")
 	}
 
 	expect := func(what string, wantDev, wantOther bool, sql string, args ...any) {

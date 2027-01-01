@@ -172,10 +172,10 @@ Design: [ADR-0183](../adr/0183-ipdr-service.md). Origin: the comparison with an 
 | IPDR-06 | Role `ipdr`, permissions, appliance API, due date reminders | 2 | M | IPDR-05 | done |
 | IPDR-07 | IPDR portal: its own sign-in page and frame without the rest of the product, and the same pages in the main console for administrators | 2 | L | IPDR-06 | done |
 | IPDR-08 | Central: ingest of the IPDR tables, cases per tenant in PostgreSQL, role, lookups over all appliances of a tenant, portal | 3 | L | IPDR-07, CEN-09 | done |
-| IPDR-09 | NAT events of other vendors' routers: IPFIX and NetFlow v9 (RFC 8158), MikroTik and Juniper syslog over UDP and TCP, Juniper port blocks and deterministic NAT | 3 | L | IPDR-08 | todo |
-| IPDR-10 | Logins of other vendors' routers: RADIUS accounting receiver, MikroTik API polling | 3 | M | IPDR-09 | todo |
-| IPDR-11 | Router onboarding: generated RouterOS, Junos and FreeRADIUS configuration, last message seen, storage calculator | 3 | M | IPDR-09 | todo |
-| IPDR-12 | Load test of the receivers and lookups; guide, feature list, release notes | 3 | M | IPDR-11 | todo |
+| IPDR-09 | NAT events of other vendors' routers: IPFIX and NetFlow v9 (RFC 8158), MikroTik and Juniper syslog over UDP and TCP, Juniper port blocks and deterministic NAT | 3 | L | IPDR-08 | done |
+| IPDR-10 | Logins of other vendors' routers: RADIUS accounting receiver, MikroTik API polling | 3 | M | IPDR-09 | done |
+| IPDR-11 | Router onboarding: generated RouterOS, Junos and FreeRADIUS configuration, last message seen, storage calculator | 3 | M | IPDR-09 | done |
+| IPDR-12 | Load test of the receivers and lookups; guide, feature list, release notes | 3 | M | IPDR-11 | done |
 
 ## CAP — Forensics and capture
 
