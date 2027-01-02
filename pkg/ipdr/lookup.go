@@ -231,6 +231,13 @@ func (e *Engine) public(ctx context.Context, sc Scope, r Request, a *Answer) err
 		rows = rows[:maxCandidates]
 		a.note("More than %d records fit; only the newest %d are shown. Give the port and protocol, or a shorter period.", maxCandidates, maxCandidates)
 	}
+	rows, ended, err := e.endOpen(ctx, sc, rows, p)
+	if err != nil {
+		return err
+	}
+	if ended > 0 {
+		a.note("Left out: %d earlier translation(s) without a recorded end. The data plane that held them stopped before the time asked about.", ended)
+	}
 	a.Candidates = natCandidates(rows, sc, p)
 	if err := e.blocks(ctx, sc, pub, r.Port, p, a); err != nil {
 		return err
@@ -247,6 +254,64 @@ func (e *Engine) public(ctx context.Context, sc Scope, r Request, a *Answer) err
 	checkDestination(a, dst, r.DstPort)
 	finish(a)
 	return e.coverage(ctx, sc, p, []string{"nat_events", "logins"}, a)
+}
+
+// endOpen ends the translations whose end was not recorded and that cannot have lasted: a data
+// plane that starts anew holds none of the earlier ones, and an installation that is gone holds
+// none after its last record. Those that had ended before the period are left out and counted.
+func (e *Engine) endOpen(ctx context.Context, sc Scope, rows []natRow, p period) ([]natRow, int, error) {
+	open := func(r natRow) bool { return r.End == 0 && !strings.HasPrefix(r.Exporter, StartOnly) }
+	var devices, former []string
+	for _, r := range rows {
+		if !open(r) || slices.Contains(devices, r.DeviceID) {
+			continue
+		}
+		devices = append(devices, r.DeviceID)
+		if sc.Former[r.DeviceID] {
+			former = append(former, r.DeviceID)
+		}
+	}
+	if len(devices) == 0 {
+		return rows, 0, nil
+	}
+	type stop struct {
+		DeviceID string `json:"device_id"`
+		At       int64  `json:"at"`
+	}
+	var stops []stop // oldest first
+	if err := e.Q.Query(ctx, `SELECT device_id, toUnixTimestamp64Milli(end_ts) AS at FROM ipdr_gaps
+WHERE device_id IN {devices:Array(String)} AND kind = '`+Restarted+`' ORDER BY end_ts`, map[string]string{"devices": ArrayParam(devices)}, &stops); err != nil {
+		return nil, 0, err
+	}
+	if len(former) > 0 {
+		var last []stop
+		if err := e.Q.Query(ctx, `SELECT device_id, max(t) AS at FROM
+(
+  SELECT toString(device_id) AS device_id, toUnixTimestamp64Milli(max(ts)) AS t FROM nat_events WHERE device_id IN {devices:Array(String)} GROUP BY device_id
+  UNION ALL
+  SELECT toString(device_id) AS device_id, toInt64(toUnixTimestamp(max(ts))) * 1000 + 999 AS t FROM device_health WHERE device_id IN {devices:Array(String)} GROUP BY device_id
+) GROUP BY device_id`, map[string]string{"devices": ArrayParam(former)}, &last); err != nil {
+			return nil, 0, err
+		}
+		stops = append(stops, last...)
+	}
+	out, left := make([]natRow, 0, len(rows)), 0
+	for _, r := range rows {
+		if open(r) {
+			for _, s := range stops {
+				if s.DeviceID == r.DeviceID && s.At >= r.Start {
+					r.End = s.At
+					break
+				}
+			}
+			if r.End != 0 && r.End < ms(p.lo) {
+				left++
+				continue
+			}
+		}
+		out = append(out, r)
+	}
+	return out, left, nil
 }
 
 // natCandidates turns translations into candidates: those that lasted into the moment asked
@@ -791,7 +856,7 @@ type Gap struct {
 func (e *Engine) Gaps(ctx context.Context, sc Scope, lo, hi time.Time, limit int) ([]Gap, error) {
 	out := []Gap{}
 	err := e.Q.Query(ctx, `SELECT device_id, toString(kind) AS kind, toUnixTimestamp64Milli(start_ts) AS start, toUnixTimestamp64Milli(end_ts) AS end, lost, detail
-FROM ipdr_gaps WHERE device_id IN {devices:Array(String)} AND start_ts <= fromUnixTimestamp64Milli({hi:Int64}) AND end_ts >= fromUnixTimestamp64Milli({lo:Int64})
+FROM ipdr_gaps WHERE device_id IN {devices:Array(String)} AND kind != '`+Restarted+`' AND start_ts <= fromUnixTimestamp64Milli({hi:Int64}) AND end_ts >= fromUnixTimestamp64Milli({lo:Int64})
 ORDER BY start_ts DESC LIMIT {limit:UInt32}`, map[string]string{"devices": sc.array(), "lo": itoa(ms(lo)), "hi": itoa(ms(hi)), "limit": itoa(limit)}, &out)
 	for i := range out {
 		out[i].Device = sc.name(out[i].DeviceID)

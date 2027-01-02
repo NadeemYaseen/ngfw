@@ -48,8 +48,10 @@ type Options struct {
 	// Activity tells when flows and NAT events last came, and how many NAT events there were.
 	Activity func() (flow, nat time.Time, nats uint64)
 	Lost     *ipfixseq.Detector
-	Log      *slog.Logger
-	Now      func() time.Time
+	// Booted is when the running data plane started; an error means it cannot be asked.
+	Booted func() (time.Time, error)
+	Log    *slog.Logger
+	Now    func() time.Time
 	// Every is the pass's interval (default 30 s).
 	Every time.Duration
 }
@@ -59,6 +61,9 @@ type state struct {
 	// Alive is when the feed last ran; a hole since then is a gap.
 	Alive    time.Time       `json:"alive"`
 	Mappings map[string]kept `json:"mappings"`
+	// Booted is the start of the data plane last seen, and Seen when that was.
+	Booted time.Time `json:"booted"`
+	Seen   time.Time `json:"seen"`
 	// Backfilled is set once the mappings before the feed's first run are recorded.
 	Backfilled bool                 `json:"backfilled"`
 	rows       map[string]time.Time // last refresh of a mapping's row
@@ -259,6 +264,11 @@ func (f *Feed) pass(ctx context.Context) {
 			f.syncMappings(ms, now)
 		}
 	}
+	if f.o.Booted != nil {
+		if at, err := f.o.Booted(); err == nil {
+			f.restarted(at, now)
+		}
+	}
 	if f.o.Lost != nil {
 		for _, l := range f.o.Lost.Take(now) {
 			what := "messages"
@@ -272,6 +282,30 @@ func (f *Feed) pass(ctx context.Context) {
 	}
 	f.watch(now)
 	f.saveState()
+}
+
+// restarted records that the data plane started anew: its translations of before ended unlogged.
+func (f *Feed) restarted(at, now time.Time) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if at.Equal(f.st.Booted) {
+		f.st.Seen = now
+		return
+	}
+	seen := f.st.Seen
+	f.st.Booted, f.st.Seen = at, now
+	end := at
+	if at.After(now) || at.Before(seen) {
+		// The clock was wrong when it started. Translations may have begun since, so only those
+		// of before the previous one was last seen are known to have ended.
+		if end = seen; seen.IsZero() {
+			return
+		}
+	}
+	if seen.IsZero() {
+		seen = end
+	}
+	f.emitLocked("ipdr_gaps", ipdr.GapRow{DeviceID: f.o.Device, Kind: ipdr.Restarted, StartTS: ipdr.Stamp(seen), EndTS: ipdr.Stamp(end), Detail: "the data plane started anew"})
 }
 
 // watch notices NAT events that stop while traffic goes on.

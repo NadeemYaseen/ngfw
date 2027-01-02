@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/gencore/ngfw/agent/internal/telemetry"
+	"github.com/gencore/ngfw/pkg/ipdr"
 	"github.com/gencore/ngfw/pkg/ipfixseq"
 	"github.com/gencore/ngfw/pkg/logins"
 	"github.com/gencore/ngfw/pkg/policy"
@@ -156,5 +157,55 @@ func TestSilence(t *testing.T) {
 	n = 3 // an appliance that does next to no NAT
 	if step(2*time.Hour, false) != nil {
 		t.Error("alarm without NAT")
+	}
+}
+
+func TestDataPlaneRestarts(t *testing.T) {
+	dir, t0 := t.TempDir(), time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	f := New(Options{Device: "d", Dir: dir})
+	step := func(boot, now time.Duration) string {
+		t.Helper()
+		f.waiting = nil
+		f.restarted(t0.Add(boot), t0.Add(now))
+		f.saveState()
+		f = New(f.o) // the agent's own restart must not look like one of the data plane
+		f.waiting = nil
+		f.restarted(t0.Add(boot), t0.Add(now))
+		if len(f.waiting) != 0 {
+			t.Fatalf("recorded twice: %+v", f.waiting)
+		}
+		return f.st.Seen.Format(time.TimeOnly)
+	}
+	row := func(boot, now time.Duration) (string, string) {
+		f.waiting = nil
+		f.restarted(t0.Add(boot), t0.Add(now))
+		if len(f.waiting) != 1 {
+			return "", ""
+		}
+		r := f.waiting[0].row.(ipdr.GapRow)
+		if f.waiting[0].table != "ipdr_gaps" || r.Kind != ipdr.Restarted {
+			t.Errorf("%+v", r)
+		}
+		return r.StartTS[11:19], r.EndTS[11:19]
+	}
+	if s, e := row(time.Minute, 2*time.Minute); s != "00:01:00" || e != "00:01:00" {
+		t.Errorf("first seen: %s %s", s, e)
+	}
+	if got := step(time.Minute, 10*time.Minute); got != "00:10:00" {
+		t.Errorf("unchanged: %s", got)
+	}
+	if s, e := row(12*time.Minute, 13*time.Minute); s != "00:10:00" || e != "00:12:00" {
+		t.Errorf("restart: %s %s", s, e)
+	}
+	// A clock that was ahead or behind when it started.
+	if s, e := row(5*time.Hour, 20*time.Minute); s != "00:13:00" || e != "00:13:00" {
+		t.Errorf("clock ahead: %s %s", s, e)
+	}
+	if s, e := row(-time.Hour, 30*time.Minute); s != "00:20:00" || e != "00:20:00" {
+		t.Errorf("clock behind: %s %s", s, e)
+	}
+	f = New(Options{Device: "d", Dir: t.TempDir()})
+	if s, _ := row(time.Hour, time.Minute); s != "" {
+		t.Errorf("first seen with the clock ahead: %s", s)
 	}
 }

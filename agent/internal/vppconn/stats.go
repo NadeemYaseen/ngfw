@@ -2,6 +2,7 @@ package vppconn
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"sort"
@@ -323,6 +324,26 @@ func (s *Stats) ErrorValues(ctx context.Context, names ...string) (map[string]ui
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.errorsLocked(patterns...)
+}
+
+// BootTime is when the running VPP started, by the clock of that moment. It connects anew: the
+// segment of a VPP that has stopped stays readable through an open connection.
+func (s *Stats) BootTime() (time.Time, error) {
+	c := statsclient.NewStatsClient(s.socket)
+	if err := c.Connect(); err != nil {
+		return time.Time{}, fmt.Errorf("vpp stats %s: %w", s.socket, err)
+	}
+	defer func() { _ = c.Disconnect() }()
+	es, err := c.DumpStats("^/sys/boottime$")
+	if err != nil {
+		return time.Time{}, fmt.Errorf("vpp stats: boot time: %w", err)
+	}
+	for _, e := range es {
+		if v, ok := e.Data.(adapter.ScalarStat); ok && v > 0 {
+			return time.Unix(int64(v), 0), nil
+		}
+	}
+	return time.Time{}, errors.New("vpp stats: no boot time")
 }
 
 // Close releases the stats connection if open.

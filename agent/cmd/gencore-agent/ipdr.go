@@ -44,7 +44,7 @@ type ipdrLink struct {
 	log     *slog.Logger
 }
 
-func newIPDRLink(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, dp *dataplaneLink, table *radius.Table, pppoe *pppoeServerLink) (*ipdrLink, error) {
+func newIPDRLink(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store, dp *dataplaneLink, table *radius.Table, pppoe *pppoeServerLink, booted func() (time.Time, error)) (*ipdrLink, error) {
 	if cfg.Telemetry.Disabled {
 		return nil, nil
 	}
@@ -52,7 +52,7 @@ func newIPDRLink(cfg agentcfg.Config, log *slog.Logger, store *configstore.Store
 	l := &ipdrLink{lost: ipfixseq.New(), device: deviceIDOrEmpty(cfg.DataDir), log: log}
 	running := func() *appconfig.Config { c, _ := store.Running(); return c }
 	leases := dhcpLeases(log, store)
-	o := ipdrfeed.Options{Device: l.device, Dir: cfg.DataDir, Log: log, Lost: l.lost,
+	o := ipdrfeed.Options{Device: l.device, Dir: cfg.DataDir, Log: log, Lost: l.lost, Booted: booted,
 		Leases: func(ctx context.Context) ([]logins.Login, error) {
 			ls, err := leases(ctx)
 			out := make([]logins.Login, 0, len(ls))

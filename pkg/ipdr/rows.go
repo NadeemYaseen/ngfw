@@ -69,6 +69,10 @@ type GapRow struct {
 const (
 	GapLost          = "lost_messages"
 	GapNotCollecting = "not_collecting"
+	// Restarted is no gap: the data plane started anew, which ends every translation without a
+	// record of it. Translations begun before end_ts had ended by then; start_ts is when the
+	// previous data plane was last seen.
+	Restarted = "restarted"
 )
 
 // Open is the stop time of what still lasts.

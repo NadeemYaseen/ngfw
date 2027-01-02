@@ -142,11 +142,11 @@ echo '{"title":"Lab request","agency":"Lab police","reference":"LAB-1","legal_ba
 as "$officer" POST /api/v1/ipdr/cases "$work/case.json" >"$work/c.json"
 case_id=$(field "$work/c.json" 'd["case"]["id"]')
 if [ -n "$case_id" ]; then ok "case $(field "$work/c.json" 'd["case"]["number"]') opened"; else bad "case: $(head -c 300 "$work/c.json")"; exit 1; fi
-ask() { # ask PORT [case]: a search into r.json
+ask() { # ask PORT [case] [time]: a search into r.json
   python3 -I -c 'import json,sys
 b={"requests":[{"kind":"public","address":sys.argv[1],"port":int(sys.argv[2]),"at":int(sys.argv[3]),"proto":"tcp"}]}
 if sys.argv[4]: b["case_id"]=sys.argv[4]
-print(json.dumps(b))' "$pub" "$1" "$at" "${2:-}" >"$work/q.json"
+print(json.dumps(b))' "$pub" "$1" "${3:-$at}" "${2:-}" >"$work/q.json"
   as "$officer" POST /api/v1/ipdr/searches "$work/q.json" >"$work/r.json"
 }
 ask "$pport"
@@ -177,7 +177,24 @@ as "$officer" GET "/api/v1/ipdr/searches/$sid/files/pdf" >"$work/s.pdf"
 as "$officer" GET "/api/v1/ipdr/cases/$case_id/report" >"$work/c.pdf"
 if [ "$(head -c 5 "$work/s.pdf")$(head -c 5 "$work/c.pdf")" = "%PDF-%PDF-" ]; then ok "the PDF reports are made ($(stat -c %s "$work/s.pdf") and $(stat -c %s "$work/c.pdf") bytes)"; else bad "PDF reports"; fi
 
+echo "== a restart of the data plane ends its translations"
+# Nothing logs their end, so a later question must not name the subscriber of before.
+rsh appliance "sudo systemctl restart vpp"
+restarted=$(date +%s)
+got=""
+for _ in $(seq 1 36); do
+  sleep 5
+  ask "$pport" "$case_id" $(((restarted + 5) * 1000))
+  got=$(field "$work/r.json" '"%s %d" % (d["answers"][0]["status"], len(d["answers"][0]["candidates"]))')
+  [ "$got" = "none 0" ] && break
+done
+if [ "$got" = "none 0" ]; then ok "after the restart the port names nobody"; else bad "after a restart of the data plane the answer is '$got': $(head -c 900 "$work/r.json")"; fi
+ask "$pport" "$case_id"
+got=$(field "$work/r.json" '"%s %s" % (d["answers"][0]["status"], d["answers"][0]["candidates"][0]["user"])')
+if [ "$got" = "match lab-subscriber" ]; then ok "the time before it still has its answer"; else bad "the earlier time's answer is '$got'"; fi
+
 echo "== the records last"
+for _ in $(seq 1 30); do rsh appliance "curl -s http://127.0.0.1:9090/readyz | grep -q '\"status\":\"ready\"'" && break; sleep 3; done
 rsh client "python3 -I /tmp/ipdr-client.py $IP_LAN_appliance $IP_WAN_server $IP_LAN_client $secret stop" || bad "Accounting-Stop"
 rsh appliance "sudo systemctl restart gencore-agent"
 for _ in $(seq 1 30); do rsh appliance "curl -s http://127.0.0.1:9090/readyz | grep -q '\"status\":\"ready\"'" && break; sleep 3; done

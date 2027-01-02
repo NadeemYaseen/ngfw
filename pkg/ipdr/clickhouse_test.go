@@ -283,3 +283,42 @@ func TestLookups(t *testing.T) {
 		t.Errorf("capacity: %+v %v", cp, err)
 	}
 }
+
+// A translation whose end was not recorded does not outlive the data plane that held it.
+func TestOpenTranslationsEnd(t *testing.T) {
+	q, exec := chDB(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	t0 := now.Add(-10 * time.Hour)
+	st := func(d time.Duration) string { return Stamp(t0.Add(d)) }
+	nat := func(dev, src string, d time.Duration) natEvent {
+		return natEvent{TS: st(d), DeviceID: dev, Event: "create", Proto: 6, Src: "::ffff:" + src, SrcPort: 5000, Pub: "::ffff:203.0.113.1", PubPort: 45000, Dst: "::", NatDst: "::", Exporter: "vpp"}
+	}
+	exec("INSERT INTO gencore.nat_events FORMAT JSONEachRow", nat("old", "100.64.0.5", time.Hour), nat("fw", "100.64.0.7", 5*time.Hour), nat("fw", "100.64.0.9", 9*time.Hour))
+	exec("INSERT INTO gencore.device_health FORMAT JSONEachRow", map[string]any{"ts": st(2 * time.Hour)[:19], "device_id": "old", "metric": "m", "value": 1})
+	exec("INSERT INTO gencore.ipdr_gaps FORMAT JSONEachRow", GapRow{"fw", Restarted, st(6 * time.Hour), st(6*time.Hour + time.Minute), 0, ""}, GapRow{"fw", Restarted, st(8 * time.Hour), st(8 * time.Hour), 0, ""})
+	e := &Engine{Q: q, Now: func() time.Time { return now }}
+	sc := Scope{Devices: []string{"fw", "old"}, Former: map[string]bool{"old": true}}
+	for name, tc := range map[string]struct {
+		at     time.Duration
+		inside string
+		note   string
+	}{
+		"earlier installation, in its time": {90 * time.Minute, "100.64.0.5", ""},
+		"earlier installation, gone":        {3 * time.Hour, "", "1 earlier translation(s)"},
+		"before the restart":                {330 * time.Minute, "100.64.0.7", "1 earlier translation(s)"},
+		"after the restart":                 {7 * time.Hour, "", "2 earlier translation(s)"},
+		"begun after the restarts":          {570 * time.Minute, "100.64.0.9", "2 earlier translation(s)"},
+	} {
+		a, err := e.Lookup(t.Context(), sc, Request{Kind: KindPublic, Address: "203.0.113.1", Port: 45000, At: t0.Add(tc.at).UnixMilli()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		notes := strings.Join(a.Notes, "\n")
+		if tc.inside == "" && len(a.Candidates) != 0 || tc.inside != "" && (len(a.Candidates) != 1 || a.Candidates[0].Inside != tc.inside || a.Candidates[0].Certainty != CertainExact) || !strings.Contains(notes, tc.note) || strings.Contains(notes, "may be missing") {
+			t.Errorf("%s: %+v %q", name, a.Candidates, a.Notes)
+		}
+	}
+	if g, err := e.Gaps(t.Context(), sc, t0, now, 10); err != nil || len(g) != 0 {
+		t.Errorf("a restart is listed as a gap: %+v %v", g, err)
+	}
+}

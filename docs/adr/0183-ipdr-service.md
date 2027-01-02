@@ -97,3 +97,13 @@ The decisions stand; these points were refined while building.
 - **Overload:** rows wait in memory (512 MiB per table) while ClickHouse is away, TCP senders are
   slowed down, and what is shed beyond that, or dropped by the
   kernel's UDP buffer, is recorded as an interruption.
+
+## Addendum 2027-01-02: translations without a recorded end
+
+A data plane that stops logs no end for the translations it held, so a later question about the
+port named their subscriber too. The agent now reads VPP's start time and stores each new start
+in `ipdr_gaps` with the kind `restarted`. It is not shown as an interruption. A translation
+without an end is taken to have ended at the next start of its data plane, or, for an earlier
+installation or a removed appliance, at its last record. An answer that leaves such translations
+out says how many. If the clock was wrong at the start, only translations from before the
+previous data plane was last seen are ended, so a real one is never left out.

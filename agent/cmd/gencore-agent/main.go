@@ -556,7 +556,7 @@ func run(args []string, stdout, stderr *os.File) int {
 		go licenseLoop(ctx, lic, log)
 	}
 	// The IPDR history and portal (ADR-0183).
-	ipdrl, err := newIPDRLink(cfg, log, store, dpLink, logins, pppoeSrv)
+	ipdrl, err := newIPDRLink(cfg, log, store, dpLink, logins, pppoeSrv, stats.BootTime)
 	if err != nil {
 		log.Error("the IPDR portal is not available", "err", err)
 	}
