@@ -2,14 +2,15 @@
 
 Update at the end of every working session. Newest entry first.
 
-## Current snapshot (2027-01-01)
+## Current snapshot (2027-01-02)
 
 - **Releases:** 0.0.1 delivered 2026-12-02 (tag `v0.0.1`). 0.0.2 (tag `v0.0.2`, bundle sha256
   `14eaff38…`) runs at the customer's site on a VMware VM (VMXNET3), installed on
   2026-12-08/09 with two hand patches to the installer. 0.0.3 released 2026-12-31 (tag `v0.0.3`
   on `release-0.0.3`, bundle sha256 `e5c4da8c…`, unsigned with SHA-256 by the owner's decision
   of 2026-12-29). **0.0.4** (TLS inspection, DPI-10) released 2026-12-31 (tag `v0.0.4` on 34d44e1, bundle
-  sha256 `ce6c20ce…`), every lab run passed.
+  sha256 `ce6c20ce…`), every lab run passed. **0.0.5** (IPDR) built 2027-01-02 (tag `v0.0.5` on
+  7fdd5bd, bundle sha256 `def97aaa…`), lab runs passed; not pushed yet, CI has not seen it.
 - **Where the roadmap is:** M1 to M3 are built, and most of M4's session engine too. What is
   left is mostly lab, device, cloud-account, hardware and third-party runs. ADRs 0001–0183.
 - **Task table** (`docs/plan/03-tasks.md`, 178 tasks): 136 done, 30 doing, 11 todo, 1 blocked
@@ -20,7 +21,32 @@ Update at the end of every working session. Newest entry first.
 - **Quality:** PERF-05 soak passed in the virtual lab (59.3 h re-soak on the 0.0.2 bundle,
   2026-12-15). CI green on 643af41 (ci and live). Hardware performance numbers do not exist;
   KVM-lab numbers are marked unverified.
-- **Next:** deliver 0.0.4; CI, bundle and lab runs of 0.0.5 (IPDR); then the runs listed in `12-remaining-work.md` §4.
+- **Next:** push 0.0.5 and watch CI; deliver it; then the runs listed in `12-remaining-work.md` §4.
+
+## 2027-01-02: 0.0.5 built and lab runs passed
+
+- **Bundle** `/root/work/release/gencore-ngfw-v0.0.5.tar.gz`, sha256
+  `def97aaade927b307a65a9cfc6a3240a59d84d215b950ead10906859ed657aa2`, built from 7fdd5bd (local
+  tag `v0.0.5`) with the same VPP packages, plugins and Suricata as 0.0.4. Two earlier builds of
+  this day must not be used (`312151ce…`, `25dd1675…`).
+- **Lab runs on this bundle** (`/root/run-005.sh` and `/root/run-005c.sh` on the lab host, logs
+  `/root/r005-*.log`): fresh install (twice), feature checks, TLS inspection, upgrades from
+  0.0.4, 0.0.3 and 0.0.2 on VMware hardware with rollback, HA failover, and the new
+  `ipdr-check.sh`: all passed. The IPDR check failed twice before its last, complete pass,
+  through mistakes of the check itself: it asked 4 s after a restart, within the lookup's
+  tolerance of 2 minutes, and 8 ms before the connection existed.
+- **Defects the lab found, all fixed:**
+  - An upgrade set the retention of records back to the installation's periods (also in
+    released versions).
+  - Suricata kept running without rules when it started while a ruleset was being checked (also
+    in released versions; the lab's 0.0.3 installation showed it).
+  - IPDR lookups failed on ClickHouse 25.8. CI now tests 25.8.33.6 besides 26.8.75.5.
+  - A translation without a recorded end outlived a restart of the data plane or an earlier
+    installation, so an answer could list the wrong subscriber (ADR-0183 addendum).
+- **Known:** the NAT log page (not IPDR) still shows a translation as open after a restart of
+  the data plane.
+- **Not done:** the appliance at the site, real MikroTik and Juniper routers, a ClickHouse cluster.
+- **Next:** push master and the tag, watch CI, deliver 0.0.5.
 
 ## 2027-01-01 (later): the IPDR portal built (ADR-0183, IPDR-01 to IPDR-12)
 
