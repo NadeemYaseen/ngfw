@@ -121,11 +121,12 @@ if kind == "start":
     c.sendall(b"hello"); c.recv(16); print(c.getsockname()[1]); time.sleep(1); c.close()
 EOF
 cat >"$work/ipdr-server.py" <<'EOF'
-# Takes one connection and notes who it came from, and when.
+# Takes one connection and notes who it came from, and a moment half a second into it: the clocks
+# of this machine and the appliance differ by some milliseconds.
 import socket, sys, time
 l = socket.create_server((sys.argv[1], 8099)); l.settimeout(60)
 c, a = l.accept(); c.recv(16); c.sendall(b"ok")
-open("/tmp/ipdr-seen", "w").write("%s %d %d" % (a[0], a[1], time.time() * 1000))
+open("/tmp/ipdr-seen", "w").write("%s %d %d" % (a[0], a[1], time.time() * 1000 + 500))
 time.sleep(3)
 EOF
 rcp client "$work/ipdr-client.py" /tmp/ipdr-client.py
