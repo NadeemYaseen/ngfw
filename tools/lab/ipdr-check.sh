@@ -184,11 +184,14 @@ restarted=$(date +%s)
 got=""
 for _ in $(seq 1 36); do
   sleep 5
-  ask "$pport" "$case_id" $(((restarted + 5) * 1000))
+  ask "$pport" "$case_id" $(((restarted + 180) * 1000)) # records up to 2 minutes away are shown as near ones
   got=$(field "$work/r.json" '"%s %d" % (d["answers"][0]["status"], len(d["answers"][0]["candidates"]))')
   [ "$got" = "none 0" ] && break
 done
 if [ "$got" = "none 0" ]; then ok "after the restart the port names nobody"; else bad "after a restart of the data plane the answer is '$got': $(head -c 900 "$work/r.json")"; fi
+ask "$pport" "$case_id" $(((restarted + 10) * 1000))
+got=$(field "$work/r.json" '" ".join(c["certainty"] for c in d["answers"][0]["candidates"])')
+if [ "$got" = near ]; then ok "seconds after it, the subscriber of before is only the nearest record"; else bad "seconds after the restart the certainty is '$got', want near"; fi
 ask "$pport" "$case_id"
 got=$(field "$work/r.json" '"%s %s" % (d["answers"][0]["status"], d["answers"][0]["candidates"][0]["user"])')
 if [ "$got" = "match lab-subscriber" ]; then ok "the time before it still has its answer"; else bad "the earlier time's answer is '$got'"; fi
