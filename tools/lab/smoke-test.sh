@@ -115,16 +115,25 @@ fi
 echo "== 7. intrusion detection (agent-managed Suricata, when installed)"
 alerts() { rsh appliance "curl -s http://127.0.0.1:9090/metrics" 2>/dev/null | awk '/^gencore_eve_events_total\{type="alert"\}/ {print $2+0; f=1} END {if (!f) print 0}'; }
 if rsh appliance "systemctl is-active -q gencore-suricata" 2>/dev/null; then
-  # "ruleset installed" in the agent's log is not enough: Suricata takes about 20 s to load it.
-  # An engine that keeps running without rules is a failure (found by the 0.0.5 release test).
-  loaded=""
-  for _ in $(seq 30); do
-    loaded=$(rsh appliance "sudo grep -hE 'no rules were loaded|[0-9]+ rules successfully loaded|rule reload complete' /var/log/gencore-suricata/suricata.log | tail -1" 2>/dev/null)
-    grep -qE ' [1-9][0-9]* rules successfully loaded|rule reload complete' <<<"$loaded" && break
+  # "ruleset installed" in the agent's log is not enough: Suricata takes half a minute to load it
+  # and uses it only from "rule reload complete" on. An engine that keeps running without rules is
+  # a failure (found by the 0.0.5 release test). The state after the log's last start or reload:
+  rules_state() {
+    rsh appliance "sudo cat /var/log/gencore-suricata/suricata.log" 2>/dev/null | awk '
+      /no rules were loaded/ { n = 0 }
+      match($0, /[0-9]+ rules successfully loaded/) { n = substr($0, RSTART, RLENGTH) + 0 }
+      /rule reload starting/ { s = "loading" }
+      /Engine started|rule reload complete/ { s = n > 0 ? "loaded" : "empty" }
+      END { print s, n + 0 }'
+  }
+  state=""
+  for _ in $(seq 36); do
+    state=$(rules_state)
+    [ "${state% *}" = loaded ] && break
     sleep 5
   done
-  if grep -qE ' [1-9][0-9]* rules successfully loaded|rule reload complete' <<<"$loaded"; then ok "Suricata runs with its rules loaded"
-  else bad "Suricata runs without rules: $loaded"; fi
+  if [ "${state% *}" = loaded ]; then ok "Suricata runs with ${state#* } rules"
+  else bad "Suricata runs without its rules ($state)"; fi
   web
   before=$(alerts)
   if rsh appliance "grep -qs 9000001 /var/lib/gencore/suricata/rules/local.rules"; then
