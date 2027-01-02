@@ -91,6 +91,8 @@ How a customer bundle is made, tested and tagged (first used for 0.0.1, 2026-12-
    deny logging, hairpin NAT, capture and alert blocking with traffic, then commits the original
    configuration again (from 0.0.2 on). Add checks the release needs beyond these by hand; for
    0.0.1, single-hop eBGP through NAT on the CI-built data plane.
+   `./tls-inspection-check.sh <install.conf>` (0.0.4 on) and `./ipdr-check.sh <install.conf>`
+   (0.0.5 on) check TLS inspection and IPDR the same way.
 9. **Push** the commits and the tag (`git push && git push origin vX.Y.Z`). Deliver the bundle
    and its sha256.
 

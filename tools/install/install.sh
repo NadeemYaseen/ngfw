@@ -660,10 +660,18 @@ if [ "$CLICKHOUSE" != none ]; then
   # NAT log.
   for t in "flows ts $FLOW_RETENTION_DAYS" "sessions start_ts $SESSION_RETENTION_DAYS" "nat_events ts $NAT_RETENTION_DAYS"; do
     set -- $t
+    # An upgrade never shortens what is kept: the operator may have extended it in the web
+    # interface, and ClickHouse deletes older records as soon as the period gets shorter, before
+    # the agent could set the operator's value again.
+    if [ "$mode" = upgrade ]; then
+      kept=$(curl -sf "$ch_url/" --data-binary "SELECT toUInt32OrZero(extract(engine_full, 'toIntervalDay\\\\((\\\\d+)\\\\)')) FROM system.tables WHERE database = 'gencore' AND name = '$1'") ||
+        die "cannot read the retention of gencore.$1"
+      [ "${kept:-0}" -lt "$3" ] || continue
+    fi
     curl -sf "$ch_url/" --data-binary "ALTER TABLE gencore.$1 MODIFY TTL toDateTime($2) + INTERVAL $3 DAY" >/dev/null ||
       die "cannot set the retention of gencore.$1"
   done
-  log "ClickHouse ready at $ch_url (database gencore; flows kept $FLOW_RETENTION_DAYS days, sessions $SESSION_RETENTION_DAYS, NAT log $NAT_RETENTION_DAYS)"
+  log "ClickHouse ready at $ch_url (database gencore; flows kept $FLOW_RETENTION_DAYS days, sessions $SESSION_RETENTION_DAYS, NAT log $NAT_RETENTION_DAYS, or as set in the web interface)"
 fi
 
 # --- the agent -----------------------------------------------------------------------------

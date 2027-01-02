@@ -34,7 +34,7 @@ Update at the end of every working session. Newest entry first.
   database was paused for 20 s at 30,000 a second; a lookup in 4 million records 0.1 s; about 19
   bytes of disk per stored start or end of a connection.
 - **Changed behaviour:** operators and auditors lost the NAT log (release notes).
-- **Not done:** CI has not run on it (not pushed yet); no lab run from a bundle; no real MikroTik
+- **Not done:** no real MikroTik
   or Juniper router; not run on a ClickHouse cluster; network owners (ASN names) are not shown.
 - **Next:** push and watch CI, then a 0.0.5 bundle and its lab runs.
 

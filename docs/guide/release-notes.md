@@ -1,9 +1,18 @@
 # Gencore NGFW release notes
 
-## 0.0.5 (in preparation, not yet released)
+## 0.0.5 (January 2027)
 
 IPDR: find out which subscriber used a public address at a time, and answer such requests with
 cases and signed reports, in the appliance and in Gencore Central.
+
+### Updating
+
+Run the new bundle's installer with `--upgrade` (guide 10.5); from 0.0.3 or 0.0.4,
+`sudo gencore-upgrade <bundle>` also works. Traffic stops for about a minute. If 0.0.5 does not
+become ready, the previous release is put back by itself; `sudo gencore-rollback` does it later.
+
+This release is not signed with Gencore's release key yet: check the bundle against the SHA-256
+checksum that comes with it before installing.
 
 ### Changed behaviour
 
@@ -23,6 +32,13 @@ cases and signed reports, in the appliance and in Gencore Central.
 - **New in Gencore Central** (guide 10.16): the same over all appliances of a tenant, and over
   MikroTik, Juniper and other routers.
 
+### Fixed
+
+- **An update no longer shortens how long records are kept.** Until now an update set flow
+  records, sessions and the NAT log back to the periods of the installation. Where a longer
+  period had been set in the web interface, older records could be deleted during the update.
+  Updates to 0.0.5 and later keep the longer period.
+
 ### Known limits
 
 - The history begins with this update: for earlier times, answers often give the inside address
@@ -32,7 +48,7 @@ cases and signed reports, in the appliance and in Gencore Central.
 
 ### Not yet verified
 
-- On a lab appliance installed from a bundle, and on your site.
+- On the appliance at your site (VMware).
 - With real MikroTik and Juniper routers; tested with simulated ones.
 
 ## 0.0.4 (December 2026)

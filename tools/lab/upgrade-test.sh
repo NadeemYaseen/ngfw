@@ -10,6 +10,8 @@
 # 4. A second upgrade runs from the settings the installation kept (no install.conf given).
 # 5. When the upgrade changed the kernel arguments (CPU isolation), the reboot it asks for: the
 #    appliance comes back ready with the same configuration and the worker CPUs isolated.
+#    The NAT log's and the sessions' retention, extended before the upgrade, is not shortened by
+#    3 and 4 (the installer once reset it, which deleted older records).
 # 6. The smoke test passes on the upgraded appliance (its section 11 measures the isolation).
 #
 # Run on the lab host from tools/lab. The appliance disk is replaced as in fresh-install.sh.
@@ -131,6 +133,19 @@ check "version after the rollback" "$(version)" "$prev_version"
 check "readiness after the rollback" "$(ready)" ready
 check "configuration after the rollback" "$(config)" "$want_config"
 
+# Retention extended by the operator: the tables as the web interface would leave them.
+ch_url=$(. "$conf"; echo "${CLICKHOUSE:-local}")
+case $ch_url in http*) ;; *) ch_url=http://127.0.0.1:8123 ;; esac
+ch() { on "curl -sf $ch_url/ --data-binary @-"; }
+set_ttl() { echo "ALTER TABLE gencore.$1 MODIFY TTL toDateTime($2) + INTERVAL $3 DAY" | ch; }
+ttls() {
+  ch <<'EOF' | paste -sd' '
+SELECT toUInt32OrZero(extract(engine_full, 'toIntervalDay\\((\\d+)\\)')) FROM system.tables WHERE database = 'gencore' AND name IN ('nat_events', 'sessions') ORDER BY name
+EOF
+}
+before_ttls=$(ttls)
+set_ttl nat_events ts 400
+set_ttl sessions start_ts 401
 log "3. upgrade to $new_version"
 if ! run_upgrade "$upgrade"; then
   check "upgrade exit status" "non-zero" 0
@@ -146,6 +161,11 @@ log "4. upgrade again from the kept settings (no install.conf)"
 run_upgrade "cd $nname && sudo ./install.sh --upgrade" || check "second upgrade exit status" "non-zero" 0
 check "readiness after the second upgrade" "$(ready)" ready
 check "configuration after the second upgrade" "$(config)" "$want_config"
+check "extended retention after two upgrades (NAT log, sessions)" "$(ttls)" "400 401"
+# The lab's history database outlives the VM: back to what it was.
+read -r a b <<<"$before_ttls"
+set_ttl nat_events ts "${a:-180}"
+set_ttl sessions start_ts "${b:-90}"
 
 log "5. reboot for the kernel arguments, if the upgrade asked for it"
 if on "test -e /run/reboot-required"; then
