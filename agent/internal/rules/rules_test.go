@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -248,6 +249,9 @@ func TestUnparsableRulesSkipped(t *testing.T) {
 	}
 }
 
+// fakeUptime is the fake engine's answer to "uptime".
+var fakeUptime atomic.Pointer[any]
+
 // fakeSuricata serves the command socket: it "loads" gencore.rules on ruleset-reload-rules and
 // reports rules containing "newkeyword" as failed, with their line.
 func fakeSuricata(t *testing.T, rulesFile string) (string, *int) {
@@ -315,6 +319,10 @@ func fakeSuricataFlaky(t *testing.T, rulesFile string, busy, drop int) (string, 
 							if strings.Contains(l, "newkeyword") {
 								failed = append(failed, failedRule{Rule: l, Filename: rulesFile, Line: i + 1})
 							}
+						}
+					case "uptime":
+						if u := fakeUptime.Load(); u != nil {
+							reply["message"] = *u
 						}
 					case "ruleset-failed-rules":
 						reply["message"] = failed
@@ -387,6 +395,69 @@ func TestLiveReloadSurvivesSuricataRestart(t *testing.T) {
 	st := m.Status()[0]
 	if st.Error != "" || st.Rules == 0 || *reloads != 1 || !strings.Contains(installed(t, m), "ET MALWARE") {
 		t.Fatalf("reloads %d, status %+v", *reloads, st)
+	}
+}
+
+// startingRunner is a suricata -T during which the engine itself starts.
+type startingRunner struct {
+	recRunner
+	started func()
+}
+
+func (r *startingRunner) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
+	if r.started != nil {
+		r.started()
+	}
+	return r.recRunner.Run(ctx, name, args...)
+}
+
+// A Suricata that starts while the ruleset is being checked has read the file before it, so it
+// is told to load the new one, once. Before this it ran without rules until the next change (lab, 0.0.5,
+// 2027-01-02). One that is still not answering gets them when it does; one that started after
+// the installation has them already.
+func TestSuricataStartingDuringTheCheck(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		during  bool // the engine answers before the installation ends
+		uptime  any
+		reloads int
+	}{
+		{"during the check", true, 30, 1},
+		{"answers later", false, 30, 1},
+		{"started later", false, -60, 0}, // as if it started a minute after the installation
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m, _, url, _ := setup(t)
+			sock, reloads := fakeSuricata(t, filepath.Join(m.opts.RulesDir, FileName))
+			fakeUptime.Store(&c.uptime)
+			defer fakeUptime.Store(nil)
+			link := sock + "-up"
+			m.opts.CommandSocket = link
+			start := func() {
+				if err := os.Symlink(sock, link); err != nil {
+					t.Fatal(err)
+				}
+			}
+			run := &startingRunner{}
+			if c.during {
+				run.started = start
+			}
+			m.opts.Runner = run
+			ctx := context.Background()
+			_ = m.Apply(ctx, cfgWith(url, appconfig.IPSProfile{Name: "p", Mode: "ids"}), nil)
+			m.Refresh(ctx)
+			if !c.during {
+				if *reloads != 0 {
+					t.Fatal("reloaded without an engine")
+				}
+				start()
+				m.Refresh(ctx)
+			}
+			m.Refresh(ctx)
+			if *reloads != c.reloads || m.Status()[0].Error != "" {
+				t.Fatalf("%d reloads, want %d; %+v", *reloads, c.reloads, m.Status()[0])
+			}
+		})
 	}
 }
 

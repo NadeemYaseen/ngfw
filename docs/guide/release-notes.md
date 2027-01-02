@@ -38,6 +38,10 @@ checksum that comes with it before installing.
   records, sessions and the NAT log back to the periods of the installation. Where a longer
   period had been set in the web interface, older records could be deleted during the update.
   Updates to 0.0.5 and later keep the longer period.
+- **The IDS/IPS no longer runs without rules after a restart.** When Suricata started while the
+  appliance was still checking a newly downloaded ruleset, it kept running with the previous
+  one, which is empty on a new appliance, until the rules next changed. It now loads the new
+  rules as soon as it answers.
 
 ### Known limits
 

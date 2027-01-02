@@ -133,6 +133,9 @@ type Manager struct {
 	// once, until each feed has its own again.
 	saved     map[string]FeedStatus
 	savedRead bool
+	// unloaded is when a ruleset was installed while no Suricata answered: one that was
+	// starting then may have read the file before it (loadPending). Zero: none.
+	unloaded time.Time
 }
 
 // statusFile, in RulesDir beside the ruleset it describes, keeps the feeds' status across
@@ -384,6 +387,43 @@ func (m *Manager) Refresh(ctx context.Context) {
 	if err := m.build(ctx, feeds, sel); err != nil {
 		m.log.Warn("ruleset not installed", "err", err)
 	}
+	m.loadPending(ctx)
+}
+
+// loadPending has Suricata load a ruleset that was installed while it did not answer. Checking a
+// ruleset takes half a minute; a Suricata that starts meanwhile, as after a boot, reads the
+// previous file, which is empty on a new appliance. It then ran without rules until the next
+// change of the ruleset (lab, 0.0.5 release test, 2027-01-02). Tried at every refresh until an
+// engine answers; one that started after the installation has read the new file itself.
+func (m *Manager) loadPending(ctx context.Context) {
+	m.mu.Lock()
+	installed := m.unloaded
+	m.mu.Unlock()
+	if installed.IsZero() {
+		return
+	}
+	sc, err := m.dial(ctx)
+	if err != nil {
+		return // not running (yet)
+	}
+	defer sc.Close()
+	var up int64
+	r, err := sc.command(ctx, "uptime")
+	fresh := err == nil && json.Unmarshal(r.Message, &up) == nil && time.Now().Add(-time.Duration(up)*time.Second).After(installed.Add(2*time.Second))
+	if !fresh {
+		rctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+		defer cancel()
+		if err := reloadRules(rctx, sc); err != nil {
+			m.log.Warn("Suricata did not load the installed ruleset; trying again in a minute", "err", err)
+			return
+		}
+		m.log.Info("ruleset loaded: Suricata had started while it was being checked")
+	}
+	m.mu.Lock()
+	if m.unloaded.Equal(installed) {
+		m.unloaded = time.Time{}
+	}
+	m.mu.Unlock()
 }
 
 func interval(f appconfig.Feed) time.Duration {
@@ -740,7 +780,11 @@ func (m *Manager) build(ctx context.Context, feeds []appconfig.Feed, sel selecti
 		// A running Suricata loads and checks the ruleset itself (no second process).
 		err = m.installLive(ctx, sc, final, text, prune)
 	} else {
-		err = m.installChecked(ctx, final, text, prune)
+		if err = m.installChecked(ctx, final, text, prune); err == nil && m.opts.CommandSocket != "" {
+			m.mu.Lock()
+			m.unloaded = time.Now()
+			m.mu.Unlock()
+		}
 	}
 	if err != nil {
 		m.setError(err.Error())

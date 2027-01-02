@@ -82,11 +82,16 @@ jobs:
       - uses: actions/checkout@v4
       - run: tools/ch-validate.sh
   clickhouse-integration:
-    # Telemetry row types and the analytics query catalogue against a real ClickHouse server.
+    # Telemetry row types and the analytics query catalogue against a real ClickHouse server: the
+    # version the installer pins, and the oldest one an appliance with its own server may use.
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        clickhouse: ["26.8.75.5", "25.8.33.6"]
     services:
       clickhouse:
-        image: clickhouse/clickhouse-server:26.8.75.5
+        image: clickhouse/clickhouse-server:${{ matrix.clickhouse }}
         env:
           CLICKHOUSE_SKIP_USER_SETUP: "1"
         ports:
@@ -103,7 +108,7 @@ jobs:
       - name: integration tests
         env:
           GENCORE_CH_URL: http://127.0.0.1:8123
-        run: go test -count=1 ./agent/internal/integration/
+        run: go test -count=1 -p 1 ./agent/internal/integration/ ./pkg/ipdr/
   clickhouse-cluster:
     # The cluster schema (CEN-06, ADR-0107) on 2 shards x 2 replicas: migrations, sharding and
     # replication, then the analytics, correlation and Central gateway tests over Distributed

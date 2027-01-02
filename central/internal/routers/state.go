@@ -69,7 +69,7 @@ FROM nat_blocks FINAL WHERE kind = 'pba' AND device_id IN {ids:Array(String)} AN
 
 // findBlocksSQL reads the open blocks at some public addresses.
 const findBlocksSQL = `SELECT toString(device_id) AS device_id, IPv6NumToString(inside) AS i, IPv6NumToString(public) AS p, first_port, last_port, user, toUnixTimestamp64Milli(start_ts) AS start
-FROM nat_blocks FINAL WHERE kind = 'pba' AND device_id IN {ids:Array(String)} AND public IN arrayMap(x -> toIPv6(x), {publics:Array(String)}) AND stop_ts = toDateTime64(0, 3, 'UTC')
+FROM nat_blocks FINAL WHERE kind = 'pba' AND device_id IN {ids:Array(String)} AND public IN {publics:Array(IPv6)} AND stop_ts = toDateTime64(0, 3, 'UTC')
 ORDER BY start_ts LIMIT 300000`
 
 func (o openBlock) key() (blockKey, *block) {

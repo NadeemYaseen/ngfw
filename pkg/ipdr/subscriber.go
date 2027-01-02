@@ -338,7 +338,7 @@ FROM (`+connSQL+`dst = toIPv6({dst:String}) AND ({dport:UInt16} = 0 OR dport = {
 	}
 	byAddr := map[string][]Login{}
 	if len(addrs) > 0 {
-		ls, err := e.logins(ctx, sc, overlap+` AND addr IN arrayMap(x -> toIPv6(x), {addrs:Array(String)})`, map[string]string{"addrs": ArrayParam(addrs), "lo": itoa(ms(from)), "hi": itoa(ms(to))}, 10000)
+		ls, err := e.logins(ctx, sc, overlap+` AND addr IN {addrs:Array(IPv6)}`, map[string]string{"addrs": ArrayParam(addrs), "lo": itoa(ms(from)), "hi": itoa(ms(to))}, 10000)
 		if err != nil {
 			return err
 		}
